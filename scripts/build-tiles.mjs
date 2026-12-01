@@ -68,6 +68,28 @@ const MIME_TYPES = new Map([
  */
 
 /**
+ * @typedef {object} TilePublishInfo
+ * @property {string} uri
+ * @property {string} [shortId]
+ */
+
+/**
+ * @typedef {TileManifest & { at?: TilePublishInfo }} TileConfig
+ */
+
+/**
+ * Parses an AT Protocol Web Tile URI (`at://<repo>/ing.dasl.masl/<rkey>`).
+ *
+ * @param {string} uri
+ * @returns {{ repo: string; collection: string; rkey: string } | null}
+ */
+export function parseAtTileUri(uri) {
+  const match = /^at:\/\/([^/\s]+)\/(ing\.dasl\.masl)\/([^/\s]+)$/.exec(uri.trim());
+  if (!match) return null;
+  return { repo: match[1], collection: match[2], rkey: match[3] };
+}
+
+/**
  * Guesses an HTTP content-type header value from a file path.
  *
  * @param {string} filePath
@@ -342,12 +364,36 @@ async function materializeTileAssets(sourceProjectDir, tileOutDir, manifest) {
  * @param {string} options.sourceProjectDir
  * @param {string} options.builtProjectDir
  * @param {string} options.tilesOutRoot
- * @returns {Promise<{ slug: string; tileDir: string; carPath: string; resourceCount: number }>}
+ * @returns {Promise<{
+ *   slug: string;
+ *   tileDir: string;
+ *   carPath: string;
+ *   resourceCount: number;
+ *   at?: { uri: string; shortId?: string; rkey: string; url: string };
+ * }>}
  */
 export async function buildTile({ slug, sourceProjectDir, builtProjectDir, tilesOutRoot }) {
   const manifestPath = path.join(sourceProjectDir, "_tile.json");
-  /** @type {TileManifest} */
-  const manifest = JSON.parse(await readFile(manifestPath, "utf-8"));
+  /** @type {TileConfig} */
+  const rawConfig = JSON.parse(await readFile(manifestPath, "utf-8"));
+  const { at: rawAt, ...manifest } = rawConfig;
+
+  /** @type {{ uri: string; shortId?: string; rkey: string; url: string } | undefined} */
+  let publishedAt;
+  if (rawAt !== undefined) {
+    const parsed = typeof rawAt.uri === "string" ? parseAtTileUri(rawAt.uri) : null;
+    if (!parsed) {
+      throw new Error(`Invalid 'at.uri' in ${manifestPath}: expected 'at://<did-or-handle>/ing.dasl.masl/<rkey>'.`);
+    }
+    const shortId = typeof rawAt.shortId === "string" && rawAt.shortId.trim() ? rawAt.shortId.trim() : undefined;
+    const urlPath = shortId ?? `${parsed.repo}/${parsed.rkey}`;
+    publishedAt = {
+      uri: rawAt.uri.trim(),
+      ...(shortId ? { shortId } : {}),
+      rkey: parsed.rkey,
+      url: `https://appmosphe.re/${urlPath}`,
+    };
+  }
 
   const builtIndexPath = path.join(builtProjectDir, "index.html");
   if (!(await fileExists(builtIndexPath))) {
@@ -405,6 +451,7 @@ export async function buildTile({ slug, sourceProjectDir, builtProjectDir, tiles
     tileDir,
     carPath,
     resourceCount: resourceFiles.size,
+    ...(publishedAt ? { at: publishedAt } : {}),
   };
 }
 
@@ -423,7 +470,6 @@ export async function buildAllTiles({
   tilesOutRoot = path.join(REPO_ROOT, "dist", "tiles"),
 } = {}) {
   const entries = await readdir(madeSourceDir, { withFileTypes: true });
-  /** @type {Array<{ slug: string; tileDir: string; carPath: string; resourceCount: number }>} */
   const results = [];
 
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
@@ -452,6 +498,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const relDir = path.relative(REPO_ROOT, r.tileDir);
       const relCar = path.relative(REPO_ROOT, r.carPath);
       console.log(`Built tile '${r.slug}' (${r.resourceCount} resources): ${relDir}/ and ${relCar}`);
+      if (r.at) {
+        console.log(`  AT URI: ${r.at.uri} (rkey: ${r.at.rkey})`);
+        console.log(`  Live:   ${r.at.url}`);
+      }
     }
   }
 }

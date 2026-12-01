@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -6,6 +6,7 @@ import CarTileReader from "@dasl/tile-car-reader";
 import {
   buildTile,
   guessContentType,
+  parseAtTileUri,
   sanitizeTileHtml,
   validateTileHtml,
   validateTileManifest,
@@ -103,7 +104,22 @@ describe("Web Tile builder", () => {
     expect(guessContentType("unknown.bin")).toBe("application/octet-stream");
   });
 
-  test("buildTile produces a valid directory and verifiable .tile CAR archive", async () => {
+  test("parseAtTileUri extracts repo, collection, and rkey for valid tile URIs", () => {
+    expect(parseAtTileUri("at://did:plc:7dtviror2bcs32dnngqsf7ay/ing.dasl.masl/3n3mgrsktnsig")).toEqual({
+      repo: "did:plc:7dtviror2bcs32dnngqsf7ay",
+      collection: "ing.dasl.masl",
+      rkey: "3n3mgrsktnsig",
+    });
+    expect(parseAtTileUri("at://rowan.fyi/ing.dasl.masl/abc123")).toEqual({
+      repo: "rowan.fyi",
+      collection: "ing.dasl.masl",
+      rkey: "abc123",
+    });
+    expect(parseAtTileUri("https://appmosphe.re/@rowan.fyi/3n3mgrsktnsig")).toBeNull();
+    expect(parseAtTileUri("at://rowan.fyi/app.bsky.feed.post/123")).toBeNull();
+  });
+
+  test("buildTile produces a valid directory, strips AT metadata from MASL, and writes a verifiable .tile CAR", async () => {
     const tmp = await mkdtemp(path.join(os.tmpdir(), "rowan-fyi-tile-test-"));
     tempDirs.push(tmp);
 
@@ -116,6 +132,10 @@ describe("Web Tile builder", () => {
     await writeFile(
       path.join(sourceProjectDir, "_tile.json"),
       JSON.stringify({
+        at: {
+          uri: "at://did:plc:7dtviror2bcs32dnngqsf7ay/ing.dasl.masl/3n3mgrsktnsig",
+          shortId: "@rowan.fyi/3n3mgrsktnsig",
+        },
         name: "Test Tile",
         description: "Verifies CAR packaging",
         sizing: { width: 560, height: 350 },
@@ -142,12 +162,22 @@ describe("Web Tile builder", () => {
     });
 
     expect(result.resourceCount).toBe(3);
+    expect(result.at).toEqual({
+      uri: "at://did:plc:7dtviror2bcs32dnngqsf7ay/ing.dasl.masl/3n3mgrsktnsig",
+      shortId: "@rowan.fyi/3n3mgrsktnsig",
+      rkey: "3n3mgrsktnsig",
+      url: "https://appmosphe.re/@rowan.fyi/3n3mgrsktnsig",
+    });
+
+    const emittedManifest = JSON.parse(await readFile(path.join(result.tileDir, "manifest.json"), "utf-8"));
+    expect(emittedManifest).not.toHaveProperty("at");
 
     const reader = new CarTileReader(result.carPath);
     try {
       await reader.open();
       expect(reader.meta.name).toBe("Test Tile");
       expect(reader.meta.sizing).toEqual({ width: 560, height: 350 });
+      expect(reader.meta).not.toHaveProperty("at");
 
       const root = reader.resolvePath("/");
       expect(root.ok).toBe(true);
@@ -179,5 +209,37 @@ describe("Web Tile builder", () => {
     } finally {
       reader.close();
     }
+  });
+
+  test("buildTile rejects invalid at.uri values", async () => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "rowan-fyi-tile-test-"));
+    tempDirs.push(tmp);
+
+    const sourceProjectDir = path.join(tmp, "src");
+    const builtProjectDir = path.join(tmp, "built");
+    const tilesOutRoot = path.join(tmp, "out");
+    await mkdir(sourceProjectDir, { recursive: true });
+    await mkdir(builtProjectDir, { recursive: true });
+
+    await writeFile(
+      path.join(sourceProjectDir, "_tile.json"),
+      JSON.stringify({
+        at: { uri: "https://not-an-at-uri.example" },
+        name: "Bad URI Tile",
+      }),
+    );
+    await writeFile(
+      path.join(builtProjectDir, "index.html"),
+      '<!DOCTYPE html><meta charset="utf-8"><title>Bad</title>',
+    );
+
+    await expect(
+      buildTile({
+        slug: "bad-uri",
+        sourceProjectDir,
+        builtProjectDir,
+        tilesOutRoot,
+      }),
+    ).rejects.toThrow("Invalid 'at.uri'");
   });
 });

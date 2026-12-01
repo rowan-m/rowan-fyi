@@ -1,4 +1,8 @@
 {
+  "at": {
+    "uri": "at://did:plc:7dtviror2bcs32dnngqsf7ay/ing.dasl.masl/3n3mgrsktnsig",
+    "shortId": "@rowan.fyi/3n3mgrsktnsig"
+  },
   "name": "Bouncing DVD Logo",
   "short_name": "DVD Logo",
   "description": "The classic bouncing DVD logo with clean, efficient CSS animation.",
