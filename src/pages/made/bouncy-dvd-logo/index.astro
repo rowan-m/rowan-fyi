@@ -72,19 +72,6 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
         transform: translateY(calc(100dvh - var(--logo-height)));
       }
     }
-
-    @media (prefers-reduced-motion: reduce) {
-      body {
-        display: grid;
-        place-items: center;
-      }
-
-      .x-bounce,
-      .y-bounce {
-        animation: none;
-        will-change: auto;
-      }
-    }
   </style>
 
   <main class="logo-box x-bounce">
@@ -101,63 +88,55 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     </svg>
   </main>
 
-  <script>
-    import {
-      COLORS,
-      computeBounceDurations,
-      computeRandomDelay,
-      pickInitialColorIndex,
-      pickNextColorIndex,
-      pickSpeedVmin,
-    } from "./_bounce";
+  <script is:inline>
+    "use strict";
 
-    const CORNER_DEBOUNCE_MS = 50;
-
+    const colors = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"];
     const root = document.documentElement;
-    const xBounce = document.querySelector<HTMLElement>(".x-bounce");
-    const yBounce = document.querySelector<SVGSVGElement>(".y-bounce");
+    const xBounce = document.querySelector(".x-bounce");
+    const yBounce = document.querySelector(".y-bounce");
 
-    if (xBounce && yBounce) {
-      const speedVmin = pickSpeedVmin();
-      let initialized = false;
+    const speedVmin = 14 + 6 * Math.random();
+    let initialized = false;
 
-      const updateDimensions = () => {
-        const durations = computeBounceDurations(window.innerWidth, window.innerHeight, speedVmin);
-        if (!durations) return;
+    function setDimensions() {
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      if (width <= 0 || height <= 0) return;
 
-        root.style.setProperty("--x-duration", `${durations.xDuration.toFixed(3)}s`);
-        root.style.setProperty("--y-duration", `${durations.yDuration.toFixed(3)}s`);
+      const vmin = Math.min(width, height) / 100;
+      const speedPx = speedVmin * vmin;
+      const xDuration = (width - 30 * vmin) / speedPx;
+      const yDuration = (height - 18 * vmin) / speedPx;
 
-        if (!initialized) {
-          initialized = true;
-          root.style.setProperty("--x-delay", `${computeRandomDelay(durations.xDuration).toFixed(3)}s`);
-          root.style.setProperty("--y-delay", `${computeRandomDelay(durations.yDuration).toFixed(3)}s`);
-        }
-      };
+      root.style.setProperty("--x-duration", `${xDuration.toFixed(3)}s`);
+      root.style.setProperty("--y-duration", `${yDuration.toFixed(3)}s`);
 
-      updateDimensions();
-      window.addEventListener("resize", updateDimensions);
-
-      let currentColorIndex = pickInitialColorIndex(COLORS.length);
-      let lastColorChange = -Infinity;
-
-      const applyColor = () => {
-        const color = COLORS.at(currentColorIndex);
-        if (color) {
-          yBounce.style.color = color;
-        }
-      };
-
-      const handleBounce = () => {
-        const now = performance.now();
-        if (now - lastColorChange < CORNER_DEBOUNCE_MS) return;
-        lastColorChange = now;
-        currentColorIndex = pickNextColorIndex(currentColorIndex, COLORS.length);
-        applyColor();
-      };
-
-      applyColor();
-      xBounce.addEventListener("animationiteration", handleBounce);
-      yBounce.addEventListener("animationiteration", handleBounce);
+      if (!initialized) {
+        initialized = true;
+        root.style.setProperty("--x-delay", `${(-Math.random() * xDuration * 2).toFixed(3)}s`);
+        root.style.setProperty("--y-delay", `${(-Math.random() * yDuration * 2).toFixed(3)}s`);
+      }
     }
+    setDimensions();
+    window.addEventListener("resize", setDimensions);
+
+    let current = Math.floor(Math.random() * colors.length);
+    let lastBounce = -Infinity;
+
+    function applyColor() {
+      yBounce.style.color = colors.at(current);
+    }
+
+    function randomColor() {
+      const now = performance.now();
+      if (now - lastBounce < 50) return;
+      lastBounce = now;
+      current = (current + 1 + Math.floor(Math.random() * (colors.length - 1))) % colors.length;
+      applyColor();
+    }
+
+    applyColor();
+    xBounce.addEventListener("animationiteration", randomColor);
+    yBounce.addEventListener("animationiteration", randomColor);
   </script></MetaOnlyLayout>
