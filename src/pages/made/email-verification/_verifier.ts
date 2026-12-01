@@ -1,9 +1,14 @@
 import { createHash } from "node:crypto";
+import dns from "node:dns/promises";
 import net from "node:net";
-import { SdJwtInstance } from "@sd-jwt/core";
+import { SdJwtInstance, decodeSdJwtSync } from "@sd-jwt/core";
 import { compactVerify, decodeProtectedHeader, importJWK, type JWK } from "jose";
 
 export const ALLOWED_ASYMMETRIC_ALGS = ["Ed25519", "EdDSA", "ES256"] as const;
+
+// Public Chrome Origin Trial enrollment value for https://rowan.fyi (sent in Origin-Trial header and meta tag).
+export const EVP_ORIGIN_TRIAL_HEADER =
+  "ArKu+PU5iTHo52lQPci1jMEe2+YG/sfFJNB6T5r+rCPLsNizTsha1N/Kmld6SE8XD3V2yTVsJLkHlvuH/K79EwIAAABceyJvcmlnaW4iOiJodHRwczovL3Jvd2FuLmZ5aTo0NDMiLCJmZWF0dXJlIjoiRW1haWxWZXJpZmljYXRpb25Qcm90b2NvbCIsImV4cGlyeSI6MTgwMzk0NTYwMH0=";
 
 export interface VerifyEvtOptions {
   rawToken: string;
@@ -16,7 +21,57 @@ export interface VerifyEvtOptions {
   onIssuerVerified?: () => void;
 }
 
+export interface VerificationResult {
+  email: string;
+  evt: Record<string, unknown>;
+  kb: Record<string, unknown>;
+}
+
+export interface TraceStep {
+  name: string;
+  description: string;
+  serverCalled?: string;
+  inputSent?: unknown;
+  outputReceived?: unknown;
+  status: "success" | "failed" | "pending";
+  error?: string;
+}
+
+export interface VerifySubmissionOptions {
+  submittedEmail: string;
+  rawToken: string;
+  expectedNonce?: string;
+  expectedAudience: string;
+  resolveTxt?: (hostname: string) => Promise<string[][]>;
+  fetchFn?: typeof fetch;
+}
+
+export interface VerifySubmissionOutcome {
+  result: VerificationResult | null;
+  errorMsg: string;
+  trace: TraceStep[];
+}
+
+interface EvtPayload {
+  iss?: string;
+  email?: string;
+  email_verified?: boolean;
+  cnf?: {
+    jwk?: JWK;
+  };
+  exp?: number;
+  iat?: number;
+}
+
 const DNS_LABEL_CHARS_RE = /^[a-z0-9-]+$/;
+
+const EVT_CLAIM_ERROR_CODES = new Set([
+  "JWT_EXPIRED",
+  "JWT_TOO_OLD",
+  "JWT_NOT_YET_VALID",
+  "MISSING_REQUIRED_CLAIMS",
+  "INVALID_ISSUER",
+]);
 
 function isValidDnsLabel(label: string): boolean {
   return (
@@ -195,4 +250,310 @@ export async function verifyEvtAndKbJwt(
     payload: result.payload as Record<string, unknown>,
     kbPayload: (result.kb?.payload ?? {}) as Record<string, unknown>,
   };
+}
+
+function createInitialTrace(): TraceStep[] {
+  return [
+    {
+      name: "Step 1: Parse the token",
+      description:
+        "Parse the submitted token into its EVT and Key Binding JWT (KB-JWT) components, and decode their headers and payloads.",
+      status: "pending",
+    },
+    {
+      name: "Step 2: Validate expected values and session binding",
+      description:
+        "Verify the email address and verification status claims match the form submission before running cryptographic checks.",
+      status: "pending",
+    },
+    {
+      name: "Step 3: Validate DNS record",
+      description:
+        "Query the domain's DNS TXT record to check if it delegates verification authority to the token issuer.",
+      status: "pending",
+    },
+    {
+      name: "Step 4: Issuer discovery & JWKS fetching",
+      description: "Fetch the issuer's well-known configuration and JWKS public keys from their authoritative origin.",
+      status: "pending",
+    },
+    {
+      name: "Step 5: Issuer signature verification",
+      description: "Verify the EVT signature using the fetched issuer public keys.",
+      status: "pending",
+    },
+    {
+      name: "Step 6: Ephemeral key binding verification",
+      description: "Verify the KB-JWT signature, session nonce, audience, and token hash using @sd-jwt/core.",
+      status: "pending",
+    },
+  ];
+}
+
+function parseTokenStep(rawToken: string, step: TraceStep) {
+  step.inputSent = { rawToken };
+
+  let decodedSdJwt;
+  try {
+    decodedSdJwt = decodeSdJwtSync(rawToken, sdJwtHasher);
+  } catch (e) {
+    step.status = "failed";
+    throw new Error(`Invalid token format: ${(e as Error).message}`, { cause: e });
+  }
+
+  if (!decodedSdJwt.kbJwt) {
+    step.status = "failed";
+    throw new Error("Missing Key Binding JWT (KB-JWT).");
+  }
+
+  const evtPayload = decodedSdJwt.jwt.payload as EvtPayload;
+  const iss = evtPayload.iss;
+  if (!iss || typeof iss !== "string") {
+    step.status = "failed";
+    throw new Error("EVT is missing the issuer ('iss') claim.");
+  }
+  if (!isBareOrigin(iss)) {
+    step.status = "failed";
+    throw new Error(`Security Exception: EVT 'iss' claim ('${iss}') must be a bare origin.`);
+  }
+
+  step.outputReceived = {
+    evtJwtDecodedHeader: decodedSdJwt.jwt.header,
+    evtJwtDecodedPayload: evtPayload,
+    kbJwtDecodedHeader: decodedSdJwt.kbJwt.header,
+    kbJwtDecodedPayload: decodedSdJwt.kbJwt.payload,
+    disclosures: decodedSdJwt.disclosures,
+  };
+  step.status = "success";
+
+  return { decodedSdJwt, kbJwt: decodedSdJwt.kbJwt, evtPayload, iss };
+}
+
+function validateSessionClaimsStep(
+  submittedEmail: string,
+  evtPayload: EvtPayload,
+  expectedNonce: string | undefined,
+  step: TraceStep,
+): string {
+  step.inputSent = {
+    submittedEmail,
+    tokenEmail: evtPayload.email,
+    emailVerifiedClaim: evtPayload.email_verified,
+    expectedNonce: expectedNonce || null,
+  };
+
+  if (!expectedNonce) {
+    step.status = "failed";
+    throw new Error(
+      "Security Exception: Missing or expired session nonce cookie ('evp_rp_nonce'). Please reload the page and try again.",
+    );
+  }
+
+  if (evtPayload.email?.toLowerCase() !== submittedEmail.toLowerCase()) {
+    step.status = "failed";
+    throw new Error(`Email mismatch: Form input is '${submittedEmail}', but token holds '${evtPayload.email}'.`);
+  }
+
+  if (evtPayload.email_verified !== true) {
+    step.status = "failed";
+    throw new Error("Security Exception: The token 'email_verified' claim must be explicitly true.");
+  }
+
+  step.outputReceived = {
+    localChecksPassed: true,
+    details: "Local claims matched. Cryptographic and token binding validation will be performed by the library.",
+  };
+  step.status = "success";
+
+  return expectedNonce;
+}
+
+async function verifyDnsDelegationStep(
+  submittedEmail: string,
+  iss: string,
+  resolveTxt: (hostname: string) => Promise<string[][]>,
+  step: TraceStep,
+): Promise<void> {
+  const domain = submittedEmail.split("@")[1];
+  const dnsLookupTarget = `_email-verification.${domain}`;
+  step.inputSent = { submittedEmail, tokenIssuer: iss, dnsLookupTarget };
+  step.serverCalled = "System DNS Server (TXT Resolve)";
+
+  let records: string[][];
+  try {
+    records = await resolveTxt(dnsLookupTarget);
+  } catch (dnsErr) {
+    step.status = "failed";
+    throw new Error(`DNS delegation lookup failed for ${dnsLookupTarget}: ${(dnsErr as Error).message}`, {
+      cause: dnsErr,
+    });
+  }
+
+  step.outputReceived = { dnsTxtRecords: records };
+  const derivedIssuer = extractDelegatedIssuer(records);
+  if (derivedIssuer !== iss) {
+    step.status = "failed";
+    throw new Error(
+      `Security Exception: Issuer '${iss}' is not authoritative for the email domain of '${submittedEmail}'.`,
+    );
+  }
+
+  step.outputReceived = {
+    dnsTxtRecords: records,
+    derivedIssuerOrigin: derivedIssuer,
+    exactOriginMatch: true,
+  };
+  step.status = "success";
+}
+
+function extractDelegatedIssuer(records: string[][]): string | null {
+  if (records.length !== 1) {
+    return null;
+  }
+  const txt = records[0].join("");
+  if (!txt.startsWith("iss=")) {
+    return null;
+  }
+  const delegatedValue = txt.substring(4).trim();
+  if (!isValidDnsIssuerDomain(delegatedValue)) {
+    return null;
+  }
+  return `https://${delegatedValue}`;
+}
+
+async function fetchIssuerJwksStep(
+  iss: string,
+  fetchFn: typeof fetch,
+  step: TraceStep,
+): Promise<Array<JWK & { kid?: string; alg?: string }>> {
+  const discoveryUrl = `${iss}/.well-known/email-verification`;
+  step.serverCalled = discoveryUrl;
+  step.inputSent = { url: discoveryUrl };
+
+  if (!isSafeIssuerUrl(discoveryUrl)) {
+    step.status = "failed";
+    throw new Error(`Security Exception: Unsafe or invalid discovery URL '${discoveryUrl}'.`);
+  }
+
+  const metadataResponse = await fetchFn(discoveryUrl, {
+    redirect: "error",
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!metadataResponse.ok) {
+    step.status = "failed";
+    throw new Error(`Failed to discover issuer metadata at ${discoveryUrl}: ${metadataResponse.statusText}`);
+  }
+
+  const metadata = await readBoundedJson<{ issuer?: string; jwks_uri?: string }>(metadataResponse, discoveryUrl);
+  step.outputReceived = { issuerMetadata: metadata };
+
+  // Verify the metadata 'issuer' property matches the expected issuer identifier
+  // byte-for-byte if present (EVP Section 3.3 / RFC 8414 Section 3.3).
+  // Missing 'issuer' is tolerated for Origin Trial compatibility with early issuers.
+  if (metadata.issuer && metadata.issuer !== iss) {
+    step.status = "failed";
+    throw new Error(
+      `Issuer metadata validation failed at ${discoveryUrl}: expected issuer '${iss}', got '${metadata.issuer}'.`,
+    );
+  }
+
+  const jwksUri = metadata.jwks_uri;
+  if (!jwksUri || !isSafeIssuerUrl(jwksUri)) {
+    step.status = "failed";
+    throw new Error(`Issuer metadata at ${discoveryUrl} has a missing or unsafe 'jwks_uri'.`);
+  }
+
+  step.serverCalled = `${discoveryUrl} & ${jwksUri}`;
+  const jwksResponse = await fetchFn(jwksUri, {
+    redirect: "error",
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!jwksResponse.ok) {
+    step.status = "failed";
+    throw new Error(`Failed to fetch JWKS from ${jwksUri}`);
+  }
+
+  const jwksData = await readBoundedJson<{ keys: Array<JWK & { kid?: string; alg?: string }> }>(jwksResponse, jwksUri);
+  step.outputReceived = { issuerMetadata: metadata, issuerJWKS: jwksData };
+  step.status = "success";
+
+  return jwksData.keys;
+}
+
+/**
+ * Runs the full 6-step EVP Relying Party verification flow on a submitted token and
+ * returns the verified result (or error message) together with step-by-step trace details.
+ */
+export async function verifyEmailSubmission(options: VerifySubmissionOptions): Promise<VerifySubmissionOutcome> {
+  const trace = createInitialTrace();
+  const [step1, step2, step3, step4, step5, step6] = trace;
+  const resolveTxt = options.resolveTxt ?? dns.resolveTxt;
+  const fetchFn = options.fetchFn ?? fetch;
+
+  try {
+    const { decodedSdJwt, kbJwt, evtPayload, iss } = parseTokenStep(options.rawToken, step1);
+    const verifiedNonce = validateSessionClaimsStep(options.submittedEmail, evtPayload, options.expectedNonce, step2);
+    await verifyDnsDelegationStep(options.submittedEmail, iss, resolveTxt, step3);
+    const jwksKeys = await fetchIssuerJwksStep(iss, fetchFn, step4);
+
+    step5.inputSent = { signingAlg: decodedSdJwt.jwt.header.alg };
+    step6.inputSent = {
+      cnf: evtPayload.cnf,
+      kbSigningAlg: kbJwt.header.alg,
+      expectedAudience: options.expectedAudience,
+      expectedNonce: verifiedNonce,
+    };
+
+    let issuerSigVerified = false;
+    try {
+      const verified = await verifyEvtAndKbJwt({
+        rawToken: options.rawToken,
+        jwksKeys,
+        expectedIssuer: iss,
+        expectedNonce: verifiedNonce,
+        expectedAudience: options.expectedAudience,
+        onIssuerVerified: () => {
+          issuerSigVerified = true;
+        },
+      });
+
+      step5.outputReceived = { cryptographicallyVerified: true };
+      step5.status = "success";
+      step6.outputReceived = {
+        keyBindingPassed: true,
+        holderVerification: "Holder Private Key possession verified.",
+        claimsVerified: "EVT and KB-JWT signatures, nonce, audience, sd_hash, and freshness claims verified.",
+      };
+      step6.status = "success";
+
+      return {
+        result: {
+          email: verified.payload.email as string,
+          evt: verified.payload,
+          kb: verified.kbPayload,
+        },
+        errorMsg: "",
+        trace,
+      };
+    } catch (err) {
+      const errCode = (err as { code?: string })?.code;
+      const isEvtError = !issuerSigVerified || (typeof errCode === "string" && EVT_CLAIM_ERROR_CODES.has(errCode));
+      if (isEvtError) {
+        step5.status = "failed";
+      } else {
+        step5.outputReceived = { cryptographicallyVerified: true };
+        step5.status = "success";
+        step6.status = "failed";
+      }
+      throw new Error(`Cryptographic Verification Failed: ${(err as Error).message}`, { cause: err });
+    }
+  } catch (e) {
+    const errorMsg = e instanceof Error ? e.message : "Failed to verify the token.";
+    const currentStep = trace.find((s) => s.status === "pending" || s.status === "failed");
+    if (currentStep) {
+      currentStep.status = "failed";
+      currentStep.error = errorMsg;
+    }
+    return { result: null, errorMsg, trace };
+  }
 }

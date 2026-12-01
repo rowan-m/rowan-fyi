@@ -1,0 +1,604 @@
+---
+export const prerender = false;
+
+import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import { randomUUID } from "node:crypto";
+import { EVP_ORIGIN_TRIAL_HEADER, verifyEmailSubmission, type TraceStep, type VerificationResult } from "../_verifier";
+
+Astro.response.headers.set("Origin-Trial", EVP_ORIGIN_TRIAL_HEADER);
+
+interface SubmittedContact {
+  name: string;
+  streetAddress: string;
+  city: string;
+  postalCode: string;
+  country: string;
+  tel: string;
+  email: string;
+}
+
+const emptyContact: SubmittedContact = {
+  name: "",
+  streetAddress: "",
+  city: "",
+  postalCode: "",
+  country: "",
+  tel: "",
+  email: "",
+};
+
+let submitted: SubmittedContact | null = null;
+let tokenReceived = false;
+let verificationResult: VerificationResult | null = null;
+let errorMsg = "";
+let activeTrace: TraceStep[] | null = null;
+
+// Cookie and Nonce Configuration
+const nonceCookieName = "evp_rp_nonce";
+const expectedNonce = Astro.cookies.get(nonceCookieName)?.value;
+
+// Both demos are hosted on rowan.fyi, so this page can read the provider's session
+// cookie directly. A real relying party on another origin could never do this.
+const providerSignedIn = Astro.cookies.get("__session")?.value === "active";
+
+if (Astro.request.method === "POST") {
+  // Replay Protection: Consume and delete the nonce cookie immediately upon POST receipt.
+  Astro.cookies.delete(nonceCookieName, { path: "/" });
+
+  const formData = await Astro.request.formData();
+  const readField = (key: string) => ((formData.get(key) as string) || "").trim();
+
+  submitted = {
+    name: readField("name"),
+    streetAddress: readField("street-address"),
+    city: readField("city"),
+    postalCode: readField("postal-code"),
+    country: readField("country"),
+    tel: readField("tel"),
+    email: readField("email"),
+  };
+
+  const rawToken = readField("token");
+  tokenReceived = rawToken.length > 0;
+
+  if (tokenReceived) {
+    const outcome = await verifyEmailSubmission({
+      submittedEmail: submitted.email,
+      rawToken,
+      expectedNonce,
+      expectedAudience: Astro.url.origin,
+    });
+    verificationResult = outcome.result;
+    errorMsg = outcome.errorMsg;
+    activeTrace = outcome.trace;
+    if (errorMsg) {
+      Astro.logger.error(`Multi-field form verification error: ${errorMsg}`);
+    }
+  }
+}
+
+const formValues = submitted ?? emptyContact;
+
+// Always generate a fresh nonce for the next page render
+const activeNonce = randomUUID();
+Astro.cookies.set(nonceCookieName, activeNonce, {
+  path: "/",
+  httpOnly: true,
+  secure: true,
+  sameSite: "lax",
+  maxAge: 300, // 5 minutes
+});
+---
+
+<MetaOnlyLayout
+  title="Multi-field address form - Email Verification Protocol (EVP) demo"
+  description="Multi-field checkout/contact form demonstrating Email Verification Protocol (EVP) opt-in suppression during full-address Autofill"
+  pubDate="2026-12-01"
+>
+  <meta http-equiv="origin-trial" content={EVP_ORIGIN_TRIAL_HEADER} />
+  <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site)} />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Multi-field address form - Email Verification Protocol (EVP) demo" />
+  <meta
+    property="og:description"
+    content="Multi-field checkout/contact form demonstrating Email Verification Protocol (EVP) opt-in suppression during full-address Autofill"
+  />
+  <link
+    rel="icon"
+    href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📧</text></svg>"
+  />
+  <style is:inline>
+    html {
+      font-family: system-ui, sans-serif;
+      /* These demos are light-only, so stop the browser offering to invert them. */
+      color-scheme: light;
+    }
+
+    main {
+      max-width: 800px;
+      margin: 1.5rem auto;
+      padding: 0 1.5rem;
+      color: #333;
+      line-height: 1.5;
+    }
+
+    h1 {
+      font-size: 1.9em;
+      margin: 0 0 0.35rem;
+      color: #111;
+      letter-spacing: -0.5px;
+    }
+
+    .evp-subtitle {
+      color: #555;
+      font-size: 1.05em;
+      margin: 0 0 1.25rem;
+    }
+
+    /* Info & Status Boxes */
+    .evp-boxes {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      margin-bottom: 1.4rem;
+    }
+
+    .evp-box {
+      display: flex;
+      gap: 0.7rem;
+      align-items: flex-start;
+      background-color: #f8f9fa;
+      border: 1px solid #dee2e6;
+      padding: 0.7rem 0.95rem;
+      border-radius: 6px;
+      font-size: 0.92em;
+      color: #444;
+      line-height: 1.45;
+    }
+
+    .evp-box.action {
+      background-color: #fff8e6;
+      border-color: #d99b00;
+      color: #5c4200;
+    }
+
+    .evp-box.ok {
+      background-color: #e2f0d9;
+      border-color: #385723;
+      color: #274018;
+    }
+
+    .evp-icon {
+      font-size: 1.15em;
+      line-height: 1.3;
+      flex-shrink: 0;
+    }
+
+    .evp-box-body p {
+      margin: 0.25rem 0 0;
+    }
+
+    .evp-box code {
+      background-color: rgba(0, 0, 0, 0.06);
+      padding: 0.1rem 0.3rem;
+      border-radius: 3px;
+      font-size: 0.92em;
+    }
+
+    .evp-cta {
+      display: inline-block;
+      margin-top: 0.55rem;
+      padding: 0.45rem 0.95rem;
+      background-color: #0056b3;
+      color: #fff;
+      text-decoration: none;
+      font-weight: bold;
+      border-radius: 4px;
+      transition: background-color 0.2s;
+    }
+    .evp-cta:hover {
+      background-color: #004085;
+    }
+
+    /* Multi-field Form */
+    .address-form {
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+      max-width: 520px;
+      margin-bottom: 1.5rem;
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.9rem;
+    }
+
+    @media (max-width: 520px) {
+      .form-row {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .form-group label {
+      font-weight: bold;
+      margin-bottom: 0.35rem;
+      font-size: 0.9em;
+      color: #555;
+    }
+
+    .form-group input {
+      padding: 0.6rem 0.8rem;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      font-size: 1rem;
+      width: 100%;
+      outline: none;
+      box-sizing: border-box;
+      transition:
+        border-color 0.2s,
+        box-shadow 0.2s;
+    }
+
+    .form-group input:focus {
+      border-color: #0056b3;
+      box-shadow: 0 0 0 3px rgba(0, 86, 179, 0.15);
+    }
+
+    .address-form button[type="submit"] {
+      align-self: flex-start;
+      padding: 0.6rem 1.4rem;
+      background-color: #0056b3;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      font-size: 1rem;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background-color 0.2s;
+    }
+
+    .address-form button[type="submit"]:hover {
+      background-color: #004085;
+    }
+
+    .address-form button[type="submit"]:disabled {
+      background-color: #6c757d;
+      cursor: not-allowed;
+    }
+
+    /* Message & Summary Boxes */
+    .msg-box {
+      margin: 1.25rem 0 1.5rem;
+      padding: 1rem;
+      border-radius: 6px;
+      border: 1px solid;
+    }
+    .msg-box h3 {
+      margin: 0 0 0.5rem;
+    }
+    .msg-box p {
+      margin: 0.35rem 0 0;
+    }
+    .msg-box.info {
+      background-color: #eef5ff;
+      border-color: #2b6cb0;
+      color: #1a365d;
+    }
+    .msg-box.success {
+      background-color: #e2f0d9;
+      border-color: #385723;
+      color: #274018;
+    }
+    .msg-box.error {
+      background-color: #fce4d6;
+      border-color: #c00000;
+      color: #a00000;
+    }
+
+    .summary-list {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 0.25rem 1rem;
+      margin: 0.75rem 0;
+      font-size: 0.92em;
+    }
+    .summary-list dt {
+      font-weight: bold;
+    }
+    .summary-list dd {
+      margin: 0;
+    }
+
+    .trace-summary {
+      margin-top: 0.75rem;
+      font-size: 0.9em;
+    }
+    .trace-summary summary {
+      cursor: pointer;
+      font-weight: bold;
+    }
+    .trace-summary ol {
+      margin: 0.5rem 0 0;
+      padding-left: 1.25rem;
+    }
+
+    .ua-supported {
+      color: #1e7e34;
+    }
+    .ua-unsupported {
+      color: #c00000;
+    }
+
+    .evp-github-link {
+      color: #6c757d;
+      font-size: 0.9em;
+      margin-top: 1.5rem;
+      border-top: 1px solid #dee2e6;
+      padding-top: 0.8rem;
+    }
+  </style>
+
+  <main>
+    <h1>Multi-field address form - Email Verification demo</h1>
+    <p class="evp-subtitle">
+      Checkout-style contact form for testing Email Verification opt-in suppression during full-address Autofill.
+    </p>
+
+    <div class="evp-boxes">
+      {providerSignedIn ? (
+        <div class="evp-box ok">
+          <span class="evp-icon" aria-hidden="true">✅</span>
+          <div class="evp-box-body">
+            <strong>Demo provider: Signed in as <code>demo@rowan.fyi</code></strong>
+            <p>Mock issuer session active. <a href="/made/email-provider/">Manage demo session</a></p>
+          </div>
+        </div>
+      ) : (
+        <div class="evp-box action">
+          <span class="evp-icon" aria-hidden="true">🔑</span>
+          <div class="evp-box-body">
+            <strong>Demo provider: Not signed in</strong>
+            <p>
+              Sign in to test with <code>demo@rowan.fyi</code>, or use a signed-in <code>@gmail.com</code> address saved
+              in a complete Autofill address profile.
+            </p>
+            <a href="/made/email-provider/" class="evp-cta">Sign in to demo provider →</a>
+          </div>
+        </div>
+      )}
+
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">🌐</span>
+        <div>
+          <strong>Browser:</strong> Requires Chrome 150+. You're on <span id="ua-browser">[...]</span>:{" "}
+          <strong><span id="ua-supported">[...]</span></strong>.
+        </div>
+      </div>
+
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">🧪</span>
+        <div>
+          <strong>Try it:</strong> Focus <strong>Full name</strong> or <strong>Street address</strong> and choose a
+          complete Chrome Autofill profile containing a non-opted-in email. All fields should populate without showing
+          the Email Verification opt-in prompt, and the form should still submit normally.
+        </div>
+      </div>
+    </div>
+
+    {submitted && !tokenReceived && <div class="msg-box info">
+      <h3>📋 Form submitted without a verification token</h3>
+      <p>
+        No EVP token was attached. For a non-opted-in email filled as part of a full address, this is expected - Chrome
+        suppresses the opt-in prompt and the site falls back to its standard flow (e.g. OTP or magic link).
+      </p>
+      <dl class="summary-list">
+        <dt>Name</dt>
+        <dd>{submitted.name || "—"}</dd>
+        <dt>Address</dt>
+        <dd>
+          {[submitted.streetAddress, submitted.city, submitted.postalCode, submitted.country]
+            .filter(Boolean)
+            .join(", ") || "—"}
+        </dd>
+        <dt>Phone</dt>
+        <dd>{submitted.tel || "—"}</dd>
+        <dt>Email</dt>
+        <dd>{submitted.email || "—"}</dd>
+        <dt>EVP token</dt>
+        <dd>None attached</dd>
+      </dl>
+      <p><a href="./">Reset form</a> to test again.</p>
+    </div>}
+
+    {verificationResult && <div class="msg-box success">
+      <h3>🎉 Form submitted with a verified email token!</h3>
+      <p>
+        Verified email as: <strong>{verificationResult.email}</strong> (expected if the email was already opted in or
+        autofilled directly in the email field).
+      </p>
+      {activeTrace && <details class="trace-summary">
+        <summary>Verification steps</summary>
+        <ol>
+          {activeTrace.map((step) => <li><strong>{step.name}</strong> ({step.status})</li>)}
+        </ol>
+      </details>}
+      <p><a href="./">Reset form</a> to test again.</p>
+    </div>}
+
+    {errorMsg && <div class="msg-box error">
+      <h3>⚠️ Token verification failed.</h3>
+      <p>{errorMsg}</p>
+      <p>The browser only offers a token on a freshly loaded page, so <a href="./">start over</a> to try again.</p>
+    </div>}
+
+    <form method="POST" id="address-form" class="address-form">
+      <div class="form-group">
+        <label for="name">Full name:</label>
+        <input
+          type="text"
+          id="name"
+          name="name"
+          autocomplete="name"
+          placeholder="e.g. Demo User"
+          value={formValues.name}
+          required
+        />
+      </div>
+
+      <div class="form-group">
+        <label for="street-address">Street address:</label>
+        <input
+          type="text"
+          id="street-address"
+          name="street-address"
+          autocomplete="street-address"
+          placeholder="e.g. 123 Example Street"
+          value={formValues.streetAddress}
+          required
+        />
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label for="city">City:</label>
+          <input
+            type="text"
+            id="city"
+            name="city"
+            autocomplete="address-level2"
+            placeholder="e.g. London"
+            value={formValues.city}
+          />
+        </div>
+
+        <div class="form-group">
+          <label for="postal-code">Postal code:</label>
+          <input
+            type="text"
+            id="postal-code"
+            name="postal-code"
+            autocomplete="postal-code"
+            placeholder="e.g. N1C 4AG"
+            value={formValues.postalCode}
+          />
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label for="country">Country:</label>
+          <input
+            type="text"
+            id="country"
+            name="country"
+            autocomplete="country-name"
+            placeholder="e.g. United Kingdom"
+            value={formValues.country}
+          />
+        </div>
+
+        <div class="form-group">
+          <label for="tel">Phone:</label>
+          <input
+            type="tel"
+            id="tel"
+            name="tel"
+            autocomplete="tel"
+            placeholder="e.g. +44 20 7946 0000"
+            value={formValues.tel}
+          />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="email">Email address:</label>
+        <input
+          type="email"
+          id="email"
+          name="email"
+          autocomplete="email"
+          placeholder="e.g. demo@rowan.fyi"
+          value={formValues.email}
+          required
+        />
+      </div>
+
+      <!-- EVP Hidden Input with Server-Side Dynamic Nonce -->
+      <input type="hidden" name="token" nonce={activeNonce} autocomplete="email-verification-token" />
+
+      <button type="submit" id="submit-btn">Continue</button>
+    </form>
+
+    <div class="evp-boxes">
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">📧</span>
+        <div>
+          <strong>Single-field demo:</strong> Want to trigger the verification prompt directly? Use the{" "}
+          <a href="/made/email-verification/">single-field relying party demo</a>.
+        </div>
+      </div>
+
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">📖</span>
+        <div>
+          <strong>Docs &amp; specs:</strong>{" "}
+          <a href="https://developer.chrome.com/docs/identity/email-verification">Chrome docs</a> ·{" "}
+          <a href="https://developer.chrome.com/docs/identity/email-verification/verifier">Verifier guide</a> ·{" "}
+          <a href="https://github.com/WICG/email-verification">WICG API</a> ·{" "}
+          <a href="https://github.com/dickhardt/email-verification">IETF protocol</a>
+        </div>
+      </div>
+    </div>
+
+    <p class="evp-github-link">
+      🧑‍💻 View the code for this form on{" "}
+      <a
+        href="https://github.com/rowan-m/rowan-fyi/blob/main/src/pages/made/email-verification/address/index.astro"
+        target="_blank"
+      >
+        GitHub
+      </a>
+    </p>
+  </main>
+
+  <script>
+    const form = document.getElementById("address-form");
+    const submitBtn = document.getElementById("submit-btn");
+
+    if (form && submitBtn) {
+      form.addEventListener("submit", () => {
+        submitBtn.setAttribute("disabled", "true");
+      });
+      // Restoring from the back/forward cache replays the disabled button, so undo it.
+      window.addEventListener("pageshow", () => submitBtn.removeAttribute("disabled"));
+    }
+
+    // Direct check for Chrome and its major version
+    const ua = navigator.userAgent;
+    const isChrome = /Chrome\/(\d+)/i.test(ua) && !/Edg|OPR/i.test(ua);
+    const match = isChrome ? ua.match(/Chrome\/(\d+)/i) : null;
+    const version = match ? parseInt(match[1], 10) : 0;
+
+    const browserEl = document.getElementById("ua-browser");
+    const supportedEl = document.getElementById("ua-supported");
+
+    if (browserEl && supportedEl) {
+      browserEl.textContent = isChrome ? `Chrome ${version}` : "an unsupported browser";
+
+      if (isChrome && version >= 150) {
+        supportedEl.textContent = "supported";
+        supportedEl.classList.add("ua-supported");
+      } else {
+        supportedEl.textContent = "not supported";
+        supportedEl.classList.add("ua-unsupported");
+      }
+    }
+  </script>
+</MetaOnlyLayout>
