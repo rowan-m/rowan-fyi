@@ -1,0 +1,26 @@
+{
+  "at": {
+    "uri": "at://did:plc:7dtviror2bcs32dnngqsf7ay/ing.dasl.masl/3n3mgrsktnsig",
+    "shortId": "@rowan.fyi/3n3mgrsktnsig"
+  },
+  "name": "Bouncing DVD Logo",
+  "short_name": "DVD Logo",
+  "description": "The classic bouncing DVD logo with clean, efficient CSS animation.",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "sizing": {
+    "width": 560,
+    "height": 350,
+    "minWidth": 160,
+    "minHeight": 100
+  },
+  "categories": ["novelty", "fun"],
+  "icons": [{ "src": "/icon.png", "sizes": "512x512" }],
+  "screenshots": [
+    {
+      "src": "/banner.png",
+      "sizes": "1280x720",
+      "label": "Bouncing DVD logo on a dark background"
+    }
+  ]
+}

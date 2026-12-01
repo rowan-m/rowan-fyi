@@ -5,6 +5,7 @@
   "scripts": {
     "astro": "astro",
     "build": "astro build",
+    "build:tiles": "node scripts/build-tiles.mjs",
     "check": "npm run format:check && npm run lint && npm run lint:sonar && npm run lint:security && npm run typecheck && npm run depcruise && npm run build && npm run test",
     "depcruise": "depcruise src",
     "dev": "astro dev",
@@ -38,6 +39,8 @@
     "structured-headers": "^2.1.1"
   },
   "devDependencies": {
+    "@dasl/tile-car-reader": "^2.0.3",
+    "@dasl/tile-writer": "^2.0.3",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
