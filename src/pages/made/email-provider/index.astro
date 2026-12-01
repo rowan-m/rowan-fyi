@@ -70,8 +70,7 @@ if (Astro.request.method === "POST") {
       color-scheme: light;
     }
 
-    /* Container layout */
-    .evp-demo-container {
+    main {
       max-width: 800px;
       margin: 1.5rem auto;
       padding: 0 1.5rem;
@@ -79,62 +78,60 @@ if (Astro.request.method === "POST") {
       line-height: 1.5;
     }
 
-    .evp-demo-container h1 {
-      font-size: 2em;
-      margin-top: 0;
-      margin-bottom: 0.4rem;
+    h1 {
+      font-size: 1.9em;
+      margin: 0 0 0.35rem;
       color: #111;
       letter-spacing: -0.5px;
     }
 
-    .evp-intro-text {
+    .evp-subtitle {
       color: #555;
-      font-size: 1.1em;
-      margin-top: 0;
-      margin-bottom: 1rem;
-      line-height: 1.5;
-    }
-
-    .evp-github-link {
-      color: #6c757d;
-      font-size: 0.9em;
-      margin-top: 1.5rem;
-      border-top: 1px solid #dee2e6;
-      padding-top: 0.8rem;
+      font-size: 1.05em;
+      margin: 0 0 1.25rem;
     }
 
     /* State Panels */
     .status-panel {
-      padding: 1.5rem;
-      border-radius: 4px;
+      padding: 1.25rem 1.4rem;
+      border-radius: 6px;
       border: 1px solid;
-      margin-bottom: 2rem;
+      margin-bottom: 1.25rem;
     }
     .status-panel p {
-      margin-top: 0;
-      margin-bottom: 1.2rem;
-      font-size: 1.1em;
+      margin: 0 0 1rem;
+      font-size: 1.05em;
     }
-
     .status-panel.logged-in {
       background-color: #e2f0d9;
       border-color: #385723;
-      color: #385723;
+      color: #274018;
     }
     .status-panel.logged-out {
-      background-color: #f8f9fa;
-      border-color: #dee2e6;
-      color: #555;
+      background-color: #fff8e6;
+      border-color: #d99b00;
+      color: #5c4200;
+    }
+
+    .panel-actions {
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      align-items: center;
     }
 
     /* Buttons */
     .btn {
-      padding: 0.6rem 1.4rem;
+      display: inline-block;
+      padding: 0.55rem 1.2rem;
       color: white;
       border: none;
       border-radius: 4px;
-      font-size: 1rem;
+      font-family: inherit;
+      font-size: 0.95rem;
       font-weight: bold;
+      line-height: 1.2;
+      text-decoration: none;
       cursor: pointer;
       box-sizing: border-box;
       transition: background-color 0.2s;
@@ -152,53 +149,106 @@ if (Astro.request.method === "POST") {
       background-color: #004085;
     }
 
-    .evp-setup-notice {
+    /* Info Boxes */
+    .evp-boxes {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+    .evp-box {
+      display: flex;
+      gap: 0.7rem;
+      align-items: flex-start;
       background-color: #f8f9fa;
       border: 1px solid #dee2e6;
-      padding: 0.5rem 0.8rem;
-      border-radius: 4px;
-      margin: 0.6rem 0;
+      padding: 0.7rem 0.95rem;
+      border-radius: 6px;
+      font-size: 0.92em;
+      color: #444;
+      line-height: 1.45;
+    }
+    .evp-icon {
+      font-size: 1.15em;
+      line-height: 1.3;
+      flex-shrink: 0;
+    }
+    .status-panel code,
+    .evp-box code {
+      background-color: rgba(0, 0, 0, 0.06);
+      padding: 0.1rem 0.3rem;
+      border-radius: 3px;
+      font-size: 0.92em;
+    }
+
+    .evp-github-link {
+      color: #6c757d;
       font-size: 0.9em;
-      color: #555;
-      line-height: 1.4;
+      margin-top: 1.5rem;
+      border-top: 1px solid #dee2e6;
+      padding-top: 0.8rem;
     }
   </style>
 
-  <main class="evp-demo-container">
+  <main>
     <h1>Email provider - Email Verification demo</h1>
-    <p class="evp-intro-text">
-      This is a mock email provider for the{" "}
-      <a href="https://github.com/WICG/email-verification">Email Verification API</a> and{" "}
-      <a href="https://github.com/dickhardt/email-verification">protocol</a>. It plays the issuer: the party that
-      already knows the address is yours and will vouch for it. Once you've signed in, use the{" "}
-      <a href="/made/email-verification/">relying party demo</a> to verify the address. Read the{" "}
-      <a href="https://developer.chrome.com/docs/identity/email-verification">Email Verification documentation</a>{" "}
-      and <a href="https://developer.chrome.com/docs/identity/email-verification/issuer">issuer guide</a> for the full
-      picture.
+    <p class="evp-subtitle">
+      Mock email issuer for <code>demo@rowan.fyi</code>. Signs verification tokens when Chrome asks on your behalf.
     </p>
 
     {isLoggedIn ? (
       <div class="status-panel logged-in">
-        <p>Current Session: Logged in as <strong>demo@rowan.fyi</strong></p>
-        <form method="POST">
-          <input type="hidden" name="action" value="logout" />
-          <button type="submit" class="btn btn-danger">Log out</button>
-        </form>
+        <p>✅ <strong>Signed in</strong> as <code>demo@rowan.fyi</code></p>
+        <div class="panel-actions">
+          <a href="/made/email-verification/" class="btn btn-primary">Try relying party demo →</a>
+          <form method="POST">
+            <input type="hidden" name="action" value="logout" />
+            <button type="submit" class="btn btn-danger">Log out</button>
+          </form>
+        </div>
       </div>
     ) : (
       <div class="status-panel logged-out">
-        <p>Current Session: Not logged in</p>
+        <p>
+          🔑 <strong>Not signed in</strong> - start a demo session so Chrome can request tokens for{" "}
+          <code>demo@rowan.fyi</code>.
+        </p>
         <form method="POST">
           <input type="hidden" name="action" value="login" />
           <button type="submit" class="btn btn-primary">Log in as demo@rowan.fyi</button>
         </form>
       </div>
     )}
-    <p class="evp-setup-notice">
-      Signing in here does two things: it sets a session cookie, and it calls <code>navigator.login.setStatus()</code
-      >{" "} to tell the browser this provider has a signed-in user. Without that second step the browser will not even
-      ask this provider for a token.
-    </p>
+
+    <div class="evp-boxes">
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">⚙️</span>
+        <div>
+          <strong>How it works:</strong> Signing in sets a <code>SameSite=None</code> session cookie and calls{" "}
+          <code>navigator.login.setStatus()</code> so the browser knows this provider has a signed-in user.
+        </div>
+      </div>
+
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">🧪</span>
+        <div>
+          <strong>Relying party demos:</strong>{" "} <a href="/made/email-verification/">Single-field email form</a
+          >{" "}·{" "}
+          <a href="/made/email-verification/address/">Multi-field address form</a>
+        </div>
+      </div>
+
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">📖</span>
+        <div>
+          <strong>Docs &amp; specs:</strong>{" "}
+          <a href="https://developer.chrome.com/docs/identity/email-verification">Chrome docs</a> ·{" "}
+          <a href="https://developer.chrome.com/docs/identity/email-verification/issuer">Issuer guide</a> ·{" "}
+          <a href="https://github.com/WICG/email-verification">WICG API</a> ·{" "}
+          <a href="https://github.com/dickhardt/email-verification">IETF protocol</a>
+        </div>
+      </div>
+    </div>
+
     <p class="evp-github-link">
       🧑‍💻 View the code for the demo on{" "}
       <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-provider" target="_blank">
@@ -217,4 +267,5 @@ if (Astro.request.method === "POST") {
         .then(() => console.log(`navigator.login.setStatus(${triggerLoginStatusUpdate})`))
         .catch((err) => console.error(`navigator.login.setStatus(${triggerLoginStatusUpdate}) error:`, err));
     }
-  </script></MetaOnlyLayout>
+  </script>
+</MetaOnlyLayout>

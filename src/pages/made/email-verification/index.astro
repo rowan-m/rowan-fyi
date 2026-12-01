@@ -1,374 +1,56 @@
 ---
 export const prerender = false;
 
-Astro.response.headers.set(
-  "Origin-Trial",
-  "ArKu+PU5iTHo52lQPci1jMEe2+YG/sfFJNB6T5r+rCPLsNizTsha1N/Kmld6SE8XD3V2yTVsJLkHlvuH/K79EwIAAABceyJvcmlnaW4iOiJodHRwczovL3Jvd2FuLmZ5aTo0NDMiLCJmZWF0dXJlIjoiRW1haWxWZXJpZmljYXRpb25Qcm90b2NvbCIsImV4cGlyeSI6MTgwMzk0NTYwMH0=",
-);
-
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
-import { decodeSdJwtSync } from "@sd-jwt/core";
-import type { JWK } from "jose";
 import { randomUUID } from "node:crypto";
-import dns from "node:dns/promises";
-import {
-  isBareOrigin,
-  isSafeIssuerUrl,
-  isValidDnsIssuerDomain,
-  readBoundedJson,
-  sdJwtHasher,
-  verifyEvtAndKbJwt,
-} from "./_verifier";
+import { EVP_ORIGIN_TRIAL_HEADER, verifyEmailSubmission, type TraceStep, type VerificationResult } from "./_verifier";
 
-interface VerificationResult {
-  email: string;
-  evt: Record<string, unknown>;
-  kb: Record<string, unknown>;
-}
-
-interface EvtPayload {
-  iss?: string;
-  email: string;
-  email_verified?: boolean;
-  cnf?: {
-    jwk?: JWK;
-  };
-  exp?: number;
-  iat?: number;
-}
-
-interface TraceStep {
-  name: string;
-  description: string;
-  serverCalled?: string;
-  inputSent?: unknown;
-  outputReceived?: unknown;
-  status: "success" | "failed" | "pending";
-  error?: string;
-}
+Astro.response.headers.set("Origin-Trial", EVP_ORIGIN_TRIAL_HEADER);
 
 let verificationResult: VerificationResult | null = null;
 let errorMsg = "";
+let activeTrace: TraceStep[] | null = null;
 // Kept in template scope so a failed attempt can repopulate the form.
 let submittedEmail = "";
 
 // Cookie and Nonce Configuration
 const nonceCookieName = "evp_rp_nonce";
-let expectedNonce = Astro.cookies.get(nonceCookieName)?.value;
+const expectedNonce = Astro.cookies.get(nonceCookieName)?.value;
 
 // Both demos are hosted on rowan.fyi, so this page can read the provider's session
-// cookie directly and tell you whether the prerequisite is met. A real relying party
+// cookie directly and show whether the prerequisite is met. A real relying party
 // could never do this: the provider is a different site, and bridging that separation
 // without leaking anything is precisely the problem this protocol exists to solve.
 const providerSignedIn = Astro.cookies.get("__session")?.value === "active";
 
-// Initialize the 6-Step Verification Trace Array
-let traceSteps: TraceStep[] = [
-  {
-    name: "Step 1: Parse the token",
-    description:
-      "Parse the submitted token into its EVT and Key Binding JWT (KB-JWT) components, and decode their headers and payloads.",
-    status: "pending",
-  },
-  {
-    name: "Step 2: Validate expected values and session binding",
-    description:
-      "Verify the email address and verification status claims match the form submission before running cryptographic checks.",
-    status: "pending",
-  },
-  {
-    name: "Step 3: Validate DNS record",
-    description:
-      "Query the domain's DNS TXT record to check if it delegates verification authority to the token issuer.",
-    status: "pending",
-  },
-  {
-    name: "Step 4: Issuer discovery & JWKS fetching",
-    description: "Fetch the issuer's well-known configuration and JWKS public keys from their authoritative origin.",
-    status: "pending",
-  },
-  {
-    name: "Step 5: Issuer signature verification",
-    description: "Verify the EVT signature using the fetched issuer public keys.",
-    status: "pending",
-  },
-  {
-    name: "Step 6: Ephemeral key binding verification",
-    description: "Verify the KB-JWT signature, session nonce, audience, and token hash using @sd-jwt/core.",
-    status: "pending",
-  },
-];
-
-let activeTrace: TraceStep[] | null = null;
-
 if (Astro.request.method === "POST") {
-  try {
-    // Replay Protection: Consume and delete the nonce cookie immediately upon POST receipt.
-    Astro.cookies.delete(nonceCookieName, { path: "/" });
+  // Replay Protection: Consume and delete the nonce cookie immediately upon POST receipt.
+  Astro.cookies.delete(nonceCookieName, { path: "/" });
 
-    const formData = await Astro.request.formData();
-    submittedEmail = ((formData.get("email") as string) || "").trim();
-    const rawToken = ((formData.get("token") as string) || "").trim();
+  const formData = await Astro.request.formData();
+  submittedEmail = ((formData.get("email") as string) || "").trim();
+  const rawToken = ((formData.get("token") as string) || "").trim();
 
-    if (rawToken) {
-      // Only show the step trace when there was actually a token to walk through.
-      activeTrace = traceSteps;
-
-      // ==============================================================================
-      // STEP 1: TOKEN PARSING
-      // ==============================================================================
-      traceSteps[0].inputSent = { rawToken };
-
-      let decodedSdJwt;
-      try {
-        decodedSdJwt = decodeSdJwtSync(rawToken, sdJwtHasher);
-      } catch (e) {
-        traceSteps[0].status = "failed";
-        throw new Error(`Invalid token format: ${(e as Error).message}`, { cause: e });
-      }
-
-      if (!decodedSdJwt.kbJwt) {
-        traceSteps[0].status = "failed";
-        throw new Error("Missing Key Binding JWT (KB-JWT).");
-      }
-
-      const evtJwtDecodedPayload = decodedSdJwt.jwt.payload as EvtPayload;
-      const iss = evtJwtDecodedPayload.iss;
-      if (!iss || typeof iss !== "string") {
-        traceSteps[0].status = "failed";
-        throw new Error("EVT is missing the issuer ('iss') claim.");
-      }
-      if (!isBareOrigin(iss)) {
-        traceSteps[0].status = "failed";
-        throw new Error(`Security Exception: EVT 'iss' claim ('${iss}') must be a bare origin.`);
-      }
-
-      traceSteps[0].outputReceived = {
-        evtJwtDecodedHeader: decodedSdJwt.jwt.header,
-        evtJwtDecodedPayload,
-        kbJwtDecodedHeader: decodedSdJwt.kbJwt.header,
-        kbJwtDecodedPayload: decodedSdJwt.kbJwt.payload,
-        disclosures: decodedSdJwt.disclosures,
-      };
-      traceSteps[0].status = "success";
-
-      // ==============================================================================
-      // STEP 2: VERIFY EXPECTED VALUES AND SESSION BINDING
-      // ==============================================================================
-      const expectedAudience = Astro.url.origin;
-
-      traceSteps[1].inputSent = {
-        submittedEmail,
-        tokenEmail: evtJwtDecodedPayload.email,
-        emailVerifiedClaim: evtJwtDecodedPayload.email_verified,
-        expectedNonce: expectedNonce || null,
-      };
-
-      if (!expectedNonce) {
-        traceSteps[1].status = "failed";
-        throw new Error(
-          "Security Exception: Missing or expired session nonce cookie ('evp_rp_nonce'). Please reload the page and try again.",
-        );
-      }
-
-      if (evtJwtDecodedPayload.email?.toLowerCase() !== submittedEmail.toLowerCase()) {
-        traceSteps[1].status = "failed";
-        throw new Error(
-          `Email mismatch: Form input is '${submittedEmail}', but token holds '${evtJwtDecodedPayload.email}'.`,
-        );
-      }
-
-      if (evtJwtDecodedPayload.email_verified !== true) {
-        traceSteps[1].status = "failed";
-        throw new Error("Security Exception: The token 'email_verified' claim must be explicitly true.");
-      }
-
-      traceSteps[1].outputReceived = {
-        localChecksPassed: true,
-        details: "Local claims matched. Cryptographic and token binding validation will be performed by the library.",
-      };
-      traceSteps[1].status = "success";
-
-      // ==============================================================================
-      // STEP 3: DNS DELEGATION & AUTHORITY VERIFICATION (NETWORK)
-      // ==============================================================================
-      const domain = submittedEmail.split("@")[1];
-      traceSteps[2].inputSent = { submittedEmail, tokenIssuer: iss, dnsLookupTarget: `_email-verification.${domain}` };
-
-      let isAuthoritative = false;
-
-      traceSteps[2].serverCalled = "System DNS Server (TXT Resolve)";
-      try {
-        const records = await dns.resolveTxt(`_email-verification.${domain}`);
-        traceSteps[2].outputReceived = { dnsTxtRecords: records };
-
-        if (records.length === 1) {
-          const txt = records[0].join("");
-          if (txt.startsWith("iss=")) {
-            const delegatedValue = txt.substring(4).trim();
-            if (isValidDnsIssuerDomain(delegatedValue)) {
-              const expectedIssuer = `https://${delegatedValue}`;
-              if (iss === expectedIssuer) {
-                isAuthoritative = true;
-                traceSteps[2].outputReceived = {
-                  dnsTxtRecords: records,
-                  derivedIssuerOrigin: expectedIssuer,
-                  exactOriginMatch: true,
-                };
-              }
-            }
-          }
-        }
-      } catch (dnsErr) {
-        traceSteps[2].status = "failed";
-        throw new Error(
-          `DNS delegation lookup failed for _email-verification.${domain}: ${(dnsErr as Error).message}`,
-          { cause: dnsErr },
-        );
-      }
-
-      if (!isAuthoritative) {
-        traceSteps[2].status = "failed";
-        throw new Error(
-          `Security Exception: Issuer '${iss}' is not authoritative for the email domain of '${submittedEmail}'.`,
-        );
-      }
-      traceSteps[2].status = "success";
-
-      // ==============================================================================
-      // STEP 4: ISSUER DISCOVERY & JWKS FETCHING (NETWORK)
-      // ==============================================================================
-      const discoveryUrl = `${iss}/.well-known/email-verification`;
-      traceSteps[3].serverCalled = discoveryUrl;
-      traceSteps[3].inputSent = { url: discoveryUrl };
-
-      if (!isSafeIssuerUrl(discoveryUrl)) {
-        traceSteps[3].status = "failed";
-        throw new Error(`Security Exception: Unsafe or invalid discovery URL '${discoveryUrl}'.`);
-      }
-
-      const metadataResponse = await fetch(discoveryUrl, {
-        redirect: "error",
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!metadataResponse.ok) {
-        traceSteps[3].status = "failed";
-        throw new Error(`Failed to discover issuer metadata at ${discoveryUrl}: ${metadataResponse.statusText}`);
-      }
-      const metadata = await readBoundedJson<{ issuer?: string; jwks_uri?: string }>(metadataResponse, discoveryUrl);
-      traceSteps[3].outputReceived = { issuerMetadata: metadata };
-
-      // Verify the metadata 'issuer' property matches the expected issuer identifier
-      // byte-for-byte if present (EVP Section 3.3 / RFC 8414 Section 3.3).
-      // Missing 'issuer' is tolerated for Origin Trial compatibility with early issuers.
-      if (metadata.issuer && metadata.issuer !== iss) {
-        traceSteps[3].status = "failed";
-        throw new Error(
-          `Issuer metadata validation failed at ${discoveryUrl}: expected issuer '${iss}', got '${metadata.issuer}'.`,
-        );
-      }
-
-      const jwksUri = metadata.jwks_uri;
-      if (!jwksUri || !isSafeIssuerUrl(jwksUri)) {
-        traceSteps[3].status = "failed";
-        throw new Error(`Issuer metadata at ${discoveryUrl} has a missing or unsafe 'jwks_uri'.`);
-      }
-
-      traceSteps[3].serverCalled = `${discoveryUrl} & ${jwksUri}`;
-      const jwksResponse = await fetch(jwksUri, {
-        redirect: "error",
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!jwksResponse.ok) {
-        traceSteps[3].status = "failed";
-        throw new Error(`Failed to fetch JWKS from ${jwksUri}`);
-      }
-      const jwksData = await readBoundedJson<{ keys: Array<JWK & { kid?: string; alg?: string }> }>(
-        jwksResponse,
-        jwksUri,
-      );
-      traceSteps[3].outputReceived = { issuerMetadata: metadata, issuerJWKS: jwksData };
-      traceSteps[3].status = "success";
-
-      // ==============================================================================
-      // STEP 5 & 6: CRYPTOGRAPHIC VERIFICATION
-      // ==============================================================================
-      traceSteps[4].inputSent = { signingAlg: decodedSdJwt.jwt.header.alg };
-      traceSteps[5].inputSent = {
-        cnf: evtJwtDecodedPayload.cnf,
-        kbSigningAlg: decodedSdJwt.kbJwt.header.alg,
-        expectedAudience,
-        expectedNonce,
-      };
-
-      let verifiedEvtPayload: Record<string, unknown>;
-      let verifiedKbPayload: Record<string, unknown>;
-      const evtClaimErrorCodes = new Set([
-        "JWT_EXPIRED",
-        "JWT_TOO_OLD",
-        "JWT_NOT_YET_VALID",
-        "MISSING_REQUIRED_CLAIMS",
-        "INVALID_ISSUER",
-      ]);
-      let issuerSigVerified = false;
-
-      try {
-        const verified = await verifyEvtAndKbJwt({
-          rawToken,
-          jwksKeys: jwksData.keys,
-          expectedIssuer: iss,
-          expectedNonce,
-          expectedAudience,
-          onIssuerVerified: () => {
-            issuerSigVerified = true;
-          },
-        });
-        verifiedEvtPayload = verified.payload;
-        verifiedKbPayload = verified.kbPayload;
-
-        traceSteps[4].outputReceived = { cryptographicallyVerified: true };
-        traceSteps[4].status = "success";
-        traceSteps[5].outputReceived = {
-          keyBindingPassed: true,
-          holderVerification: "Holder Private Key possession verified.",
-          claimsVerified: "EVT and KB-JWT signatures, nonce, audience, sd_hash, and freshness claims verified.",
-        };
-        traceSteps[5].status = "success";
-      } catch (err) {
-        const errCode = (err as { code?: string })?.code;
-        const isEvtError = !issuerSigVerified || (typeof errCode === "string" && evtClaimErrorCodes.has(errCode));
-        if (isEvtError) {
-          traceSteps[4].status = "failed";
-        } else {
-          traceSteps[4].outputReceived = { cryptographicallyVerified: true };
-          traceSteps[4].status = "success";
-          traceSteps[5].status = "failed";
-        }
-        throw new Error(`Cryptographic Verification Failed: ${(err as Error).message}`, { cause: err });
-      }
-
-      verificationResult = {
-        email: verifiedEvtPayload.email as string,
-        evt: verifiedEvtPayload,
-        kb: verifiedKbPayload,
-      };
-    } else {
-      errorMsg =
-        "No verification token was sent by the browser. Likely causes: you are not signed in to the email provider, " +
-        "you submitted before the browser finished asking it, or the API is not active on this page. A real site " +
-        "should fall back to alternatives here, e.g. magic link or OTP in email.";
+  if (rawToken) {
+    // Full 6-step token parsing, DNS delegation, discovery, and crypto checks live in ./_verifier.ts.
+    const outcome = await verifyEmailSubmission({
+      submittedEmail,
+      rawToken,
+      expectedNonce,
+      expectedAudience: Astro.url.origin,
+    });
+    verificationResult = outcome.result;
+    errorMsg = outcome.errorMsg;
+    activeTrace = outcome.trace;
+    if (errorMsg) {
+      Astro.logger.error(`Verification error: ${errorMsg}`);
     }
-  } catch (e) {
-    const errorMsgText = e instanceof Error ? e.message : "Failed to verify the token.";
-    Astro.logger.error(`Verification error: ${errorMsgText}`);
-    errorMsg = errorMsgText;
-
-    // Auto-mark the currently active step as failed with its exact error context
-    const currentStep = traceSteps.find((s) => s.status === "pending" || s.status === "failed");
-    if (currentStep) {
-      currentStep.status = "failed";
-      currentStep.error = errorMsg;
-    }
+  } else {
+    errorMsg =
+      "No verification token was sent by the browser. Likely causes: you typed the address instead of selecting it " +
+      "via Autofill, you are not signed in to the email provider, you submitted before the browser finished asking " +
+      "it, or the API is not active on this page. A real site should fall back to alternatives here, e.g. magic link " +
+      "or OTP in email.";
   }
 }
 
@@ -388,10 +70,7 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
   description="Demo of an Email Verification Protocol (EVP) Relying Party"
   pubDate="2026-06-18"
 >
-  <meta
-    http-equiv="origin-trial"
-    content="ArKu+PU5iTHo52lQPci1jMEe2+YG/sfFJNB6T5r+rCPLsNizTsha1N/Kmld6SE8XD3V2yTVsJLkHlvuH/K79EwIAAABceyJvcmlnaW4iOiJodHRwczovL3Jvd2FuLmZ5aTo0NDMiLCJmZWF0dXJlIjoiRW1haWxWZXJpZmljYXRpb25Qcm90b2NvbCIsImV4cGlyeSI6MTgwMzk0NTYwMH0="
-  />
+  <meta http-equiv="origin-trial" content={EVP_ORIGIN_TRIAL_HEADER} />
   <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site)} />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Relying party - Email Verification Protocol (EVP) demo" />
@@ -407,7 +86,6 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
       color-scheme: light;
     }
 
-    /* Container layout */
     main {
       max-width: 800px;
       margin: 1.5rem auto;
@@ -417,41 +95,81 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
     }
 
     h1 {
-      font-size: 2em;
-      margin-top: 0;
-      margin-bottom: 0.4rem;
+      font-size: 1.9em;
+      margin: 0 0 0.35rem;
       color: #111;
       letter-spacing: -0.5px;
     }
 
-    /* Intro Typography styling */
-    .evp-intro-text {
+    .evp-subtitle {
       color: #555;
-      font-size: 1.1em;
-      line-height: 1.5;
-      margin-top: 0;
-      margin-bottom: 1rem;
+      font-size: 1.05em;
+      margin: 0 0 1.25rem;
     }
 
-    /* Highlight box for prerequisites and setup */
-    .evp-setup-notice {
+    /* Info & Status Boxes */
+    .evp-boxes {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      margin-bottom: 1.4rem;
+    }
+
+    .evp-box {
+      display: flex;
+      gap: 0.7rem;
+      align-items: flex-start;
       background-color: #f8f9fa;
       border: 1px solid #dee2e6;
-      padding: 0.5rem 0.8rem;
-      border-radius: 4px;
-      margin: 0.6rem 0;
-      font-size: 0.9em;
-      color: #555;
-      line-height: 1.4;
+      padding: 0.7rem 0.95rem;
+      border-radius: 6px;
+      font-size: 0.92em;
+      color: #444;
+      line-height: 1.45;
     }
 
-    /* GitHub link structure */
-    .evp-github-link {
-      color: #6c757d;
-      font-size: 0.9em;
-      margin-top: 1.5rem;
-      border-top: 1px solid #dee2e6;
-      padding-top: 0.8rem;
+    .evp-box.action {
+      background-color: #fff8e6;
+      border-color: #d99b00;
+      color: #5c4200;
+    }
+
+    .evp-box.ok {
+      background-color: #e2f0d9;
+      border-color: #385723;
+      color: #274018;
+    }
+
+    .evp-icon {
+      font-size: 1.15em;
+      line-height: 1.3;
+      flex-shrink: 0;
+    }
+
+    .evp-box-body p {
+      margin: 0.25rem 0 0;
+    }
+
+    .evp-box code {
+      background-color: rgba(0, 0, 0, 0.06);
+      padding: 0.1rem 0.3rem;
+      border-radius: 3px;
+      font-size: 0.92em;
+    }
+
+    .evp-cta {
+      display: inline-block;
+      margin-top: 0.55rem;
+      padding: 0.45rem 0.95rem;
+      background-color: #0056b3;
+      color: #fff;
+      text-decoration: none;
+      font-weight: bold;
+      border-radius: 4px;
+      transition: background-color 0.2s;
+    }
+    .evp-cta:hover {
+      background-color: #004085;
     }
 
     /* Form styling */
@@ -518,9 +236,9 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
 
     /* Message Boxes */
     .msg-box {
-      margin-top: 1.5rem;
+      margin: 1.25rem 0 1.5rem;
       padding: 1rem;
-      border-radius: 4px;
+      border-radius: 6px;
       border: 1px solid;
     }
     .msg-box h3 {
@@ -528,33 +246,32 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
       margin-bottom: 0.5rem;
     }
     .msg-box p {
-      margin-bottom: 0;
-      margin-top: 0;
+      margin: 0.35rem 0 0;
     }
     .msg-box.success {
       background-color: #e2f0d9;
       border-color: #385723;
-      color: #385723;
+      color: #274018;
     }
     .msg-box.error {
       background-color: #fce4d6;
       border-color: #c00000;
-      color: #c00000;
+      color: #a00000;
     }
 
     /* User Agent Support States */
     .ua-supported {
-      color: #28a745;
+      color: #1e7e34;
     }
     .ua-unsupported {
-      color: #dc3545;
+      color: #c00000;
     }
 
     /* Trace Section Container */
     .trace-container {
-      margin-top: 2rem;
+      margin: 1.5rem 0;
       border-top: 2px solid #dee2e6;
-      padding-top: 1.5rem;
+      padding-top: 1.25rem;
     }
     .trace-container h2 {
       margin-top: 0;
@@ -565,7 +282,6 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
       font-size: 0.95em;
     }
 
-    /* Trace List & Steps */
     .trace-list {
       padding-left: 0;
       list-style-type: none;
@@ -603,7 +319,6 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
       color: #8a1c24;
     }
 
-    /* Status Badges */
     .status-badge {
       font-size: 0.8em;
       font-weight: bold;
@@ -620,7 +335,6 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
       background-color: #dc3545;
     }
 
-    /* Descriptions & Exceptions */
     .trace-step-desc {
       margin: 0.5rem 0;
       font-size: 0.95em;
@@ -637,7 +351,6 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
       border-radius: 4px;
     }
 
-    /* Expandable Trace Details */
     .trace-details {
       margin-top: 0.75rem;
       color: #333;
@@ -689,44 +402,61 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
+
+    .evp-github-link {
+      color: #6c757d;
+      font-size: 0.9em;
+      margin-top: 1.5rem;
+      border-top: 1px solid #dee2e6;
+      padding-top: 0.8rem;
+    }
   </style>
+
   <main>
     <h1>Relying party - Email Verification demo</h1>
-    <p class="evp-intro-text">
-      The <a href="https://github.com/WICG/email-verification">Email Verification API</a> and{" "}
-      <a href="https://github.com/dickhardt/email-verification">protocol</a> let the browser and your email provider
-      talk directly to verify an address, so you can skip the magic link or OTP entirely. This page plays the relying
-      party: the site asking you to prove the address. Read the{" "}
-      <a href="https://developer.chrome.com/docs/identity/email-verification">Email Verification documentation</a>{" "}
-      and <a href="https://developer.chrome.com/docs/identity/email-verification/verifier">verifier guide</a> for the
-      full picture.
-    </p>
-    <p class="evp-setup-notice">
-      Requires Chrome 150+, you're on <span id="ua-browser">[...]</span>&nbsp; <span id="ua-version">[...]</span>: the
-      API is{" "}
-      <strong>
-        <span id="ua-supported">[...]</span>
-      </strong>
-      .
-    </p>
-    <p class="evp-setup-notice">
+    <p class="evp-subtitle">Requests a browser-verified email token on Autofill - no OTP or magic link needed.</p>
+
+    <div class="evp-boxes">
       {providerSignedIn ? (
-        <Fragment>
-          ✅ Signed in to the demo provider as <code>demo@rowan.fyi</code>.{" "}
-          <a href="/made/email-provider/" target="_blank"> Manage the session </a>
-          .
-        </Fragment>
+        <div class="evp-box ok">
+          <span class="evp-icon" aria-hidden="true">✅</span>
+          <div class="evp-box-body">
+            <strong>Demo provider: Signed in as <code>demo@rowan.fyi</code></strong>
+            <p>Ready to issue tokens. <a href="/made/email-provider/">Manage demo session</a></p>
+          </div>
+        </div>
       ) : (
-        <Fragment>
-          <a href="/made/email-provider/" target="_blank"> Sign in to the demo provider </a>{" "} first, to create a
-          session for <code>demo@rowan.fyi</code>.
-        </Fragment>
+        <div class="evp-box action">
+          <span class="evp-icon" aria-hidden="true">🔑</span>
+          <div class="evp-box-body">
+            <strong>Demo provider: Not signed in</strong>
+            <p>
+              Sign in to the mock provider to test with <code>demo@rowan.fyi</code> (or use a signed-in{" "}
+              <code>@gmail.com</code> address).
+            </p>
+            <a href="/made/email-provider/" class="evp-cta">Sign in to demo provider →</a>
+          </div>
+        </div>
       )}
-    </p>
-    <p class="evp-setup-notice">
-      Enter an email address and press <strong>Sign up</strong>. You can open the <strong>Network</strong> panel in
-      DevTools to inspect the requests Chrome sends to the provider in the background.
-    </p>
+
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">🌐</span>
+        <div>
+          <strong>Browser:</strong> Requires Chrome 150+. You're on <span id="ua-browser">[...]</span>:{" "}
+          <strong><span id="ua-supported">[...]</span></strong>.
+        </div>
+      </div>
+
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">🧪</span>
+        <div>
+          <strong>Try it:</strong> Select a saved email address via Chrome Autofill (e.g.{" "}
+          <code>demo@rowan.fyi</code>) and press <strong>Sign up</strong>. Open DevTools{" "} <strong>Network</strong
+          >{" "}to inspect background issuer requests.
+        </div>
+      </div>
+    </div>
+
     <form method="POST" id="verify-form" class="evp-form">
       <div class="form-group">
         <label for="email">Email address:</label>
@@ -792,12 +522,31 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
         })}
       </ol>
     </div>}
+
+    <div class="evp-boxes">
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">📋</span>
+        <div>
+          <strong>Multi-field form:</strong> See how Chrome suppresses the opt-in prompt during full-address Autofill on
+          the <a href="/made/email-verification/address/">multi-field address form demo</a>.
+        </div>
+      </div>
+
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">📖</span>
+        <div>
+          <strong>Docs &amp; specs:</strong>{" "}
+          <a href="https://developer.chrome.com/docs/identity/email-verification">Chrome docs</a> ·{" "}
+          <a href="https://developer.chrome.com/docs/identity/email-verification/verifier">Verifier guide</a> ·{" "}
+          <a href="https://github.com/WICG/email-verification">WICG API</a> ·{" "}
+          <a href="https://github.com/dickhardt/email-verification">IETF protocol</a>
+        </div>
+      </div>
+    </div>
+
     <p class="evp-github-link">
       🧑‍💻 View the code for the demo on{" "}
-      <a
-        href="https://github.com/rowan-m/rowan-fyi/blob/main/src/pages/made/email-verification/index.astro"
-        target="_blank"
-      >
+      <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification" target="_blank">
         GitHub
       </a>
     </p>
@@ -822,12 +571,10 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
     const version = match ? parseInt(match[1], 10) : 0;
 
     const browserEl = document.getElementById("ua-browser");
-    const versionEl = document.getElementById("ua-version");
     const supportedEl = document.getElementById("ua-supported");
 
-    if (browserEl && versionEl && supportedEl) {
-      browserEl.textContent = isChrome ? "Chrome" : "an unsupported browser";
-      versionEl.textContent = isChrome ? `${version}` : "";
+    if (browserEl && supportedEl) {
+      browserEl.textContent = isChrome ? `Chrome ${version}` : "an unsupported browser";
 
       if (isChrome && version >= 150) {
         supportedEl.textContent = "supported";
@@ -837,4 +584,5 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
         supportedEl.classList.add("ua-unsupported");
       }
     }
-  </script></MetaOnlyLayout>
+  </script>
+</MetaOnlyLayout>
