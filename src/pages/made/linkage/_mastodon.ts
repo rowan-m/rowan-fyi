@@ -194,14 +194,16 @@ export function buildMastodonThreadTree(
   return [rootNode];
 }
 
+const defaultFetch: FetchLike = (input, init) => globalThis.fetch(input, init);
+
 /**
  * HTTP client for public Mastodon v1 status & context endpoints.
  */
 export class MastodonClient {
   private readonly fetchFn: FetchLike;
 
-  constructor(fetchFn: FetchLike = fetch) {
-    this.fetchFn = fetchFn;
+  constructor(fetchFn: FetchLike = defaultFetch) {
+    this.fetchFn = (input, init) => fetchFn(input, init);
   }
 
   async getStatus(domain: string, statusId: string, signal?: AbortSignal): Promise<RawMastodonStatus> {
@@ -479,7 +481,7 @@ export async function loadMastodonGraph(
     fetchFn?: FetchLike;
   } = {},
 ): Promise<GraphLoadResult> {
-  const { signal, onProgress, fetchFn = fetch } = options;
+  const { signal, onProgress, fetchFn = defaultFetch } = options;
   const { domain, statusId } = parsed;
   const client = new MastodonClient(fetchFn);
 

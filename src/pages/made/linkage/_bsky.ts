@@ -153,14 +153,16 @@ export function normalizeBskyThread(rawThread: RawBskyThreadNode, seen = new Set
   };
 }
 
+const defaultFetch: FetchLike = (input, init) => globalThis.fetch(input, init);
+
 /**
  * HTTP client for public Bluesky AppView XRPC endpoints.
  */
 export class BskyClient {
   private readonly fetchFn: FetchLike;
 
-  constructor(fetchFn: FetchLike = fetch) {
-    this.fetchFn = fetchFn;
+  constructor(fetchFn: FetchLike = defaultFetch) {
+    this.fetchFn = (input, init) => fetchFn(input, init);
   }
 
   async resolveHandle(handle: string, signal?: AbortSignal): Promise<string> {
@@ -379,6 +381,7 @@ async function resolveRootBackward(
   const guaranteedQuotes = new Map<string, NormalizedPost[]>();
 
   let currentUri = selectedUri;
+  let lastFetchedUri: string | null = null;
   let rootThread: RawBskyThreadNode | null = null;
 
   for (let hop = 0; hop < MAX_BACK_HOPS; hop++) {
@@ -387,6 +390,7 @@ async function resolveRootBackward(
     visitedBack.add(currentUri);
 
     const fetchedThread = await client.getThread(currentUri, signal, 10, 100);
+    lastFetchedUri = fetchedThread.post?.uri ?? currentUri;
     const { highestNode, chainThread } = buildAncestorChainThread(fetchedThread);
     if (chainThread) {
       extraThreads.push(chainThread);
@@ -399,6 +403,7 @@ async function resolveRootBackward(
       try {
         onProgress?.("Walking reply chain to root post…");
         topNode = await client.getThread(replyRootUri, signal, 10, 100);
+        lastFetchedUri = topNode.post?.uri ?? replyRootUri;
       } catch (err) {
         if (isAbortError(err)) throw err;
       }
@@ -425,6 +430,17 @@ async function resolveRootBackward(
 
   if (!rootThread) {
     rootThread = await client.getThread(selectedUri, signal, 10, 100);
+    lastFetchedUri = rootThread.post?.uri ?? selectedUri;
+  }
+
+  // Ancestor nodes from `thread.parent` do not include `.replies`; fetch the root thread directly
+  if (rootThread.post?.uri && rootThread.post.uri !== lastFetchedUri) {
+    try {
+      onProgress?.("Fetching full thread from root post…");
+      rootThread = await client.getThread(rootThread.post.uri, signal, 10, 100);
+    } catch (err) {
+      if (isAbortError(err)) throw err;
+    }
   }
 
   return { rootThread, extraThreads, guaranteedQuotes };
@@ -461,7 +477,7 @@ export async function loadBlueskyGraph(
     maxPosts?: number;
   } = {},
 ): Promise<GraphLoadResult> {
-  const { signal, onProgress, fetchFn = fetch, maxPosts = DEFAULT_MAX_POSTS } = options;
+  const { signal, onProgress, fetchFn = defaultFetch, maxPosts = DEFAULT_MAX_POSTS } = options;
   const client = new BskyClient(fetchFn);
 
   onProgress?.("Resolving Bluesky handle…");

@@ -373,6 +373,80 @@ describe("Bidirectional Bluesky Exploration", () => {
       loadBlueskyGraph({ handle: "user.bsky.social", postId: "missing" }, { fetchFn: mockNotFound, signal: ac.signal }),
     ).rejects.toSatisfy(isAbortError);
   });
+
+  test("calls fetch without binding client `this` and fetches full root replies after walking parent chain", async () => {
+    const rootUri = "at://did:plc:root/app.bsky.feed.post/root1";
+    const selectedUri = "at://did:plc:child/app.bsky.feed.post/child1";
+    const siblingUri = "at://did:plc:sib/app.bsky.feed.post/sib1";
+
+    const rootPost = {
+      uri: rootUri,
+      author: { did: "did:plc:root", handle: "root.bsky.social" },
+      record: { createdAt: "2026-06-08T09:00:00Z", text: "Root" },
+      likeCount: 0,
+      repostCount: 0,
+      quoteCount: 0,
+      replyCount: 2,
+    };
+    const childPost = {
+      uri: selectedUri,
+      author: { did: "did:plc:child", handle: "child.bsky.social" },
+      record: { createdAt: "2026-06-08T09:05:00Z", text: "Child" },
+      likeCount: 0,
+      repostCount: 0,
+      quoteCount: 0,
+      replyCount: 0,
+    };
+    const siblingPost = {
+      uri: siblingUri,
+      author: { did: "did:plc:sib", handle: "sib.bsky.social" },
+      record: { createdAt: "2026-06-08T09:10:00Z", text: "Sibling" },
+      likeCount: 0,
+      repostCount: 0,
+      quoteCount: 0,
+      replyCount: 0,
+    };
+
+    const strictFetch: FetchLike = async function (this: unknown, input) {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+      }
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("resolveHandle")) {
+        return makeJsonResponse({ did: "did:plc:child" });
+      }
+      if (url.pathname.endsWith("getPostThread")) {
+        const uri = url.searchParams.get("uri");
+        if (uri === selectedUri) {
+          return makeJsonResponse({
+            thread: {
+              post: childPost,
+              parent: { post: rootPost },
+              replies: [],
+            },
+          });
+        }
+        if (uri === rootUri) {
+          return makeJsonResponse({
+            thread: {
+              post: rootPost,
+              replies: [
+                { post: childPost, replies: [] },
+                { post: siblingPost, replies: [] },
+              ],
+            },
+          });
+        }
+      }
+      return makeJsonResponse({}, 404, "Not Found");
+    };
+
+    const result = await loadBlueskyGraph({ handle: "child.bsky.social", postId: "child1" }, { fetchFn: strictFetch });
+    expect(result.rootUri).toBe(rootUri);
+    expect(result.walkedBackwards).toBe(true);
+    const { network } = buildGraphData(result);
+    expect(network.nodes.has(siblingUri)).toBe(true);
+  });
 });
 
 describe("Bidirectional Mastodon Exploration", () => {
@@ -432,7 +506,10 @@ describe("Bidirectional Mastodon Exploration", () => {
       account: { id: "u3", acct: "carol" },
     };
 
-    const mockFetch: FetchLike = async (input) => {
+    const strictFetch: FetchLike = async function (this: unknown, input) {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+      }
       const url = String(input);
       if (url.endsWith("/statuses/200")) return makeJsonResponse(midStatus);
       if (url.endsWith("/statuses/200/context")) {
@@ -448,7 +525,7 @@ describe("Bidirectional Mastodon Exploration", () => {
 
     const result = await loadMastodonGraph(
       { domain: "mastodon.social", handle: "bob", statusId: "200" },
-      { fetchFn: mockFetch },
+      { fetchFn: strictFetch },
     );
 
     expect(result.walkedBackwards).toBe(true);

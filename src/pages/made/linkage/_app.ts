@@ -120,7 +120,7 @@ export class AppController {
       this.visualizer.start();
     } catch (err) {
       if (err instanceof WebGLUnavailableError) {
-        this.setStatus(err.message, false);
+        this.setStatus(err.message, false, true);
         this.initialMessage.textContent = err.message;
         this.loadBtn.disabled = true;
       } else {
@@ -190,6 +190,7 @@ export class AppController {
     const url = params.get("url");
     if (url) {
       this.urlInput.value = url;
+      this.initialStatus.classList.add("hidden");
       void this.load(url);
     }
   }
@@ -232,9 +233,11 @@ export class AppController {
   async load(urlStr: string): Promise<void> {
     if (!this.visualizer) return;
 
+    this.initialStatus.classList.add("hidden");
+
     const parsed = parsePostUrl(urlStr);
     if (!parsed) {
-      this.setStatus("Please enter a valid Bluesky or Mastodon post URL", false);
+      this.setStatus("Please enter a valid Bluesky or Mastodon post URL", false, true);
       return;
     }
 
@@ -283,7 +286,7 @@ export class AppController {
         return;
       }
       const message = err instanceof Error ? err.message : "Error loading post data";
-      this.setStatus(message, false);
+      this.setStatus(message, false, true);
     } finally {
       if (this.activeAbortController === controller) {
         this.activeAbortController = null;
@@ -354,16 +357,14 @@ export class AppController {
     this.speedBtn.textContent = `${speed}×`;
   }
 
-  private setStatus(msg: string, isLoading = false): void {
+  private setStatus(msg: string, isLoading = false, isError = false): void {
     this.statusMessage.textContent = msg;
+    this.statusMessage.classList.toggle("status-error", isError);
     this.playbackBar.classList.remove("hidden");
     if (isLoading) {
       this.loadingSpinner.classList.remove("hidden");
     } else {
       this.loadingSpinner.classList.add("hidden");
-    }
-    if (!this.initialStatus.classList.contains("hidden")) {
-      this.initialMessage.textContent = msg;
     }
   }
 

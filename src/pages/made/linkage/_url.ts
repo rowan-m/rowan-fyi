@@ -2,12 +2,12 @@ import type { ParsedBskyUrl, ParsedMastodonUrl, ParsedPostUrl } from "./_types";
 
 export const EXAMPLE_POSTS = [
   {
-    label: "Bluesky thread",
+    label: "Example: Bluesky post",
     icon: "🦋",
     url: "https://bsky.app/profile/rowan.fyi/post/3mmqwojnxps22",
   },
   {
-    label: "Mastodon thread",
+    label: "Example: Mastodon post",
     icon: "🦣",
     url: "https://mastodon.social/@rowan_m/116640742340950964",
   },

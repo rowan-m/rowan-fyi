@@ -177,6 +177,11 @@ import { EXAMPLE_POSTS } from "./_url";
       line-height: 1.45;
     }
 
+    .example-label {
+      font-size: 0.85rem;
+      color: #a3a3a3;
+    }
+
     .example-buttons {
       display: flex;
       flex-wrap: wrap;
@@ -401,6 +406,10 @@ import { EXAMPLE_POSTS } from "./_url";
       text-align: center;
     }
 
+    .status-text.status-error {
+      color: #ff7b89;
+    }
+
     .spinner {
       display: inline-block;
       width: 1rem;
@@ -498,6 +507,7 @@ import { EXAMPLE_POSTS } from "./_url";
         Enter any Bluesky or Mastodon post URL to explore the thread backwards to its root and watch interactions unfold
         in 3D.
       </p>
+      <span class="example-label">Or try an example:</span>
       <div class="example-buttons" aria-label="Example posts">
         {EXAMPLE_POSTS.map((example) => <button type="button" class="example-btn" data-example-url={example.url}>
           <span aria-hidden="true">{example.icon}</span> {example.label}

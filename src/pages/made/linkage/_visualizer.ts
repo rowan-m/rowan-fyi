@@ -614,9 +614,11 @@ export class Visualizer {
     let pending = this.inFlightTextures.get(url);
     if (!pending) {
       pending = (async () => {
-        let tex = await this.loadTextureAsync(url);
-        if (!tex) {
-          const proxiedUrl = `https://images.weserv.nl/?url=${encodeURIComponent(url)}&w=256&h=256&fit=cover`;
+        const proxiedUrl = `https://images.weserv.nl/?url=${encodeURIComponent(url)}&w=256&h=256&fit=cover`;
+        // cdn.bsky.app omits Access-Control-Allow-Origin for WebGL textures; proxy directly to avoid CORS console noise
+        const preferProxy = url.startsWith("https://cdn.bsky.app/");
+        let tex = await this.loadTextureAsync(preferProxy ? proxiedUrl : url);
+        if (!tex && !preferProxy) {
           tex = await this.loadTextureAsync(proxiedUrl);
         }
         if (tex) {
