@@ -40,6 +40,10 @@ import { EXAMPLE_POSTS } from "./_url";
       height: 100dvh;
     }
 
+    #canvas-container canvas:focus {
+      outline: none;
+    }
+
     .ui-overlay {
       position: fixed;
       inset: 0;
@@ -540,6 +544,9 @@ import { EXAMPLE_POSTS } from "./_url";
           <button type="button" id="play-pause-btn"><span aria-hidden="true">▶️</span> Play</button>
           <button type="button" id="speed-btn" aria-label="Playback speed">1×</button>
           <button type="button" id="tour-btn" aria-pressed="false"><span aria-hidden="true">🔄</span> Auto Tour</button>
+          <button type="button" id="reset-view-btn" aria-label="Reset camera view">
+            <span aria-hidden="true">🎯</span> Reset
+          </button>
         </div>
         <div class="timeline">
           <input type="range" id="time-slider" min="0" max="1000" value="0" aria-label="Timeline position slider" />
@@ -566,7 +573,7 @@ import { EXAMPLE_POSTS } from "./_url";
       <div class="status-row">
         <span id="loading-spinner" class="spinner hidden" aria-hidden="true"></span>
         <div id="status-message" class="status-text" role="status" aria-live="polite">
-          Ready — click any node to inspect its post
+          Drag to orbit · Shift/right-drag or WASD to pan · Scroll to zoom · Click a node to inspect
         </div>
       </div>
 

@@ -39,6 +39,7 @@ export class AppController {
   private readonly legendBar: HTMLElement;
   private readonly playPauseBtn: HTMLButtonElement;
   private readonly tourBtn: HTMLButtonElement;
+  private readonly resetViewBtn: HTMLButtonElement;
   private readonly speedBtn: HTMLButtonElement;
   private readonly timeSlider: HTMLInputElement;
   private readonly timeText: HTMLElement;
@@ -87,6 +88,7 @@ export class AppController {
     this.legendBar = getRequiredElement<HTMLElement>("legend-bar");
     this.playPauseBtn = getRequiredElement<HTMLButtonElement>("play-pause-btn");
     this.tourBtn = getRequiredElement<HTMLButtonElement>("tour-btn");
+    this.resetViewBtn = getRequiredElement<HTMLButtonElement>("reset-view-btn");
     this.speedBtn = getRequiredElement<HTMLButtonElement>("speed-btn");
     this.timeSlider = getRequiredElement<HTMLInputElement>("time-slider");
     this.timeText = getRequiredElement<HTMLElement>("time-text");
@@ -155,6 +157,7 @@ export class AppController {
 
     this.playPauseBtn.addEventListener("click", () => this.togglePlayback());
     this.tourBtn.addEventListener("click", () => this.toggleTour());
+    this.resetViewBtn.addEventListener("click", () => this.visualizer?.resetView());
     this.speedBtn.addEventListener("click", () => this.cycleSpeed());
     this.timeSlider.addEventListener("input", () => this.seek(Number.parseFloat(this.timeSlider.value)));
     this.inspectorCloseBtn.addEventListener("click", () => this.inspectNode(null));
@@ -280,7 +283,10 @@ export class AppController {
       const rootNode = this.network.nodes.get(result.rootUri);
       const rootHandle = rootNode?.data.author.handle;
       const prefix = result.walkedBackwards && rootHandle ? `Explored backwards to root @${rootHandle} · ` : "";
-      this.setStatus(`${prefix}Ready (${this.network.nodes.size} posts)`, false);
+      this.setStatus(
+        `${prefix}Ready (${this.network.nodes.size} posts) · Drag to orbit · Shift/right-drag or WASD to pan · Scroll to zoom`,
+        false,
+      );
     } catch (err) {
       if (isAbortError(err) || signal.aborted) {
         return;

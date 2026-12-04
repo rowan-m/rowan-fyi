@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { TrackballControls } from "three/addons/controls/TrackballControls.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import createGraph, { type Graph } from "ngraph.graph";
 import createLayout, { type Layout } from "ngraph.forcelayout";
 import type { InteractionType, NetworkNode, NodeType } from "./_types";
@@ -69,7 +69,7 @@ export class Visualizer {
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly controls: TrackballControls;
+  private readonly controls: OrbitControls;
 
   private readonly nodeMeshes = new Map<string, THREE.Sprite>();
   private readonly haloMeshes = new Map<string, THREE.Sprite>();
@@ -102,13 +102,8 @@ export class Visualizer {
   onTourChange: ((enabled: boolean) => void) | null = null;
   onNodeSelect: ((nodeId: string | null) => void) | null = null;
 
-  private readonly tourCurrentVelocity = new THREE.Vector3();
-  private readonly tourTargetVelocity = new THREE.Vector3();
-  private readonly tourRotation = new THREE.Quaternion();
-  private tourSpeedChangeTimer = 0;
   private readonly graphBoundingBox = new THREE.Box3();
   private readonly graphCenter = new THREE.Vector3();
-  private readonly currentTourTarget = new THREE.Vector3();
   private graphRadius = 100;
 
   private readonly _scratchVec3_1 = new THREE.Vector3();
@@ -126,12 +121,6 @@ export class Visualizer {
   private readonly _scratchDirFromControl = new THREE.Vector3();
   private readonly _scratchOffsetEnd = new THREE.Vector3();
   private readonly _scratchPoint = new THREE.Vector3();
-  private readonly _scratchQuat = new THREE.Quaternion();
-  private readonly _scratchEuler = new THREE.Euler();
-  private readonly _scratchOffset = new THREE.Vector3();
-  private readonly _scratchUp = new THREE.Vector3();
-  private readonly _scratchAxisY = new THREE.Vector3(0, 1, 0);
-  private readonly _scratchAxisZ = new THREE.Vector3(0, 0, 1);
   private readonly _scratchCurve = new THREE.QuadraticBezierCurve3(
     new THREE.Vector3(),
     new THREE.Vector3(),
@@ -153,6 +142,7 @@ export class Visualizer {
   private readonly boundPointerMoveHandler: (e: PointerEvent) => void;
   private readonly boundPointerDownHandler: (e: PointerEvent) => void;
   private readonly boundPointerUpHandler: (e: PointerEvent) => void;
+  private readonly boundCanvasKeydownHandler: (e: KeyboardEvent) => void;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -172,14 +162,22 @@ export class Visualizer {
 
     this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.domElement.tabIndex = 0;
     container.appendChild(this.renderer.domElement);
 
-    this.controls = new TrackballControls(this.camera, this.renderer.domElement);
-    this.controls.rotateSpeed = 2.0;
-    this.controls.zoomSpeed = 1.2;
-    this.controls.panSpeed = 0.8;
-    this.controls.staticMoving = false;
-    this.controls.dynamicDampingFactor = 0.1;
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.08;
+    this.controls.enablePan = true;
+    this.controls.screenSpacePanning = true;
+    this.controls.zoomToCursor = true;
+    this.controls.minDistance = 5;
+    this.controls.maxDistance = 4000;
+    this.controls.autoRotate = false;
+    this.controls.autoRotateSpeed = 1.2;
+    this.controls.keys = { LEFT: "KeyA", UP: "KeyW", RIGHT: "KeyD", BOTTOM: "KeyS" };
+    this.controls.keyPanSpeed = 18;
+    this.controls.listenToKeyEvents(this.renderer.domElement);
 
     this.controls.addEventListener("start", () => this.stopAutoTour());
     this.controls.addEventListener("change", () => {
@@ -200,13 +198,20 @@ export class Visualizer {
     this.boundPointerMoveHandler = (e) => this.handlePointerMove(e);
     this.boundPointerDownHandler = (e) => {
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
+      this.renderer.domElement.focus({ preventScroll: true });
     };
     this.boundPointerUpHandler = (e) => this.handlePointerUp(e);
+    this.boundCanvasKeydownHandler = (e) => {
+      if (e.code === "KeyW" || e.code === "KeyA" || e.code === "KeyS" || e.code === "KeyD") {
+        this.stopAutoTour();
+      }
+    };
 
     window.addEventListener("resize", this.boundResizeHandler);
     this.renderer.domElement.addEventListener("pointermove", this.boundPointerMoveHandler);
     this.renderer.domElement.addEventListener("pointerdown", this.boundPointerDownHandler);
     this.renderer.domElement.addEventListener("pointerup", this.boundPointerUpHandler);
+    this.renderer.domElement.addEventListener("keydown", this.boundCanvasKeydownHandler);
   }
 
   private pickNodeAtPointer(clientX: number, clientY: number): string | null {
@@ -262,18 +267,7 @@ export class Visualizer {
   startAutoTour(): void {
     if (this.autoTour) return;
     this.autoTour = true;
-    this.tourCurrentVelocity.set(0, 0, 0);
-    this.tourTargetVelocity.set(0, 0, 0);
-    this.tourSpeedChangeTimer = 0;
-    this.currentTourTarget.copy(this.controls.target);
-
-    const offset = this._scratchVec3_1.subVectors(this.camera.position, this.currentTourTarget);
-    if (offset.lengthSq() > 1e-6) {
-      this.tourRotation.setFromUnitVectors(this._scratchAxisZ, offset.normalize());
-    } else {
-      this.tourRotation.set(0, 0, 0, 1);
-    }
-
+    this.controls.autoRotate = true;
     this.needsRender = true;
     this.onTourChange?.(true);
   }
@@ -281,23 +275,17 @@ export class Visualizer {
   stopAutoTour(): void {
     if (!this.autoTour) return;
     this.autoTour = false;
-
-    // Fold any Tour zoom factor back into camera distance so TrackballControls dolly stays intuitive
-    if (this.camera.zoom !== 1) {
-      const offset = this._scratchVec3_1.subVectors(this.camera.position, this.controls.target);
-      offset.divideScalar(Math.max(0.1, this.camera.zoom));
-      this.camera.position.copy(this.controls.target).add(offset);
-      this.camera.zoom = 1;
-      this.camera.updateProjectionMatrix();
-      this.controls.update();
-    }
-
+    this.controls.autoRotate = false;
     this.needsRender = true;
     this.onTourChange?.(false);
   }
 
-  private updateAutoTourBounds(): void {
-    if (this.visibleNodes.size === 0) return;
+  private updateGraphBounds(): void {
+    if (this.visibleNodes.size === 0) {
+      this.graphCenter.set(0, 0, 0);
+      this.graphRadius = 100;
+      return;
+    }
     this.graphBoundingBox.makeEmpty();
     for (const nodeId of this.visibleNodes) {
       const mesh = this.nodeMeshes.get(nodeId);
@@ -315,78 +303,37 @@ export class Visualizer {
     this.graphRadius = radius + 2;
   }
 
-  private updateAutoTour(delta: number): void {
-    if (!this.autoTour) {
-      this.controls.update();
-      return;
-    }
+  private getIdealFramingDistance(): number {
+    const halfFov = (this.camera.fov * Math.PI) / 360;
+    const tanHalfFov = Math.tan(halfFov);
+    const fitHeight = (this.graphRadius * 1.4) / tanHalfFov;
+    const fitWidth = (this.graphRadius * 1.2) / (tanHalfFov * Math.max(0.5, this.camera.aspect));
+    return Math.min(3500, Math.max(25, Math.max(fitHeight, fitWidth)));
+  }
 
-    this.tourSpeedChangeTimer -= delta;
-    if (this.tourSpeedChangeTimer <= 0) {
-      this.tourTargetVelocity.set(Math.random() * 0.4 - 0.2, Math.random() * 0.4 - 0.2, Math.random() * 0.4 - 0.2);
-      this.tourSpeedChangeTimer = 8.0 + Math.random() * 4.0;
-    }
-
-    const velSmooth = 1 - Math.exp(-0.5 * delta);
-    this.tourCurrentVelocity.lerp(this.tourTargetVelocity, velSmooth);
-
-    this._scratchEuler.set(
-      this.tourCurrentVelocity.x * delta,
-      this.tourCurrentVelocity.y * delta,
-      this.tourCurrentVelocity.z * delta,
-      "XYZ",
-    );
-    this._scratchQuat.setFromEuler(this._scratchEuler);
-    this.tourRotation.multiply(this._scratchQuat);
-
-    const radius = this.graphRadius * 3;
-    this._scratchOffset.set(0, 0, radius).applyQuaternion(this.tourRotation);
-    this._scratchVec3_1.copy(this.graphCenter).add(this._scratchOffset);
-
+  private updateAutoTourFraming(delta: number): void {
     const targetSmooth = 1 - Math.exp(-2.0 * delta);
-    this.currentTourTarget.lerp(this.graphCenter, targetSmooth);
-    this.controls.target.copy(this.currentTourTarget);
+    this.controls.target.lerp(this.graphCenter, targetSmooth);
 
-    const posSmooth = 1 - Math.exp(-1.5 * delta);
-    this.camera.position.lerp(this._scratchVec3_1, posSmooth);
-
-    this._scratchUp.copy(this._scratchAxisY).applyQuaternion(this.tourRotation);
-    this.camera.up.copy(this._scratchUp);
-
-    this.camera.lookAt(this.currentTourTarget);
-    this.camera.updateMatrixWorld();
-
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
-
-    const viewMatrix = this.camera.matrixWorldInverse;
-    const tempVec = this._scratchVec3_2;
-
-    for (const nodeId of this.visibleNodes) {
-      const mesh = this.nodeMeshes.get(nodeId);
-      if (!mesh) continue;
-      tempVec.copy(mesh.position).applyMatrix4(viewMatrix);
-      minX = Math.min(minX, tempVec.x);
-      maxX = Math.max(maxX, tempVec.x);
-      minY = Math.min(minY, tempVec.y);
-      maxY = Math.max(maxY, tempVec.y);
+    const idealDistance = this.getIdealFramingDistance();
+    const offset = this._scratchVec3_1.subVectors(this.camera.position, this.controls.target);
+    const currentDistance = offset.length();
+    if (currentDistance > 1e-4) {
+      const nextDistance = THREE.MathUtils.lerp(currentDistance, idealDistance, 1 - Math.exp(-1.5 * delta));
+      offset.multiplyScalar(nextDistance / currentDistance);
+      this.camera.position.copy(this.controls.target).add(offset);
     }
+  }
 
-    const width = Math.max(0.1, maxX - minX);
-    const height = Math.max(0.1, maxY - minY);
-
-    const dist = this.camera.position.distanceTo(this.currentTourTarget);
-    const frustumHeight = 2 * dist * Math.tan((this.camera.fov * Math.PI) / 360);
-    const frustumWidth = frustumHeight * this.camera.aspect;
-
-    const targetZoomX = frustumWidth / (width * 1.4);
-    const targetZoomY = frustumHeight / (height * 1.8);
-    const targetZoom = Math.min(10.0, Math.min(targetZoomX, targetZoomY));
-
-    this.camera.zoom += (targetZoom - this.camera.zoom) * targetSmooth;
-    this.camera.updateProjectionMatrix();
+  resetView(): void {
+    this.stopAutoTour();
+    this.updateGraphBounds();
+    this.controls.target.copy(this.graphCenter);
+    const dist = this.visibleNodes.size > 0 ? this.getIdealFramingDistance() : 100;
+    this.camera.position.set(this.graphCenter.x, this.graphCenter.y, this.graphCenter.z + dist);
+    this.camera.up.set(0, 1, 0);
+    this.controls.update();
+    this.needsRender = true;
   }
 
   clear(): void {
@@ -435,13 +382,8 @@ export class Visualizer {
     this.edgeDiscoveryTimes.clear();
     this.nodeInteractionTimes.clear();
 
-    this.tourCurrentVelocity.set(0, 0, 0);
-    this.tourTargetVelocity.set(0, 0, 0);
-    this.tourRotation.set(0, 0, 0, 1);
-    this.tourSpeedChangeTimer = 0;
     this.graphBoundingBox.makeEmpty();
     this.graphCenter.set(0, 0, 0);
-    this.currentTourTarget.set(0, 0, 0);
     this.graphRadius = 100;
     this.physicsAccumulator = 0;
 
@@ -585,7 +527,6 @@ export class Visualizer {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
-    this.controls.handleResize();
     this.needsRender = true;
   }
 
@@ -1068,15 +1009,21 @@ export class Visualizer {
 
     if (this.autoTour) {
       if (updateGeometry || nodesMoving) {
-        this.updateAutoTourBounds();
+        this.updateGraphBounds();
       }
-      this.updateAutoTour(delta);
-      this.needsRender = true;
-    } else {
-      this.controls.update();
+      this.updateAutoTourFraming(delta);
     }
+    const controlsMoved = this.controls.update(delta);
 
-    if (this.needsRender || physicsActive || nodesMoving || edgesAnimating || this.activeParticles.length > 0) {
+    if (
+      this.needsRender ||
+      controlsMoved ||
+      this.autoTour ||
+      physicsActive ||
+      nodesMoving ||
+      edgesAnimating ||
+      this.activeParticles.length > 0
+    ) {
       this.renderer.render(this.scene, this.camera);
       this.needsRender = false;
     }
@@ -1094,6 +1041,7 @@ export class Visualizer {
     this.renderer.domElement.removeEventListener("pointermove", this.boundPointerMoveHandler);
     this.renderer.domElement.removeEventListener("pointerdown", this.boundPointerDownHandler);
     this.renderer.domElement.removeEventListener("pointerup", this.boundPointerUpHandler);
+    this.renderer.domElement.removeEventListener("keydown", this.boundCanvasKeydownHandler);
 
     this.clear();
     this.circleAlphaTexture.dispose();
@@ -1104,6 +1052,7 @@ export class Visualizer {
     this.heartTexture.dispose();
     this.repostTexture.dispose();
     this.physicsLayout.dispose();
+    this.controls.stopListenToKeyEvents();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
