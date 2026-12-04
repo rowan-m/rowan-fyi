@@ -2,6 +2,7 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import { EXAMPLE_POSTS } from "./_url";
 ---
 
 <MetaOnlyLayout
@@ -10,25 +11,17 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
   pubDate="2026-06-08"
 >
   <link
+    slot="head"
     rel="icon"
     href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌐</text></svg>"
   />
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/",
-        "ngraph.graph": "https://cdn.jsdelivr.net/npm/ngraph.graph@20.0.1/+esm",
-        "ngraph.forcelayout": "https://cdn.jsdelivr.net/npm/ngraph.forcelayout@3.3.1/+esm"
-      }
-    }
-  </script>
-  <style is:inline>
+  <style slot="head" is:inline>
     :root {
       --bg-color: #050505;
       --fg-color: #ffffff;
       --accent-color: #0085ff;
-      --ui-bg: rgba(20, 20, 20, 0.8);
+      --ui-bg: rgba(20, 20, 20, 0.84);
+      --border-color: #333;
       --font-family: system-ui, -apple-system, sans-serif;
     }
 
@@ -41,23 +34,23 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     }
 
     #canvas-container {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
+      position: fixed;
+      inset: 0;
+      width: 100dvw;
+      height: 100dvh;
     }
 
     .ui-overlay {
-      position: absolute;
+      position: fixed;
+      inset: 0;
       z-index: 10;
       pointer-events: none;
-      width: 100%;
-      height: 100%;
+      width: 100dvw;
+      height: 100dvh;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 1.5rem;
+      padding: 1.25rem;
       box-sizing: border-box;
     }
 
@@ -68,95 +61,278 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     .top-bar {
       display: flex;
       gap: 0.5rem;
-      max-width: 600px;
+      max-width: 640px;
       margin: 0 auto;
       width: 100%;
     }
 
-    input[type="text"] {
+    input[type="url"] {
       flex: 1;
       padding: 0.75rem 1rem;
       border-radius: 8px;
-      border: 1px solid #333;
+      border: 1px solid var(--border-color);
       background: var(--ui-bg);
-      color: white;
+      color: var(--fg-color);
+      font-size: 1rem;
       backdrop-filter: blur(8px);
       transition:
         border-color 0.2s ease,
         box-shadow 0.2s ease;
     }
 
-    input[type="text"]:focus {
+    input[type="url"]::placeholder {
+      color: #9a9a9a;
+    }
+
+    input[type="url"]:focus {
       outline: none;
       border-color: var(--accent-color);
-      box-shadow: 0 0 0 2px rgba(0, 133, 255, 0.3);
+      box-shadow: 0 0 0 2px rgba(0, 133, 255, 0.35);
     }
 
     button {
-      padding: 0.75rem 1.5rem;
+      padding: 0.75rem 1.25rem;
       border-radius: 8px;
-      border: 1px solid rgba(0, 133, 255, 0.3);
-      background: rgba(0, 133, 255, 0.15);
-      color: white;
-      font-weight: bold;
+      border: 1px solid rgba(0, 133, 255, 0.35);
+      background: rgba(0, 133, 255, 0.16);
+      color: var(--fg-color);
+      font-weight: 600;
+      font-size: 0.95rem;
       cursor: pointer;
-      transition: all 0.2s ease;
+      transition:
+        background-color 0.2s ease,
+        border-color 0.2s ease,
+        box-shadow 0.2s ease;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 0.5rem;
+      gap: 0.45rem;
       backdrop-filter: blur(8px);
+      white-space: nowrap;
     }
 
     button:focus-visible {
       outline: none;
       border-color: var(--accent-color);
-      box-shadow: 0 0 0 2px rgba(0, 133, 255, 0.3);
+      box-shadow: 0 0 0 2px rgba(0, 133, 255, 0.4);
     }
 
     button:hover:not(:disabled) {
-      background: rgba(0, 133, 255, 0.25);
+      background: rgba(0, 133, 255, 0.28);
       border-color: var(--accent-color);
-      transform: translateY(-1px);
-      box-shadow: 0 4px 12px rgba(0, 133, 255, 0.3);
+      box-shadow: 0 4px 12px rgba(0, 133, 255, 0.28);
     }
 
-    button:active:not(:disabled) {
-      transform: translateY(0);
+    @media (prefers-reduced-motion: no-preference) {
+      button {
+        transition:
+          background-color 0.2s ease,
+          border-color 0.2s ease,
+          box-shadow 0.2s ease,
+          transform 0.2s ease;
+      }
+      button:hover:not(:disabled) {
+        transform: translateY(-1px);
+      }
+      button:active:not(:disabled) {
+        transform: translateY(0);
+      }
+    }
+
+    button.active-toggle {
+      background: rgba(0, 133, 255, 0.34);
+      border-color: var(--accent-color);
     }
 
     button:disabled {
-      background: #444;
-      border: none;
-      opacity: 0.4;
+      background: #3a3a3a;
+      border-color: #444;
+      opacity: 0.45;
       cursor: not-allowed;
+    }
+
+    .initial-status {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1rem;
+      text-align: center;
+      max-width: 460px;
+      width: calc(100% - 2rem);
+      padding: 1.5rem;
+      border-radius: 14px;
+      background: rgba(16, 16, 16, 0.78);
+      border: 1px solid #2b2b2b;
+      backdrop-filter: blur(8px);
+    }
+
+    .initial-message {
+      margin: 0;
+      color: #d4d4d4;
+      font-size: 1.05rem;
+      line-height: 1.45;
+    }
+
+    .example-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.5rem;
+    }
+
+    .example-btn {
+      padding: 0.5rem 0.9rem;
+      font-size: 0.875rem;
+      background: rgba(255, 255, 255, 0.06);
+      border-color: #444;
+    }
+
+    .post-inspector {
+      position: fixed;
+      top: 5.25rem;
+      right: 1.25rem;
+      width: min(360px, calc(100dvw - 2.5rem));
+      background: rgba(18, 18, 18, 0.92);
+      border: 1px solid #383838;
+      border-radius: 12px;
+      padding: 1rem;
+      backdrop-filter: blur(10px);
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      z-index: 15;
+    }
+
+    .inspector-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .inspector-badge {
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      color: #f3f4f6;
+    }
+
+    .inspector-badge[data-node-type="root"] {
+      background: rgba(0, 133, 255, 0.24);
+      color: #7cc4ff;
+    }
+
+    .inspector-badge[data-node-type="quote"] {
+      background: rgba(255, 170, 0, 0.24);
+      color: #ffd074;
+    }
+
+    .inspector-badge[data-node-type="selected"] {
+      background: rgba(56, 189, 248, 0.24);
+      color: #7dd3fc;
+    }
+
+    .inspector-close {
+      padding: 0.3rem 0.6rem;
+      font-size: 0.85rem;
+      border-color: #444;
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .inspector-author-row {
+      display: flex;
+      flex-direction: column;
+      gap: 0.1rem;
+    }
+
+    .inspector-author {
+      font-weight: 700;
+      font-size: 0.95rem;
+      color: #ffffff;
+    }
+
+    .inspector-handle {
+      font-size: 0.82rem;
+      color: #a3a3a3;
+      word-break: break-word;
+    }
+
+    .inspector-text {
+      margin: 0;
+      font-size: 0.9rem;
+      line-height: 1.45;
+      color: #e5e5e5;
+      max-height: 8.5rem;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .inspector-meta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.8rem;
+      color: #b3b3b3;
+      border-top: 1px solid #2c2c2c;
+      padding-top: 0.5rem;
+    }
+
+    .inspector-link {
+      color: #60a5fa;
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-decoration: none;
+      align-self: flex-start;
+    }
+
+    .inspector-link:hover {
+      text-decoration: underline;
     }
 
     .bottom-bar {
       width: 100%;
-      max-width: 800px;
+      max-width: 860px;
       margin: 0 auto;
       background: var(--ui-bg);
       backdrop-filter: blur(8px);
-      padding: 1rem;
+      padding: 0.85rem 1rem;
       border-radius: 12px;
-      border: 1px solid #333;
+      border: 1px solid var(--border-color);
       display: flex;
       flex-direction: column;
-      gap: 0.75rem;
+      gap: 0.65rem;
+      box-sizing: border-box;
     }
 
     .controls {
       display: flex;
       align-items: center;
-      gap: 1rem;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+    }
+
+    .control-buttons {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
     }
 
     .timeline {
       flex: 1;
+      min-width: 180px;
       display: flex;
       align-items: center;
-      gap: 1rem;
+      gap: 0.75rem;
     }
 
     input[type="range"] {
@@ -166,14 +342,62 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 
     .time-display {
       font-variant-numeric: tabular-nums;
-      min-width: 80px;
-      font-size: 0.9rem;
-      color: #aaa;
+      min-width: 132px;
+      white-space: nowrap;
+      font-size: 0.875rem;
+      color: #cccccc;
+      text-align: right;
+    }
+
+    .legend-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.6rem 1.15rem;
+      font-size: 0.78rem;
+      color: #cccccc;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .dot {
+      width: 0.55rem;
+      height: 0.55rem;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .dot-root {
+      background: #0085ff;
+    }
+    .dot-reply {
+      background: #ffffff;
+    }
+    .dot-quote {
+      background: #ffaa00;
+    }
+    .dot-like {
+      background: #ff0055;
+    }
+    .dot-repost {
+      background: #00ff88;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      width: 100%;
     }
 
     .status-text {
-      font-size: 0.8rem;
-      color: #888;
+      font-size: 0.82rem;
+      color: #bcbcbc;
       text-align: center;
     }
 
@@ -184,8 +408,13 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       border: 2px solid rgba(255, 255, 255, 0.3);
       border-radius: 50%;
       border-top-color: var(--accent-color);
-      animation: spin 1s linear infinite;
       vertical-align: middle;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .spinner {
+        animation: spin 1s linear infinite;
+      }
     }
 
     @keyframes spin {
@@ -197,25 +426,25 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     .app-footer {
       display: flex;
       justify-content: center;
-      gap: 1.5rem;
-      padding-top: 0.75rem;
-      border-top: 1px solid #222;
+      flex-wrap: wrap;
+      gap: 1.25rem;
+      padding-top: 0.6rem;
+      border-top: 1px solid #262626;
       width: 100%;
     }
 
     .app-footer a {
-      color: #888;
-      font-size: 0.75rem;
+      color: #a8a8a8;
+      font-size: 0.78rem;
       text-decoration: none;
-      transition: all 0.2s ease;
+      transition: color 0.2s ease;
       display: flex;
       align-items: center;
-      gap: 0.4rem;
+      gap: 0.35rem;
     }
 
     .app-footer a:hover {
       color: var(--accent-color);
-      transform: translateY(-1px);
     }
 
     .hidden {
@@ -226,17 +455,25 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       .ui-overlay {
         padding: 0.75rem;
       }
+      .top-bar {
+        flex-direction: column;
+        align-items: stretch;
+      }
       .controls {
         flex-direction: column;
         align-items: stretch;
-        gap: 0.75rem;
+      }
+      .control-buttons {
+        justify-content: space-between;
       }
       .timeline {
         width: 100%;
       }
-      .top-bar {
-        flex-direction: column;
-        align-items: stretch;
+      .post-inspector {
+        top: auto;
+        bottom: 12rem;
+        right: 0.75rem;
+        width: calc(100dvw - 1.5rem);
       }
     }
   </style>
@@ -244,28 +481,83 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
   <div id="canvas-container"></div>
 
   <div class="ui-overlay">
-    <div class="top-bar">
+    <form class="top-bar" id="url-form">
       <input
-        type="text"
+        type="url"
+        inputmode="url"
         id="post-url"
         placeholder="Enter Bluesky or Mastodon post URL"
         aria-label="Bluesky or Mastodon post URL"
+        required
       />
-      <button id="load-btn"><span aria-hidden="true">🌐</span> Visualize</button>
+      <button type="submit" id="load-btn"><span aria-hidden="true">🌐</span> Visualize</button>
+    </form>
+
+    <div class="initial-status" id="initial-status">
+      <p class="initial-message" id="initial-message">
+        Enter any Bluesky or Mastodon post URL to explore the thread backwards to its root and watch interactions unfold
+        in 3D.
+      </p>
+      <div class="example-buttons" aria-label="Example posts">
+        {EXAMPLE_POSTS.map((example) => <button type="button" class="example-btn" data-example-url={example.url}>
+          <span aria-hidden="true">{example.icon}</span> {example.label}
+        </button>)}
+      </div>
     </div>
 
-    <div class="bottom-bar hidden" id="playback-bar">
+    <aside id="post-inspector" class="post-inspector hidden" aria-label="Selected post details">
+      <div class="inspector-header">
+        <span id="inspector-badge" class="inspector-badge">Post</span>
+        <button type="button" id="inspector-close-btn" class="inspector-close" aria-label="Close post details">
+          ✕
+        </button>
+      </div>
+      <div class="inspector-author-row">
+        <span id="inspector-author" class="inspector-author"></span>
+        <span id="inspector-handle" class="inspector-handle"></span>
+      </div>
+      <p id="inspector-text" class="inspector-text"></p>
+      <div class="inspector-meta">
+        <span id="inspector-metrics"></span>
+        <span id="inspector-time"></span>
+      </div>
+      <a id="inspector-link" class="inspector-link" href="#" target="_blank" rel="noopener">Open post ↗</a>
+    </aside>
+
+    <div class="bottom-bar" id="playback-bar">
       <div class="controls hidden" id="playback-controls">
-        <button id="play-pause-btn"><span aria-hidden="true">▶️</span> Play</button>
-        <button id="tour-btn"><span aria-hidden="true">🔄</span> Tour: On</button>
+        <div class="control-buttons">
+          <button type="button" id="play-pause-btn"><span aria-hidden="true">▶️</span> Play</button>
+          <button type="button" id="speed-btn" aria-label="Playback speed">1×</button>
+          <button type="button" id="tour-btn" aria-pressed="false"><span aria-hidden="true">🔄</span> Auto Tour</button>
+        </div>
         <div class="timeline">
           <input type="range" id="time-slider" min="0" max="1000" value="0" aria-label="Timeline position slider" />
           <div class="time-display" id="time-text">0:00</div>
         </div>
       </div>
-      <div style="display: flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%">
-        <span id="loading-spinner" class="spinner hidden"></span>
-        <div id="status-message" class="status-text">Ready to visualize</div>
+
+      <div class="legend-bar hidden" id="legend-bar" aria-label="Graph legend and counters">
+        <span class="legend-item"><span class="dot dot-root" aria-hidden="true"></span> Root</span>
+        <span class="legend-item"
+          ><span class="dot dot-reply" aria-hidden="true"></span> Replies: <strong id="stat-replies">0</strong></span
+        >
+        <span class="legend-item"
+          ><span class="dot dot-quote" aria-hidden="true"></span> Quotes: <strong id="stat-quotes">0</strong></span
+        >
+        <span class="legend-item"
+          ><span class="dot dot-like" aria-hidden="true"></span> Likes: <strong id="stat-likes">0</strong></span
+        >
+        <span class="legend-item"
+          ><span class="dot dot-repost" aria-hidden="true"></span> Reposts: <strong id="stat-reposts">0</strong></span
+        >
+      </div>
+
+      <div class="status-row">
+        <span id="loading-spinner" class="spinner hidden" aria-hidden="true"></span>
+        <div id="status-message" class="status-text" role="status" aria-live="polite">
+          Ready — click any node to inspect its post
+        </div>
       </div>
 
       <footer class="app-footer">
@@ -291,1590 +583,10 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
         </a>
       </footer>
     </div>
-    <div
-      id="initial-status"
-      style="
-        position: absolute;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%);
-        color: #444;
-        font-size: 1.2rem;
-        pointer-events: none;
-      "
-    >
-      Enter a Bluesky or Mastodon post URL to begin
-    </div>
   </div>
 
-  <script type="module" is:inline>
-    import * as THREE from "three";
-    import { TrackballControls } from "three/addons/controls/TrackballControls.js";
-    import createGraph from "ngraph.graph";
-    import createLayout from "ngraph.forcelayout";
-
-    // --- Configuration & Constants ---
-    const API_BASE = "https://api.bsky.app/xrpc";
-    const COLORS = {
-      ROOT: 0x0085ff,
-      REPLY: 0xffffff,
-      QUOTE: 0xffaa00,
-      LIKE: 0xff0055,
-      REPOST: 0x00ff88,
-    };
-
-    // --- Data Engine ---
-    class BskyClient {
-      constructor() {
-        this.abortController = null;
-      }
-
-      reset() {
-        if (this.abortController) {
-          this.abortController.abort();
-        }
-        this.abortController = new AbortController();
-      }
-
-      get signal() {
-        return this.abortController ? this.abortController.signal : null;
-      }
-
-      async resolveHandle(handle) {
-        const resp = await fetch(`${API_BASE}/com.atproto.identity.resolveHandle?handle=${handle}`, {
-          signal: this.signal,
-        });
-        if (!resp.ok) {
-          throw new Error(`Failed to resolve handle: ${resp.statusText}`);
-        }
-        const data = await resp.json();
-        if (!data || !data.did) {
-          throw new Error("Handle resolution returned empty DID");
-        }
-        return data.did;
-      }
-
-      async getThread(uri) {
-        const resp = await fetch(`${API_BASE}/app.bsky.feed.getPostThread?uri=${uri}&depth=10`, {
-          signal: this.signal,
-        });
-        if (!resp.ok) {
-          throw new Error(`Failed to get post thread: ${resp.statusText}`);
-        }
-        const data = await resp.json();
-        if (!data || !data.thread) {
-          throw new Error("Thread data is missing or empty");
-        }
-        return data;
-      }
-
-      async getInteractions(uri, likeCount = 0, repostCount = 0, quoteCount = 1, maxCount = 100) {
-        const fetchCollection = async (endpoint, key, count) => {
-          if (count === 0) return [];
-          let items = [];
-          let cursor = null;
-          try {
-            while (items.length < Math.min(maxCount, count)) {
-              const url = new URL(`${API_BASE}/${endpoint}`);
-              url.searchParams.set("uri", uri);
-              url.searchParams.set("limit", "100");
-              if (cursor) url.searchParams.set("cursor", cursor);
-
-              const resp = await fetch(url.toString(), { signal: this.signal });
-              const data = await resp.json();
-
-              // Whitelist key to avoid security/detect-object-injection warning
-              let validatedKey = null;
-              if (key === "likes") {
-                validatedKey = "likes";
-              } else if (key === "repostedBy") {
-                validatedKey = "repostedBy";
-              }
-
-              let dataArray = null;
-              if (validatedKey === "likes") {
-                dataArray = data.likes;
-              } else if (validatedKey === "repostedBy") {
-                dataArray = data.repostedBy;
-              }
-
-              if (!dataArray || dataArray.length === 0) break;
-
-              items = items.concat(dataArray);
-              cursor = data.cursor;
-              if (!cursor) break;
-            }
-          } catch (e) {
-            if (e.name !== "AbortError") {
-              console.warn(`Error fetching ${key} for ${uri}`, e);
-            }
-          }
-          return items;
-        };
-
-        const [likes, reposts] = await Promise.all([
-          fetchCollection("app.bsky.feed.getLikes", "likes", likeCount),
-          fetchCollection("app.bsky.feed.getRepostedBy", "repostedBy", repostCount),
-        ]);
-
-        let quotesResp = { posts: [] };
-        if (quoteCount > 0) {
-          try {
-            quotesResp = await fetch(`${API_BASE}/app.bsky.feed.getQuotes?uri=${uri}&limit=50`, {
-              signal: this.signal,
-            }).then((r) => r.json());
-          } catch (e) {
-            if (e.name !== "AbortError") {
-              console.warn(`Error fetching quotes for ${uri}`, e);
-            }
-          }
-        }
-
-        return { quotes: quotesResp, likes: { likes }, reposts: { reposts } };
-      }
-
-      parseUrl(urlStr) {
-        try {
-          // Robust regex to extract handle and postId regardless of trailing slashes, sub-paths, or query params
-          const match = urlStr.match(/profile\/([^/]+)\/post\/([^/?#\s]+)/);
-          if (match) {
-            return { handle: match[1], postId: match[2] };
-          }
-          const url = new URL(urlStr);
-          const parts = url.pathname.split("/");
-          const handle = parts.at(2);
-          const postId = parts.at(4);
-          return { handle, postId };
-        } catch {
-          return null;
-        }
-      }
-    }
-
-    // --- Mastodon API Client ---
-    class MastodonClient {
-      constructor() {
-        this.abortController = null;
-      }
-
-      reset() {
-        const controller = this.abortController;
-        if (controller) {
-          controller.abort();
-        }
-        this.abortController = new AbortController();
-      }
-
-      get signal() {
-        return this.abortController ? this.abortController.signal : null;
-      }
-
-      parseUrl(urlStr) {
-        try {
-          const url = new URL(urlStr);
-          const domain = url.hostname;
-
-          // Pattern 1: /@username/statusId
-          let match = url.pathname.match(/\/@([^/]+)\/([^/?#\s]+)/);
-          if (match) {
-            return { domain, handle: match[1], statusId: match[2] };
-          }
-
-          // Pattern 2: /users/username/statuses/statusId
-          match = url.pathname.match(/\/users\/([^/]+)\/statuses\/([^/?#\s]+)/);
-          if (match) {
-            return { domain, handle: match[1], statusId: match[2] };
-          }
-
-          // Pattern 3: /web/statuses/statusId
-          match = url.pathname.match(/\/(?:web\/)?statuses\/([^/?#\s]+)/);
-          if (match) {
-            return { domain, handle: null, statusId: match[1] };
-          }
-
-          return null;
-        } catch {
-          return null;
-        }
-      }
-
-      async getStatus(domain, statusId) {
-        const resp = await fetch(`https://${domain}/api/v1/statuses/${statusId}`, { signal: this.signal });
-        if (!resp.ok) {
-          throw new Error(`Failed to get status from ${domain}: ${resp.statusText}`);
-        }
-        return await resp.json();
-      }
-
-      async getContext(domain, statusId) {
-        const resp = await fetch(`https://${domain}/api/v1/statuses/${statusId}/context`, { signal: this.signal });
-        if (!resp.ok) {
-          throw new Error(`Failed to get thread context from ${domain}: ${resp.statusText}`);
-        }
-        return await resp.json();
-      }
-
-      async getInteractions(domain, statusId) {
-        const fetchEndpoint = async (endpoint) => {
-          try {
-            const resp = await fetch(`https://${domain}/api/v1/statuses/${statusId}/${endpoint}?limit=80`, {
-              signal: this.signal,
-            });
-            if (!resp.ok) return [];
-            return await resp.json();
-          } catch (e) {
-            if (e.name !== "AbortError") {
-              console.warn(`Error fetching ${endpoint} for ${statusId}`, e);
-            }
-            return [];
-          }
-        };
-
-        const [favourites, reblogs] = await Promise.all([
-          fetchEndpoint("favourited_by"),
-          fetchEndpoint("reblogged_by"),
-        ]);
-
-        return { favourites, reblogs };
-      }
-    }
-
-    // --- Timeline & Event Management ---
-    class EventTimeline {
-      constructor() {
-        this.events = [];
-        this.startTime = Infinity;
-        this.endTime = -Infinity;
-        this._eventCounter = 0;
-      }
-
-      setStart(timestamp) {
-        this.startTime = new Date(timestamp).getTime();
-      }
-
-      addEvent(type, data, timestamp, parentId = null) {
-        let time = new Date(timestamp).getTime();
-        if (isNaN(time)) time = Date.now();
-
-        this.startTime = Math.min(this.startTime, time);
-        this.endTime = Math.max(this.endTime, time);
-
-        const event = {
-          type,
-          data,
-          time,
-          parentId,
-          id: data.uri || `${data.did || data.handle || "anon"}-${time}-${this._eventCounter++}`,
-        };
-        this.events.push(event);
-        return event;
-      }
-
-      sort() {
-        const priority = { root: 0, reply: 1, quote: 1, like: 2, repost: 2 };
-        this.events.sort((a, b) => {
-          if (a.time !== b.time) return a.time - b.time;
-          if (priority[a.type] !== priority[b.type]) return priority[a.type] - priority[b.type];
-          return a.id < b.id ? -1 : 1;
-        });
-      }
-
-      get duration() {
-        return this.endTime - this.startTime;
-      }
-    }
-
-    // --- Network Structure (Logical) ---
-    class InteractionNetwork {
-      constructor() {
-        this.nodes = new Map();
-        this.edges = [];
-      }
-
-      addNode(id, type, time, data) {
-        if (this.nodes.has(id)) return this.nodes.get(id);
-        const node = {
-          id,
-          type,
-          time,
-          data,
-          connections: [],
-          metrics: { likes: 0, reposts: 0 },
-          scale: 1,
-        };
-        this.nodes.set(id, node);
-        return node;
-      }
-
-      addEdge(sourceId, targetId) {
-        this.edges.push({ source: sourceId, target: targetId });
-        if (this.nodes.has(sourceId)) {
-          this.nodes.get(sourceId).connections.push(targetId);
-        }
-      }
-    }
-
-    // --- Visualizer (Three.js + ngraph) ---
-    class Visualizer {
-      constructor(container) {
-        this.container = container;
-        this.scene = new THREE.Scene();
-        this.camera = new THREE.PerspectiveCamera(
-          75,
-          window.innerWidth / window.innerHeight,
-          0.1,
-          10000, // Increased far clipping plane to prevent large graph clipping
-        );
-        this.renderer = new THREE.WebGLRenderer({
-          antialias: true,
-          alpha: true,
-        });
-        this.renderer.setSize(window.innerWidth, window.innerHeight);
-        this.renderer.setPixelRatio(window.devicePixelRatio);
-        container.appendChild(this.renderer.domElement);
-
-        this.controls = new TrackballControls(this.camera, this.renderer.domElement);
-        this.controls.rotateSpeed = 2.0;
-        this.controls.zoomSpeed = 1.2;
-        this.controls.panSpeed = 0.8;
-        this.controls.staticMoving = false;
-        this.controls.dynamicDampingFactor = 0.1;
-        this.camera.position.z = 100;
-
-        this.nodeMeshes = new Map(); // id -> Sprite
-        this.haloMeshes = new Map(); // id -> Sprite (glow)
-        this.edgeLines = new Map();
-        this.targetScales = new Map();
-        this.visibleNodes = new Set();
-
-        this.textureLoader = new THREE.TextureLoader();
-        this.textureLoader.setCrossOrigin("anonymous");
-        this.textureCache = new Map();
-        this.placeholderTextures = this.createPlaceholders();
-        this.haloTexture = this.createHaloTexture();
-        this.heartTexture = this.createEmojiTexture("❤️");
-        this.repostTexture = this.createEmojiTexture("♻️");
-        this.activeParticles = [];
-        this.nodeDiscoveryTimes = new Map();
-        this.edgeDiscoveryTimes = new Map();
-        this.nodeInteractionTimes = new Map(); // id -> { time, type }
-
-        // Physics Cooling state
-        this.physicsAwakeUntil = Date.now() + 5000;
-
-        // Auto Tour state
-        this.onTourChange = null;
-        this.autoTour = false;
-        this.autoTourTime = 0;
-        this.tourCurrentVelocity = new THREE.Vector3();
-        this.tourTargetVelocity = new THREE.Vector3();
-        this.tourRotation = new THREE.Quaternion();
-        this.tourSpeedChangeTimer = 0;
-        this.graphBoundingBox = new THREE.Box3();
-        this.graphCenter = new THREE.Vector3();
-        this.currentTourTarget = new THREE.Vector3();
-        this.graphRadius = 100;
-
-        this._scratchVec3_1 = new THREE.Vector3();
-        this._scratchVec3_2 = new THREE.Vector3();
-
-        // Geometry / performance optimizations
-        this._geometryNeedsUpdate = true;
-        this._scratchTargetPos = new THREE.Vector3();
-        this._scratchTargetScale = new THREE.Vector3();
-        this._scratchStart = new THREE.Vector3();
-        this._scratchEnd = new THREE.Vector3();
-        this._scratchMid = new THREE.Vector3();
-        this._scratchDir = new THREE.Vector3();
-        this._scratchNormal = new THREE.Vector3();
-        this._scratchControl = new THREE.Vector3();
-        this._scratchDirToControl = new THREE.Vector3();
-        this._scratchOffsetStart = new THREE.Vector3();
-        this._scratchDirFromControl = new THREE.Vector3();
-        this._scratchOffsetEnd = new THREE.Vector3();
-        this._scratchCurve = new THREE.QuadraticBezierCurve3(
-          new THREE.Vector3(),
-          new THREE.Vector3(),
-          new THREE.Vector3(),
-        );
-
-        this.controls.addEventListener("start", () => this.stopAutoTour());
-
-        // ngraph Physics
-        this.physicsGraph = createGraph();
-        this.physicsLayout = createLayout(this.physicsGraph, {
-          dimensions: 3,
-          springLength: 8,
-          springCoefficient: 0.005,
-          dragCoefficient: 0.04,
-          gravity: -1.2,
-          theta: 0.8,
-        });
-
-        window.addEventListener("resize", () => this.onWindowResize());
-      }
-
-      wakePhysics(duration = 5000) {
-        this.physicsAwakeUntil = Date.now() + duration;
-        this._geometryNeedsUpdate = true;
-      }
-
-      startAutoTour() {
-        if (this.autoTour) return;
-        this.autoTour = true;
-        this.autoTourTime = 0;
-        this.tourCurrentVelocity.set(0, 0, 0);
-        this.tourTargetVelocity.set(0, 0, 0);
-        this.tourSpeedChangeTimer = 0; // Trigger immediately
-
-        // Capture current state to transition smoothly
-        this.currentTourTarget = this.controls.target.clone();
-
-        // Initialize rotation based on current camera offset
-        const offset = new THREE.Vector3().subVectors(this.camera.position, this.currentTourTarget);
-
-        const defaultLook = new THREE.Vector3(0, 0, 1);
-        this.tourRotation.setFromUnitVectors(defaultLook, offset.clone().normalize());
-
-        if (this.onTourChange) this.onTourChange(true);
-      }
-
-      stopAutoTour() {
-        if (!this.autoTour) return;
-        this.autoTour = false;
-        if (this.onTourChange) this.onTourChange(false);
-      }
-
-      _updateAutoTourBounds() {
-        if (this.visibleNodes.size > 0) {
-          this.graphBoundingBox.makeEmpty();
-          for (const nodeId of this.visibleNodes) {
-            const mesh = this.nodeMeshes.get(nodeId);
-            if (mesh) {
-              this.graphBoundingBox.expandByPoint(mesh.position);
-            }
-          }
-          this.graphBoundingBox.getCenter(this.graphCenter);
-          const size = this._scratchVec3_2;
-          this.graphBoundingBox.getSize(size);
-          let radius = size.length() * 0.5;
-          if (isNaN(radius) || radius <= 0 || !isFinite(radius)) {
-            radius = 100;
-          }
-          this.graphRadius = radius + 2;
-        }
-      }
-
-      _updateAutoTour(delta) {
-        if (this.autoTour && this.graphCenter) {
-          this.autoTourTime += delta;
-          this.tourSpeedChangeTimer -= delta;
-
-          if (this.tourSpeedChangeTimer <= 0) {
-            this.tourTargetVelocity.set(
-              Math.random() * 0.4 - 0.2,
-              Math.random() * 0.4 - 0.2,
-              Math.random() * 0.4 - 0.2,
-            );
-            this.tourSpeedChangeTimer = 8.0 + Math.random() * 4.0;
-          }
-
-          this.tourCurrentVelocity.lerp(this.tourTargetVelocity, delta * 0.5);
-
-          const frameRotation = new THREE.Quaternion().setFromEuler(
-            new THREE.Euler(
-              this.tourCurrentVelocity.x * delta,
-              this.tourCurrentVelocity.y * delta,
-              this.tourCurrentVelocity.z * delta,
-              "XYZ",
-            ),
-          );
-
-          this.tourRotation.multiply(frameRotation);
-
-          const radius = this.graphRadius * 3;
-          const offset = new THREE.Vector3(0, 0, radius).applyQuaternion(this.tourRotation);
-
-          this._scratchVec3_1.copy(this.graphCenter).add(offset);
-          this.currentTourTarget.lerp(this.graphCenter, delta * 2.0);
-          this.controls.target.copy(this.currentTourTarget);
-
-          this.camera.position.lerp(this._scratchVec3_1, delta * 1.5);
-
-          const upVector = new THREE.Vector3(0, 1, 0).applyQuaternion(this.tourRotation);
-          this.camera.up.copy(upVector);
-
-          this.camera.lookAt(this.currentTourTarget);
-          this.camera.updateMatrixWorld();
-
-          let minX = Infinity,
-            maxX = -Infinity;
-          let minY = Infinity,
-            maxY = -Infinity;
-
-          const viewMatrix = this.camera.matrixWorldInverse;
-          const tempVec = this._scratchVec3_2;
-
-          for (const nodeId of this.visibleNodes) {
-            const mesh = this.nodeMeshes.get(nodeId);
-            if (!mesh) continue;
-            tempVec.copy(mesh.position).applyMatrix4(viewMatrix);
-            minX = Math.min(minX, tempVec.x);
-            maxX = Math.max(maxX, tempVec.x);
-            minY = Math.min(minY, tempVec.y);
-            maxY = Math.max(maxY, tempVec.y);
-          }
-
-          const width = Math.max(0.1, maxX - minX);
-          const height = Math.max(0.1, maxY - minY);
-
-          // Calculate perspective frustum size at the current distance to fit bounds
-          const dist = this.camera.position.distanceTo(this.currentTourTarget);
-          const frustumHeight = 2 * dist * Math.tan((this.camera.fov * Math.PI) / 360);
-          const frustumWidth = frustumHeight * this.camera.aspect;
-
-          // Increased padding (especially vertically) to keep nodes clear of top/bottom UI overlays
-          const paddingX = 1.4; // 40% margin horizontally
-          const paddingY = 1.8; // 80% margin vertically to clear HUD elements
-          const targetZoomX = frustumWidth / (width * paddingX);
-          const targetZoomY = frustumHeight / (height * paddingY);
-
-          let targetZoom = Math.min(targetZoomX, targetZoomY);
-          targetZoom = Math.min(targetZoom, 10.0);
-
-          // Smoothly interpolate zoom
-          this.camera.zoom += (targetZoom - this.camera.zoom) * delta * 2.0;
-          this.camera.updateProjectionMatrix();
-        } else {
-          this.controls.update();
-        }
-      }
-
-      clear() {
-        this.stopAutoTour();
-
-        // Dispose cached textures to prevent GPU memory leak
-        for (const texture of this.textureCache.values()) {
-          texture.dispose();
-        }
-        this.textureCache.clear();
-
-        // Dispose active particles
-        for (const p of this.activeParticles) {
-          this.scene.remove(p.sprite);
-          if (p.sprite.material) p.sprite.material.dispose();
-          if (p.sprite.geometry) p.sprite.geometry.dispose();
-        }
-        this.activeParticles = [];
-
-        // Dispose node meshes
-        for (const [, mesh] of this.nodeMeshes) {
-          this.scene.remove(mesh);
-          if (mesh.material) mesh.material.dispose();
-          if (mesh.geometry) mesh.geometry.dispose();
-        }
-        this.nodeMeshes.clear();
-
-        // Dispose halo meshes
-        for (const [, halo] of this.haloMeshes) {
-          this.scene.remove(halo);
-          if (halo.material) halo.material.dispose();
-          if (halo.geometry) halo.geometry.dispose();
-        }
-        this.haloMeshes.clear();
-
-        // Dispose edge lines
-        for (const [, line] of this.edgeLines) {
-          this.scene.remove(line);
-          if (line.material) line.material.dispose();
-          if (line.geometry) line.geometry.dispose();
-        }
-        this.edgeLines.clear();
-
-        this.targetScales.clear();
-        this.visibleNodes.clear();
-        this.nodeDiscoveryTimes.clear();
-        this.edgeDiscoveryTimes.clear();
-        this.nodeInteractionTimes.clear();
-
-        this.tourCurrentVelocity.set(0, 0, 0);
-        this.tourTargetVelocity.set(0, 0, 0);
-        this.tourRotation.set(0, 0, 0, 1);
-        this.tourSpeedChangeTimer = 0;
-        this.graphBoundingBox.makeEmpty();
-        this.graphCenter.set(0, 0, 0);
-        this.currentTourTarget.set(0, 0, 0);
-        this.graphRadius = 100;
-
-        // Re-initialize physics graph & layout
-        this.physicsGraph = createGraph();
-        this.physicsLayout = createLayout(this.physicsGraph, {
-          dimensions: 3,
-          springLength: 8,
-          springCoefficient: 0.005,
-          dragCoefficient: 0.04,
-          gravity: -1.2,
-          theta: 0.8,
-        });
-
-        // Reset camera and controls
-        this.camera.position.set(0, 0, 100);
-        this.controls.target.set(0, 0, 0);
-        this.controls.update();
-
-        this.wakePhysics();
-      }
-
-      createPlaceholders() {
-        const create = (color) => {
-          const canvas = document.createElement("canvas");
-          canvas.width = 64;
-          canvas.height = 64;
-          const ctx = canvas.getContext("2d");
-          ctx.fillStyle = `#${color.toString(16).padStart(6, "0")}`;
-          ctx.beginPath();
-          ctx.arc(32, 32, 30, 0, Math.PI * 2);
-          ctx.fill();
-          return new THREE.CanvasTexture(canvas);
-        };
-        return {
-          ROOT: create(COLORS.ROOT),
-          REPLY: create(COLORS.REPLY),
-          QUOTE: create(COLORS.QUOTE),
-        };
-      }
-
-      createHaloTexture() {
-        const canvas = document.createElement("canvas");
-        canvas.width = 128;
-        canvas.height = 128;
-        const ctx = canvas.getContext("2d");
-        const grad = ctx.createRadialGradient(64, 64, 10, 64, 64, 60);
-        grad.addColorStop(0, "rgba(255, 255, 255, 1.0)");
-        grad.addColorStop(0.4, "rgba(255, 255, 255, 0.4)");
-        grad.addColorStop(1, "rgba(255, 255, 255, 0)");
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, 128, 128);
-        return new THREE.CanvasTexture(canvas);
-      }
-
-      createEmojiTexture(emoji) {
-        const canvas = document.createElement("canvas");
-        canvas.width = 64;
-        canvas.height = 64;
-        const ctx = canvas.getContext("2d");
-        ctx.font = "48px serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(emoji, 32, 32);
-        return new THREE.CanvasTexture(canvas);
-      }
-
-      spawnInteractionParticle(nodeId, type) {
-        const now = Date.now();
-        const existing = this.nodeInteractionTimes.get(nodeId);
-
-        // Prevent strobe/white-out:
-        // If already pulsing, only refresh if it's past the peak to sustain the glow smoothly.
-        const duration = 1500;
-        if (!existing || now - existing.time > duration / 2) {
-          this.nodeInteractionTimes.set(nodeId, {
-            time: now,
-            type: existing && existing.type === "repost" ? "repost" : type,
-          });
-          this.wakePhysics();
-        }
-
-        const nodeMesh = this.nodeMeshes.get(nodeId);
-        if (!nodeMesh || !nodeMesh.visible) return;
-
-        // Cap active particles for this node to prevent white-out
-        const nodeParticles = this.activeParticles.filter((p) => p.nodeId === nodeId);
-        if (nodeParticles.length > 2) return;
-
-        const material = new THREE.SpriteMaterial({
-          map: type === "like" ? this.heartTexture : this.repostTexture,
-          transparent: true,
-          opacity: 1,
-        });
-        const sprite = new THREE.Sprite(material);
-        sprite.position.copy(nodeMesh.position);
-        sprite.position.y += nodeMesh.scale.y * 0.5;
-        sprite.scale.setScalar(4);
-        this.scene.add(sprite);
-
-        this.activeParticles.push({
-          sprite,
-          startTime: now,
-          duration: 1500,
-          startY: sprite.position.y,
-          nodeId,
-        });
-      }
-
-      onWindowResize() {
-        this.camera.aspect = window.innerWidth / window.innerHeight;
-        this.camera.updateProjectionMatrix();
-        this.renderer.setSize(window.innerWidth, window.innerHeight);
-      }
-
-      async loadAvatarTexture(url, nodeId) {
-        const proxiedUrl = `https://images.weserv.nl/?url=${encodeURIComponent(url)}&w=256&h=256&fit=cover&mask=circle`;
-        if (this.textureCache.has(proxiedUrl)) {
-          this.updateNodeTexture(nodeId, this.textureCache.get(proxiedUrl));
-          return;
-        }
-        this.textureLoader.load(proxiedUrl, (texture) => {
-          this.textureCache.set(proxiedUrl, texture);
-          this.updateNodeTexture(nodeId, texture);
-        });
-      }
-
-      updateNodeTexture(nodeId, texture) {
-        const sprite = this.nodeMeshes.get(nodeId);
-        if (sprite) {
-          sprite.material.map = texture;
-          sprite.material.needsUpdate = true;
-        }
-      }
-
-      createNodeMesh(node) {
-        // Main Avatar
-        let placeholderMap = this.placeholderTextures.REPLY;
-        if (node.type === "root") {
-          placeholderMap = this.placeholderTextures.ROOT;
-        } else if (node.type === "quote") {
-          placeholderMap = this.placeholderTextures.QUOTE;
-        }
-
-        const mat = new THREE.SpriteMaterial({
-          map: placeholderMap,
-          transparent: true,
-          opacity: 0,
-          depthWrite: false, // Prevent depth-sorting sorting artifacts and clipping
-        });
-        const sprite = new THREE.Sprite(mat);
-        sprite.scale.setScalar(0.001);
-        this.scene.add(sprite);
-        this.nodeMeshes.set(node.id, sprite);
-
-        // Halo (Glow) - localized additive mesh
-        const haloMat = new THREE.SpriteMaterial({
-          map: this.haloTexture,
-          transparent: true,
-          opacity: 0,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        });
-        const halo = new THREE.Sprite(haloMat);
-        this.scene.add(halo);
-        this.haloMeshes.set(node.id, halo);
-
-        const avatar = node.data?.author?.avatar;
-        if (avatar) this.loadAvatarTexture(avatar, node.id);
-
-        return sprite;
-      }
-
-      createEdgeLine(id, type, sourceId, targetId) {
-        const material = new THREE.LineBasicMaterial({
-          color: COLORS[type.toUpperCase()] || 0x444444,
-          transparent: true,
-          opacity: 0,
-        });
-        const line = new THREE.Line(new THREE.BufferGeometry(), material);
-        line.userData = { type, sourceId, targetId };
-        this.scene.add(line);
-        this.edgeLines.set(id, line);
-        return line;
-      }
-
-      _addPhysicsNode(nodeId, node, network) {
-        const mesh = this.createNodeMesh(node);
-        this.nodeDiscoveryTimes.set(nodeId, Date.now());
-        this.physicsGraph.addNode(nodeId);
-
-        const edge = network.edges.find((e) => e.target === nodeId);
-        const parentInPhysics = edge && this.physicsGraph.getNode(edge.source);
-        if (edge && parentInPhysics) {
-          const pPos = this.physicsLayout.getNodePosition(edge.source);
-          let hash = 0;
-          for (let j = 0; j < nodeId.length; j++) {
-            hash = (hash << 5) - hash + nodeId.charCodeAt(j);
-            hash |= 0;
-          }
-          const offsetX = ((hash % 100) / 100 - 0.5) * 5;
-          const offsetY = (((hash >> 8) % 100) / 100 - 0.5) * 5;
-          const offsetZ = (((hash >> 16) % 100) / 100 - 0.5) * 5;
-
-          this.physicsLayout.setNodePosition(nodeId, pPos.x + offsetX, pPos.y + offsetY, pPos.z + offsetZ);
-          const parentMesh = this.nodeMeshes.get(edge.source);
-          if (parentMesh) mesh.position.copy(parentMesh.position);
-          else mesh.position.set(pPos.x, pPos.y, pPos.z || 0);
-        } else {
-          this.physicsLayout.setNodePosition(nodeId, 0, 0, 0);
-          if (node.type === "root") {
-            const gNode = this.physicsGraph.getNode(nodeId);
-            if (gNode) this.physicsLayout.pinNode(gNode, true);
-          }
-        }
-      }
-
-      _addPhysicsEdges(network, visibleNodeIds) {
-        // Ensure all edges between visible nodes are linked in the physics graph dynamically
-        for (const edge of network.edges) {
-          if (visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target)) {
-            const edgeId = `${edge.source}\0${edge.target}`;
-            const sourceInPhysics = this.physicsGraph.getNode(edge.source);
-            const targetInPhysics = this.physicsGraph.getNode(edge.target);
-            if (!this.edgeLines.has(edgeId) && sourceInPhysics && targetInPhysics) {
-              this.physicsGraph.addLink(edge.source, edge.target);
-              const targetNode = network.nodes.get(edge.target);
-              this.createEdgeLine(edgeId, targetNode ? targetNode.type : "reply", edge.source, edge.target);
-              this.edgeDiscoveryTimes.set(edgeId, Date.now());
-            }
-          }
-        }
-      }
-
-      update(network, visibleNodeIds) {
-        const oldSize = this.visibleNodes.size;
-        this.visibleNodes = visibleNodeIds;
-        if (visibleNodeIds.size !== oldSize) {
-          this.wakePhysics();
-        }
-
-        for (const nodeId of visibleNodeIds) {
-          const node = network.nodes.get(nodeId);
-          if (!node) continue;
-
-          const baseRadius = node.type === "root" ? 8.0 : 5.0;
-          const totalVolume = Math.pow(baseRadius, 3) + (node.metrics.likes + node.metrics.reposts) * 10.0;
-          this.targetScales.set(nodeId, Math.pow(totalVolume, 1 / 3));
-
-          if (!this.nodeMeshes.has(nodeId)) {
-            this._addPhysicsNode(nodeId, node, network);
-          }
-        }
-
-        this._addPhysicsEdges(network, visibleNodeIds);
-      }
-
-      _animateParticles(now) {
-        // Filter and update active particles to avoid index-splicing object-injection warnings
-        this.activeParticles = this.activeParticles.filter((pData) => {
-          const elapsed = now - pData.startTime;
-          const p = elapsed / pData.duration;
-          if (p >= 1) {
-            this.scene.remove(pData.sprite);
-            pData.sprite.material.dispose();
-            pData.sprite.geometry.dispose();
-            return false;
-          } else {
-            pData.sprite.position.y = pData.startY + p * 15;
-            pData.sprite.material.opacity = 1 - p;
-            pData.sprite.position.x += Math.sin(p * 10) * 0.05;
-            return true;
-          }
-        });
-      }
-
-      _getNodeDiscoveryPulse(id, isVisible, now) {
-        if (isVisible && this.nodeDiscoveryTimes.has(id)) {
-          const elapsed = now - this.nodeDiscoveryTimes.get(id);
-          if (elapsed < 1200) {
-            return Math.sin((elapsed / 1200) * Math.PI);
-          }
-          this.nodeDiscoveryTimes.delete(id);
-        }
-        return 0;
-      }
-
-      _getNodeInteractionPulse(id, now) {
-        if (this.nodeInteractionTimes.has(id)) {
-          const data = this.nodeInteractionTimes.get(id);
-          const elapsed = now - data.time;
-          if (elapsed < 1500) {
-            return {
-              pulse: Math.sin((elapsed / 1500) * Math.PI),
-              type: data.type,
-            };
-          }
-          this.nodeInteractionTimes.delete(id);
-        }
-        return null;
-      }
-
-      _updateNodeHalo(halo, mesh, discPulse, intPulse, intType) {
-        halo.position.copy(mesh.position);
-        halo.scale.copy(mesh.scale).multiplyScalar(2.2);
-        if (intPulse > 0) {
-          halo.material.opacity = intPulse * 0.35;
-          if (intType === "like") {
-            halo.material.color.setHex(COLORS.LIKE);
-          } else {
-            halo.material.color.setHex(COLORS.REPOST);
-          }
-          halo.visible = mesh.visible;
-        } else if (discPulse > 0) {
-          halo.material.opacity = discPulse * 0.25;
-          halo.material.color.setHex(0xffffff);
-          halo.visible = mesh.visible;
-        } else {
-          halo.visible = false;
-        }
-      }
-
-      _animateNodes(now, shouldUpdate) {
-        const visibleNodes = this.visibleNodes;
-        const targetScales = this.targetScales;
-        const nodeMeshes = this.nodeMeshes;
-        const haloMeshes = this.haloMeshes;
-        const physicsLayout = this.physicsLayout;
-
-        for (const [id, mesh] of nodeMeshes) {
-          const isVisible = visibleNodes.has(id);
-          const pos = physicsLayout.getNodePosition(id);
-          const halo = haloMeshes.get(id);
-
-          const discPulse = this._getNodeDiscoveryPulse(id, isVisible, now);
-          const intData = this._getNodeInteractionPulse(id, now);
-          const intPulse = intData ? intData.pulse : 0;
-          const intType = intData ? intData.type : null;
-
-          const baseS = isVisible ? targetScales.get(id) || 3.0 : 0.001;
-          const targetS = baseS * (1 + discPulse * 0.3 + intPulse * 0.1);
-          const targetO = isVisible ? 1.0 : 0.0;
-
-          if (shouldUpdate) {
-            this._scratchTargetPos.set(pos.x, pos.y, pos.z || 0);
-            mesh.position.lerp(this._scratchTargetPos, 0.1);
-            this._scratchTargetScale.set(targetS, targetS, 1.0);
-            mesh.scale.lerp(this._scratchTargetScale, 0.1);
-          }
-
-          mesh.material.opacity = THREE.MathUtils.lerp(mesh.material.opacity, targetO, 0.1);
-          mesh.visible = mesh.material.opacity > 0.01;
-
-          if (halo) {
-            this._updateNodeHalo(halo, mesh, discPulse, intPulse, intType);
-          }
-        }
-      }
-
-      _animateEdges(now, shouldUpdate) {
-        const visibleNodes = this.visibleNodes;
-        const edgeDiscoveryTimes = this.edgeDiscoveryTimes;
-        const edgeLines = this.edgeLines;
-        const nodeMeshes = this.nodeMeshes;
-
-        for (const [id, line] of edgeLines) {
-          const { sourceId, targetId } = line.userData;
-          const isVisible = visibleNodes.has(sourceId) && visibleNodes.has(targetId);
-          let pulse = 0;
-          if (isVisible && edgeDiscoveryTimes.has(id)) {
-            const elapsed = now - edgeDiscoveryTimes.get(id);
-            if (elapsed < 1200) {
-              pulse = Math.sin((elapsed / 1200) * Math.PI);
-            } else {
-              edgeDiscoveryTimes.delete(id);
-            }
-          }
-          const targetO = isVisible ? 0.3 + pulse * 0.7 : 0.0;
-          if (pulse > 0) {
-            line.material.color.setRGB(1, 1, 1);
-          } else {
-            const baseColor = new THREE.Color(COLORS[(line.userData.type || "REPLY").toUpperCase()] || 0x444444);
-            line.material.color.lerp(baseColor, 0.1);
-          }
-          line.material.opacity = THREE.MathUtils.lerp(line.material.opacity, targetO, 0.1);
-          line.visible = line.material.opacity > 0.01;
-
-          if (line.visible && shouldUpdate) {
-            const sMesh = nodeMeshes.get(sourceId);
-            const tMesh = nodeMeshes.get(targetId);
-            if (sMesh && tMesh) {
-              // Reuse scratch vectors to avoid allocations
-              this._scratchStart.copy(sMesh.position);
-              this._scratchEnd.copy(tMesh.position);
-
-              this._scratchMid.copy(this._scratchStart).add(this._scratchEnd).multiplyScalar(0.5);
-              this._scratchDir.copy(this._scratchEnd).sub(this._scratchStart);
-
-              this._scratchNormal
-                .set(-this._scratchDir.y, this._scratchDir.x, this._scratchDir.z * 0.5)
-                .normalize()
-                .multiplyScalar(this._scratchDir.length() * 0.15);
-
-              this._scratchControl.copy(this._scratchMid).add(this._scratchNormal);
-
-              const rS = sMesh.scale.x * 0.5;
-              const rT = tMesh.scale.x * 0.5;
-
-              this._scratchDirToControl.copy(this._scratchControl).sub(this._scratchStart).normalize();
-              this._scratchOffsetStart.copy(this._scratchStart).addScaledVector(this._scratchDirToControl, rS);
-
-              this._scratchDirFromControl.copy(this._scratchEnd).sub(this._scratchControl).normalize();
-              this._scratchOffsetEnd.copy(this._scratchEnd).addScaledVector(this._scratchDirFromControl, -rT);
-
-              this._scratchCurve.v0.copy(this._scratchOffsetStart);
-              this._scratchCurve.v1.copy(this._scratchControl);
-              this._scratchCurve.v2.copy(this._scratchOffsetEnd);
-
-              line.geometry.setFromPoints(this._scratchCurve.getPoints(16));
-
-              // Recalculate bounding box and sphere to prevent frustum culling bugs when rotating camera
-              line.geometry.computeBoundingSphere();
-              line.geometry.computeBoundingBox();
-            }
-          }
-        }
-      }
-
-      animate() {
-        requestAnimationFrame(() => this.animate());
-        const now = Date.now();
-        const delta = this._lastFrameTime ? (now - this._lastFrameTime) / 1000 : 0.016;
-        this._lastFrameTime = now;
-
-        this._animateParticles(now);
-
-        const physicsActive = now < this.physicsAwakeUntil;
-        if (physicsActive) {
-          for (let i = 0; i < 3; i++) this.physicsLayout.step();
-        }
-
-        const shouldUpdate = physicsActive || this._geometryNeedsUpdate;
-        if (!physicsActive && this._geometryNeedsUpdate) {
-          this._geometryNeedsUpdate = false;
-        }
-
-        this._animateNodes(now, shouldUpdate);
-        this._animateEdges(now, shouldUpdate);
-
-        if (this.autoTour) {
-          if (shouldUpdate) {
-            this._updateAutoTourBounds();
-          }
-          this._updateAutoTour(delta);
-        } else {
-          this.controls.update();
-        }
-        this.renderer.render(this.scene, this.camera);
-      }
-    }
-
-    class AppController {
-      constructor() {
-        this.client = new BskyClient();
-        this.mastodonClient = new MastodonClient();
-        this.timeline = new EventTimeline();
-        this.network = new InteractionNetwork();
-        this.visualizer = new Visualizer(document.getElementById("canvas-container"));
-        this.visualizer.onTourChange = (enabled) => this.updateTourBtn(enabled);
-        this.isPlaying = false;
-        this.currentStep = 0;
-        this.playbackStartTime = 0;
-        this.setupEventListeners();
-        this.visualizer.animate();
-        this.checkUrlParams();
-      }
-      setupEventListeners() {
-        document.getElementById("load-btn").addEventListener("click", () => this.loadFromInput());
-        document.getElementById("post-url").addEventListener("keydown", (e) => {
-          if (e.key === "Enter") this.loadFromInput();
-        });
-        document.getElementById("play-pause-btn").addEventListener("click", () => this.togglePlayback());
-        document.getElementById("tour-btn").addEventListener("click", () => this.toggleTour());
-        document
-          .getElementById("time-slider")
-          .addEventListener("input", () => this.seek(parseFloat(document.getElementById("time-slider").value)));
-      }
-      async checkUrlParams() {
-        const params = new URLSearchParams(window.location.search);
-        const url = params.get("url");
-        if (url) {
-          document.getElementById("post-url").value = url;
-          this.load(url);
-        }
-      }
-      async loadFromInput() {
-        const url = document.getElementById("post-url").value;
-        if (!url) return;
-        const params = new URLSearchParams(window.location.search);
-        params.set("url", url);
-        window.history.replaceState({}, "", `${window.location.pathname}?${params.toString()}`);
-        this.load(url);
-      }
-      async load(urlStr) {
-        const isMastodon = urlStr.includes("@") || urlStr.includes("/statuses/");
-        const parsedMastodon = isMastodon ? this.mastodonClient.parseUrl(urlStr) : null;
-
-        if (isMastodon && !parsedMastodon) {
-          this.setStatus("Invalid Mastodon URL format");
-          return;
-        }
-
-        const parsed = !isMastodon ? this.client.parseUrl(urlStr) : null;
-        if (!isMastodon && !parsed) {
-          this.setStatus("Invalid Bluesky URL format");
-          return;
-        }
-
-        // Reset client abort controllers and clear existing visualizer graph
-        this.client.reset();
-        this.mastodonClient.reset();
-        this.visualizer.clear();
-        document.title = "LinkAge";
-
-        if (isMastodon) {
-          await this.loadMastodon(parsedMastodon);
-        } else {
-          await this.loadBluesky(parsed);
-        }
-      }
-
-      async loadBluesky(parsed) {
-        this.setStatus("Resolving handle...", true);
-        try {
-          const did = await this.client.resolveHandle(parsed.handle);
-          const uri = `at://${did}/app.bsky.feed.post/${parsed.postId}`;
-          this.setStatus("Fetching thread tree...", true);
-          const threadData = await this.client.getThread(uri);
-          const interactionMap = new Map();
-          const processedUris = new Set();
-          const allThreads = [threadData.thread];
-
-          const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-          const fetchInteractionsRecursively = async (thread) => {
-            const post = thread.post;
-            const uri = post?.uri;
-            if (!uri || processedUris.has(uri)) return;
-            processedUris.add(uri);
-
-            const likeCount = post.likeCount || 0;
-            const repostCount = post.repostCount || 0;
-            const quoteCount = typeof post.quoteCount === "number" ? post.quoteCount : 1;
-            const hasEngagement = likeCount + repostCount + quoteCount > 0;
-
-            if (processedUris.size < 250) {
-              try {
-                if (hasEngagement) {
-                  // Add a small delay to throttle requests
-                  await delay(50);
-                  const inter = await this.client.getInteractions(
-                    uri,
-                    likeCount,
-                    repostCount,
-                    quoteCount,
-                    processedUris.size === 1 ? 1000 : 100,
-                  );
-                  interactionMap.set(uri, inter);
-                  if (inter.quotes.posts && inter.quotes.posts.length > 0) {
-                    await Promise.all(
-                      inter.quotes.posts.slice(0, 15).map(async (q) => {
-                        if (processedUris.size >= 250 || processedUris.has(q.uri)) return;
-                        try {
-                          // Only fetch full thread if quote has replies, saving massive requests
-                          if (q.replyCount && q.replyCount > 0) {
-                            await delay(100);
-                            const qThread = await this.client.getThread(q.uri);
-                            allThreads.push(qThread.thread);
-                            await fetchInteractionsRecursively(qThread.thread);
-                          } else {
-                            const dummyThread = { post: q, replies: [] };
-                            allThreads.push(dummyThread);
-                            await fetchInteractionsRecursively(dummyThread);
-                          }
-                        } catch (e) {
-                          if (e.name !== "AbortError") {
-                            console.warn(`Could not fetch thread for quote ${q.uri}`, e);
-                          }
-                        }
-                      }),
-                    );
-                  }
-                }
-              } catch (e) {
-                if (e.name !== "AbortError") {
-                  console.warn(`Could not fetch interactions for ${uri}`, e);
-                }
-              }
-            }
-            if (thread.replies) await Promise.all(thread.replies.map((r) => fetchInteractionsRecursively(r)));
-          };
-          await fetchInteractionsRecursively(threadData.thread);
-          this.processData(allThreads, interactionMap);
-          this.setStatus("Visualization ready", false);
-        } catch (e) {
-          if (e.name === "AbortError") {
-            console.log("Load operation aborted.");
-          } else {
-            console.error(e);
-            this.setStatus("Error loading data", false);
-          }
-        }
-      }
-
-      async loadMastodon(parsed) {
-        const { domain, statusId } = parsed;
-        this.setStatus("Fetching Mastodon status...", true);
-        try {
-          const rootStatus = await this.mastodonClient.getStatus(domain, statusId);
-          this.setStatus("Fetching thread context...", true);
-          const context = await this.mastodonClient.getContext(domain, statusId);
-          this.setStatus("Fetching interactions...", true);
-          const { favourites, reblogs } = await this.mastodonClient.getInteractions(domain, statusId);
-
-          const rootUri = rootStatus.uri || `https://${domain}/@${rootStatus.account?.acct}/${rootStatus.id}`;
-
-          // Map interactions using spread interaction timestamps
-          const maxReplyTimeIso =
-            context.descendants.length > 0
-              ? context.descendants
-                  .map((d) => d.created_at)
-                  .sort()
-                  .at(-1)
-              : new Date(new Date(rootStatus.created_at).getTime() + 2 * 3600 * 1000).toISOString();
-
-          const mappedLikes = favourites.map((acc) => ({
-            id: acc.id,
-            createdAt: null,
-          }));
-          const mappedReposts = reblogs.map((acc) => ({
-            id: acc.id,
-            createdAt: null,
-          }));
-
-          const spreadLikes = this.spreadInteractionTimestamps(mappedLikes, rootStatus.created_at, maxReplyTimeIso);
-          const spreadReposts = this.spreadInteractionTimestamps(mappedReposts, rootStatus.created_at, maxReplyTimeIso);
-
-          const interactionMap = new Map();
-          interactionMap.set(rootUri, {
-            quotes: { posts: [] },
-            likes: { likes: spreadLikes },
-            reposts: { reposts: spreadReposts },
-          });
-
-          // Build tree structure
-          const threads = this.buildMastodonThreadTree(rootStatus, context.descendants, domain);
-
-          this.processData(threads, interactionMap);
-          this.setStatus("Visualization ready", false);
-        } catch (e) {
-          if (e.name === "AbortError") {
-            console.log("Load operation aborted.");
-          } else {
-            console.error(e);
-            this.setStatus("Error loading Mastodon data", false);
-          }
-        }
-      }
-
-      spreadInteractionTimestamps(items, startIso, endIso) {
-        const start = new Date(startIso).getTime();
-        const end = new Date(endIso).getTime();
-        const duration = end - start;
-        return items.map((item, idx) => {
-          const time = start + (duration * (idx + 0.5)) / (items.length || 1);
-          return {
-            ...item,
-            createdAt: new Date(time).toISOString(),
-          };
-        });
-      }
-
-      buildMastodonThreadTree(rootStatus, descendants, domain) {
-        const nodesMap = new Map();
-
-        const stripHtml = (html) => {
-          if (!html) return "";
-          const doc = new DOMParser().parseFromString(html, "text/html");
-          return doc.body.textContent || "";
-        };
-
-        const mapMastodonStatus = (status) => {
-          const uri = status.uri || `https://${domain}/@${status.account?.acct}/${status.id}`;
-          return {
-            uri,
-            id: status.id,
-            record: {
-              createdAt: status.created_at,
-              text: stripHtml(status.content),
-            },
-            indexedAt: status.created_at,
-            author: {
-              handle: status.account?.acct?.includes("@")
-                ? status.account.acct
-                : `${status.account?.acct || "user"}@${domain}`,
-              displayName: status.account?.display_name || status.account?.username || "Mastodon User",
-              avatar: status.account?.avatar,
-            },
-            likeCount: status.favourites_count || 0,
-            repostCount: status.reblogs_count || 0,
-            quoteCount: 0,
-            replyCount: status.replies_count || 0,
-          };
-        };
-
-        const rootNode = { post: mapMastodonStatus(rootStatus), replies: [] };
-        nodesMap.set(rootStatus.id, rootNode);
-
-        for (const status of descendants) {
-          nodesMap.set(status.id, {
-            post: mapMastodonStatus(status),
-            replies: [],
-          });
-        }
-
-        for (const status of descendants) {
-          const parentId = status.in_reply_to_id;
-          if (parentId && nodesMap.has(parentId)) {
-            nodesMap.get(parentId).replies.push(nodesMap.get(status.id));
-          } else {
-            rootNode.replies.push(nodesMap.get(status.id));
-          }
-        }
-
-        return [rootNode];
-      }
-      processData(threads, interactionMap) {
-        if (!threads || threads.length === 0 || !threads[0] || !threads[0].post) {
-          throw new Error("No valid thread data to visualize");
-        }
-        document.getElementById("playback-controls").classList.remove("hidden");
-        document.getElementById("initial-status").classList.add("hidden");
-        this.timeline = new EventTimeline();
-        this.network = new InteractionNetwork();
-        const rootPost = threads[0].post;
-
-        // Dynamically append the author's handle to the browser tab title
-        if (rootPost.author?.handle) {
-          document.title = `LinkAge - @${rootPost.author.handle}`;
-        }
-
-        this.timeline.setStart(rootPost.record?.createdAt || rootPost.indexedAt);
-        const processPost = (post, parentUri = null) => {
-          const postTimestamp = post.record?.createdAt || post.indexedAt;
-          const postTime = new Date(postTimestamp).getTime();
-          const isNew = !this.network.nodes.has(post.uri);
-          this.network.addNode(post.uri, parentUri ? "reply" : "root", postTime, post);
-          if (parentUri) {
-            this.network.addEdge(parentUri, post.uri);
-            this.timeline.addEvent("reply", post, postTimestamp, parentUri);
-          } else if (isNew) {
-            this.timeline.addEvent("root", post, postTimestamp);
-          }
-          let interactions = interactionMap.get(post.uri);
-          if (!interactions) {
-            interactions = {
-              quotes: { posts: [] },
-              likes: { likes: [] },
-              reposts: { reposts: [] },
-            };
-            interactionMap.set(post.uri, interactions);
-          }
-          if (interactions) {
-            for (const quote of interactions.quotes.posts || []) {
-              const qTimestamp = quote.record?.createdAt || quote.indexedAt;
-              this.network.addNode(quote.uri, "quote", new Date(qTimestamp).getTime(), quote);
-              this.network.addEdge(post.uri, quote.uri);
-              this.timeline.addEvent("quote", quote, qTimestamp, post.uri);
-            }
-            for (const like of interactions.likes.likes || [])
-              this.timeline.addEvent("like", like, like.createdAt, post.uri);
-            const reposts = interactions.reposts.reposts || [];
-            if (reposts.length > 0) {
-              const start = new Date(postTimestamp).getTime();
-              const likes = (interactions.likes.likes || [])
-                .map((l) => new Date(l.createdAt).getTime())
-                .sort((a, b) => a - b);
-              const end = likes.length > 0 ? likes.at(-1) : Math.min(Date.now(), start + 24 * 3600 * 1000);
-              reposts.forEach((r, idx) => {
-                let time;
-                if (likes.length > 1) {
-                  const s = Math.floor(Math.random() * (likes.length - 1));
-                  time = likes.at(s) + Math.random() * (likes.at(s + 1) - likes.at(s));
-                } else {
-                  time = start + (end - start) * (idx / reposts.length);
-                }
-                this.timeline.addEvent("repost", r, new Date(time).toISOString(), post.uri);
-              });
-            }
-            const total = post.likeCount + (post.repostCount || 0);
-            const fetched = (interactions.likes.likes?.length || 0) + (interactions.reposts.reposts?.length || 0);
-            if (total > fetched) {
-              const start = new Date(postTimestamp).getTime();
-              // Find the maximum timestamp in the current visualization set to spread events naturally
-              let threadMaxTime = start;
-              threads.forEach((t) => {
-                if (t.post) {
-                  const pt = new Date(t.post.record?.createdAt || t.post.indexedAt).getTime();
-                  if (pt > threadMaxTime) threadMaxTime = pt;
-                }
-              });
-
-              // Ensure we spread at least over 2 hours if thread is very new
-              const spreadEnd = Math.max(threadMaxTime, start + 2 * 3600 * 1000);
-              const duration = spreadEnd - start;
-
-              // Cap synthetic events to 100 per post to prevent visual drowning
-              const missing = Math.min(total - fetched, 100);
-              for (let i = 0; i < missing; i++) {
-                const time = start + Math.random() * duration;
-                const type = Math.random() > 0.2 ? "like" : "repost";
-                this.timeline.addEvent(type, { did: "synthetic" }, new Date(time).toISOString(), post.uri);
-              }
-            }
-          }
-        };
-        const walkThread = (thread, parentUri = null) => {
-          if (thread.post) {
-            processPost(thread.post, parentUri);
-            if (thread.replies) for (const r of thread.replies) walkThread(r, thread.post.uri);
-          }
-        };
-        threads.forEach((t) => walkThread(t));
-        this.timeline.sort();
-        this.currentStep = 0;
-        this.updateUI();
-        this.visualize();
-        this.visualizer.startAutoTour();
-      }
-      setStatus(msg, isLoading = false) {
-        document.getElementById("status-message").textContent = msg;
-        document.getElementById("playback-bar").classList.remove("hidden");
-        const spinner = document.getElementById("loading-spinner");
-        if (spinner) {
-          if (isLoading) spinner.classList.remove("hidden");
-          else spinner.classList.add("hidden");
-        }
-        const init = document.getElementById("initial-status");
-        if (init && !init.classList.contains("hidden")) init.textContent = msg;
-      }
-      updatePlayPauseBtn() {
-        const btn = document.getElementById("play-pause-btn");
-        if (btn) {
-          btn.textContent = this.isPlaying ? " Pause" : " Play";
-          const emojiSpan = document.createElement("span");
-          emojiSpan.setAttribute("aria-hidden", "true");
-          emojiSpan.textContent = this.isPlaying ? "⏸️" : "▶️";
-          btn.prepend(emojiSpan);
-        }
-      }
-      toggleTour() {
-        if (this.visualizer.autoTour) {
-          this.visualizer.stopAutoTour();
-        } else {
-          this.visualizer.startAutoTour();
-        }
-      }
-      updateTourBtn(enabled) {
-        const btn = document.getElementById("tour-btn");
-        if (btn) {
-          btn.textContent = enabled ? " Tour: On" : " Tour: Off";
-          const emojiSpan = document.createElement("span");
-          emojiSpan.setAttribute("aria-hidden", "true");
-          emojiSpan.textContent = enabled ? "🔄" : "🛑";
-          btn.prepend(emojiSpan);
-        }
-      }
-      togglePlayback() {
-        this.isPlaying = !this.isPlaying;
-        if (this.isPlaying) {
-          const maxAnimationTime = 30000; // 30 seconds
-          const totalSteps = this.timeline.events.length - 1;
-          const currentProgress = totalSteps > 0 ? this.currentStep / totalSteps : 0;
-          this.playbackStartTime = Date.now() - currentProgress * maxAnimationTime;
-          this.play();
-        }
-        this.updatePlayPauseBtn();
-      }
-      play() {
-        if (!this.isPlaying) return;
-        const now = Date.now();
-        const maxAnimationTime = 30000; // 30 seconds
-        const totalSteps = this.timeline.events.length - 1;
-        if (totalSteps <= 0) {
-          this.isPlaying = false;
-          this.updatePlayPauseBtn();
-          return;
-        }
-
-        const elapsed = now - this.playbackStartTime;
-        const targetStep = Math.floor((elapsed / maxAnimationTime) * totalSteps);
-
-        if (targetStep > this.currentStep) {
-          const startStep = this.currentStep;
-          const endStep = Math.min(targetStep, totalSteps);
-
-          for (let step = startStep + 1; step <= endStep; step++) {
-            this.currentStep = step;
-            const event = this.timeline.events.at(step);
-            if (event && (event.type === "like" || event.type === "repost") && event.parentId) {
-              this.visualizer.spawnInteractionParticle(event.parentId, event.type);
-            }
-          }
-          this.visualize();
-          this.updateUI();
-        }
-
-        if (this.currentStep >= totalSteps) {
-          this.isPlaying = false;
-          this.updatePlayPauseBtn();
-        }
-
-        if (this.isPlaying) requestAnimationFrame(() => this.play());
-      }
-      seek(percent) {
-        const totalSteps = this.timeline.events.length - 1;
-        this.currentStep = Math.floor((percent / 1000) * totalSteps);
-        if (this.isPlaying) {
-          const maxAnimationTime = 30000;
-          const currentProgress = totalSteps > 0 ? this.currentStep / totalSteps : 0;
-          this.playbackStartTime = Date.now() - currentProgress * maxAnimationTime;
-        }
-        this.visualize();
-        this.updateUI();
-      }
-      visualize() {
-        const events = this.timeline.events;
-        if (events.length === 0) return;
-        for (const n of this.network.nodes.values()) {
-          n.metrics.likes = 0;
-          n.metrics.reposts = 0;
-        }
-        for (let i = 0; i <= this.currentStep; i++) {
-          const e = events.at(i);
-          if (e.type === "like" || e.type === "repost") {
-            const n = this.network.nodes.get(e.parentId);
-            if (n) {
-              if (e.type === "like") n.metrics.likes++;
-              else n.metrics.reposts++;
-            }
-          }
-        }
-        const visible = new Set();
-        for (let i = 0; i <= this.currentStep; i++) {
-          const e = events.at(i);
-          if (e.type === "root" || e.type === "reply" || e.type === "quote") visible.add(e.id);
-        }
-        this.visualizer.update(this.network, visible);
-      }
-      updateUI() {
-        const slider = document.getElementById("time-slider");
-        const text = document.getElementById("time-text");
-        const total = this.timeline.events.length;
-        if (total > 0) {
-          slider.value = (this.currentStep / (total - 1)) * 1000;
-          const event = this.timeline.events.at(this.currentStep);
-          if (event) {
-            const d = new Date(event.time);
-            text.textContent = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-          }
-        }
-      }
-    }
-    window.linkAgeApp = new AppController();
-  </script></MetaOnlyLayout>
+  <script>
+    import { initLinkAge } from "./_app";
+    initLinkAge();
+  </script>
+</MetaOnlyLayout>
