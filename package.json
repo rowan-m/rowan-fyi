@@ -33,16 +33,20 @@
     "http-message-sig": "^0.3.0",
     "jose": "^6.2.19",
     "lit": "^3.3.3",
+    "ngraph.forcelayout": "^4.0.0",
+    "ngraph.graph": "^20.1.2",
     "rehype-mathjax": "^7.1.0",
     "remark-math": "^6.0.0",
     "sharp": "0.35.6",
-    "structured-headers": "^2.1.1"
+    "structured-headers": "^2.1.1",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@dasl/tile-car-reader": "^2.0.3",
     "@dasl/tile-writer": "^2.0.3",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
     "@vitest/coverage-v8": "^5.1.2",
     "dependency-cruiser": "^18.9.0",
     "eslint": "^10.16.0",
