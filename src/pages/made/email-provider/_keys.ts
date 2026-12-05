@@ -14,6 +14,7 @@ export const PUBLIC_KEY_JWK = {
   kid: "demo-key-2026",
 };
 
+// Demo only: store private keys securely in production; shown inline here for simplicity.
 export const PRIVATE_KEY_JWK = {
   ...PUBLIC_KEY_JWK,
   d: "3cEjEXWv4ott4mGhyoOKLWVH_hsw7g_bYpX8whgedMQ",
@@ -28,6 +29,7 @@ export const ES256_PUBLIC_KEY_JWK = {
   kid: "demo-key-es256-2026",
 };
 
+// Demo only: store private keys securely in production; shown inline here for simplicity.
 export const ES256_PRIVATE_KEY_JWK = {
   ...ES256_PUBLIC_KEY_JWK,
   d: "BIi8pvjU_enWndpluP4l1nM4JFdLrr9eU0EvQ3-zRLg",
@@ -41,6 +43,7 @@ export const RS256_PUBLIC_KEY_JWK = {
   kid: "demo-key-rs256-2026",
 };
 
+// Demo only: store private keys securely in production; shown inline here for simplicity.
 export const RS256_PRIVATE_KEY_JWK = {
   ...RS256_PUBLIC_KEY_JWK,
   d: "MZwDPrf2hJMXuoMtvOHprgFZSuKu5xEMkwTwts9crYioM-_r2nmbxH6QpJYBhB_74kvsVVd0Xarx6w5A7tMsodNimrZI0f1mFcQV4mk_-IkE7feJfTRES2w4hig2xbO6rX-oqyvnJ9r4XjtHgBnApxQqpbZh3u50jwvK4GzXAZJKm2zHewQdp_2wF03axKlt14pxrXrNv2JOumLRB1rBfWyoJMYXzCAYG95d39hYDLDIAYBWSYtYPy_JGGsS2-a69zrLoGmfTAh_m5CuMlrIcSTqf6YI2COBF9qobQ6CkelZLP0GcUD6j3q3zI29n1Wgz0KjwWaqWHxAnWqkEytwVQ",
