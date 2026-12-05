@@ -519,15 +519,8 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
 
       <div class="form-group">
         <label for="email">Email address:</label>
-        <input
-          type="email"
-          id="email"
-          name="email"
-          autocomplete="email"
-          placeholder="e.g. demo@rowan.fyi"
-          value={formValues.email}
-          required
-        />
+        <!-- Intentionally left blank after submission: EVP only triggers on a newly entered email. -->
+        <input type="email" id="email" name="email" autocomplete="email" placeholder="e.g. demo@rowan.fyi" required />
       </div>
 
       <!-- EVP Hidden Input with Server-Side Dynamic Nonce -->

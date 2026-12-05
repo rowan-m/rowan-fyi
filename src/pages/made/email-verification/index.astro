@@ -10,8 +10,6 @@ Astro.response.headers.set("Origin-Trial", EVP_ORIGIN_TRIAL_HEADER);
 let verificationResult: VerificationResult | null = null;
 let errorMsg = "";
 let activeTrace: TraceStep[] | null = null;
-// Kept in template scope so a failed attempt can repopulate the form.
-let submittedEmail = "";
 
 // Cookie and Nonce Configuration
 const nonceCookieName = "evp_rp_nonce";
@@ -28,7 +26,7 @@ if (Astro.request.method === "POST") {
   Astro.cookies.delete(nonceCookieName, { path: "/" });
 
   const formData = await Astro.request.formData();
-  submittedEmail = ((formData.get("email") as string) || "").trim();
+  const submittedEmail = ((formData.get("email") as string) || "").trim();
   const rawToken = ((formData.get("token") as string) || "").trim();
 
   if (rawToken) {
@@ -460,15 +458,8 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
     <form method="POST" id="verify-form" class="evp-form">
       <div class="form-group">
         <label for="email">Email address:</label>
-        <input
-          type="email"
-          id="email"
-          name="email"
-          autocomplete="email"
-          placeholder="e.g. demo@rowan.fyi"
-          value={submittedEmail}
-          required
-        />
+        <!-- Intentionally left blank after submission: EVP only triggers on a newly entered email. -->
+        <input type="email" id="email" name="email" autocomplete="email" placeholder="e.g. demo@rowan.fyi" required />
       </div>
       <!-- EVP Hidden Input with Server-Side Dynamic Nonce -->
       <input type="hidden" name="token" nonce={activeNonce} autocomplete="email-verification-token" />
@@ -525,21 +516,14 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
 
     <div class="evp-boxes">
       <div class="evp-box">
-        <span class="evp-icon" aria-hidden="true">📋</span>
-        <div>
-          <strong>Multi-field form:</strong> See how Chrome suppresses the opt-in prompt during full-address Autofill on
-          the <a href="/made/email-verification/address/">multi-field address form demo</a>.
-        </div>
-      </div>
-
-      <div class="evp-box">
         <span class="evp-icon" aria-hidden="true">📖</span>
         <div>
           <strong>Docs &amp; specs:</strong>{" "}
           <a href="https://developer.chrome.com/docs/identity/email-verification">Chrome docs</a> ·{" "}
           <a href="https://developer.chrome.com/docs/identity/email-verification/verifier">Verifier guide</a> ·{" "}
           <a href="https://github.com/WICG/email-verification">WICG API</a> ·{" "}
-          <a href="https://github.com/dickhardt/email-verification">IETF protocol</a>
+          <a href="https://github.com/dickhardt/email-verification">IETF protocol</a> ·{" "}
+          <a href="/made/email-verification/address/">Multi-field test form</a>
         </div>
       </div>
     </div>
