@@ -7,7 +7,14 @@ import { createRequest } from "astro/app/node";
 import * as jose from "jose";
 import { createSignature, verifySignature } from "http-message-sig";
 import astroConfig from "../../../../astro.config.mjs";
-import { PRIVATE_KEY_JWK, PUBLIC_KEY_JWK } from "./_keys";
+import {
+  ES256_PUBLIC_KEY_JWK,
+  PRIVATE_KEY_JWK,
+  PROVIDER_SIGNING_ALGS,
+  PUBLIC_JWKS,
+  PUBLIC_KEY_JWK,
+  RS256_PUBLIC_KEY_JWK,
+} from "./_keys";
 
 type JWK = JsonWebKeyInput["key"];
 
@@ -40,6 +47,7 @@ import {
   isSafeIssuerUrl,
   isValidDnsIssuerDomain,
   readBoundedJson,
+  verifyEmailSubmission,
   verifyEvtAndKbJwt,
 } from "../email-verification/_verifier";
 
@@ -50,6 +58,35 @@ const ISSUER_ORIGIN = "https://rowan.fyi";
 const ISSUANCE_URL = `${ISSUER_ORIGIN}${ISSUANCE_PATH}`;
 const DISCOVERY_URL = `${ISSUER_ORIGIN}/.well-known/email-verification`;
 const ACTIVE_SESSION_COOKIE = "__session=active";
+
+function defaultAlgForKty(kty: string | undefined): string {
+  if (kty === "EC") {
+    return "ES256";
+  }
+  if (kty === "RSA") {
+    return "RS256";
+  }
+  return "Ed25519";
+}
+
+function createHttpMessageSigner(kty: string | undefined, privateKeyObj: crypto.KeyObject) {
+  if (kty === "EC") {
+    return {
+      algorithm: "ecdsa-p256-sha256",
+      sign: (data: Uint8Array) => crypto.sign("sha256", data, { key: privateKeyObj, dsaEncoding: "ieee-p1363" }),
+    };
+  }
+  if (kty === "RSA") {
+    return {
+      algorithm: "rsa-v1_5-sha256",
+      sign: (data: Uint8Array) => crypto.sign("sha256", data, privateKeyObj),
+    };
+  }
+  return {
+    algorithm: "ed25519",
+    sign: (data: Uint8Array) => crypto.sign(undefined, data, privateKeyObj),
+  };
+}
 
 /**
  * Helper to dynamically sign request headers using RFC 9421 and http-message-sig.
@@ -79,11 +116,16 @@ async function generateSignatureHeaders({
   const contentDigest = `sha-256=:${crypto.createHash("sha256").update(body, "utf8").digest("base64")}:`;
 
   // Signature-Key (hwk format)
-  const algStr = algParam === null ? "" : `; alg="${algParam || "Ed25519"}"`;
-  let signatureKeyHeader = `sig=hwk; kty="${publicKeyJwk.kty}"; crv="${publicKeyJwk.crv}"${algStr}; x="${publicKeyJwk.x}"`;
-  if (publicKeyJwk.y) {
-    signatureKeyHeader += `; y="${publicKeyJwk.y}"`;
-  }
+  const defaultAlg = defaultAlgForKty(publicKeyJwk.kty);
+  const resolvedAlg = algParam === null ? undefined : (algParam ?? defaultAlg);
+  const hwkParts = ["sig=hwk", `kty="${publicKeyJwk.kty}"`];
+  if (publicKeyJwk.crv) hwkParts.push(`crv="${publicKeyJwk.crv}"`);
+  if (publicKeyJwk.x) hwkParts.push(`x="${publicKeyJwk.x}"`);
+  if (publicKeyJwk.y) hwkParts.push(`y="${publicKeyJwk.y}"`);
+  if (publicKeyJwk.n) hwkParts.push(`n="${publicKeyJwk.n}"`);
+  if (publicKeyJwk.e) hwkParts.push(`e="${publicKeyJwk.e}"`);
+  if (resolvedAlg) hwkParts.push(`alg="${resolvedAlg}"`);
+  const signatureKeyHeader = hwkParts.join("; ");
 
   const reqHeaders: Record<string, string> = {
     "content-digest": contentDigest,
@@ -108,12 +150,7 @@ async function generateSignatureHeaders({
     format: "jwk",
   });
 
-  const signer = {
-    algorithm: "ed25519",
-    sign: (data: Uint8Array) => {
-      return crypto.sign(undefined, data, privateKeyObj);
-    },
-  };
+  const signer = createHttpMessageSigner(publicKeyJwk.kty, privateKeyObj);
 
   const sigResult = await createSignature(requestLike, {
     label: "sig",
@@ -296,6 +333,7 @@ describe("EVP Endpoint Unit Tests", () => {
     } as unknown as APIContext);
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
     const data = (await response.json()) as {
       issuer: string;
       issuance_endpoint: string;
@@ -307,9 +345,36 @@ describe("EVP Endpoint Unit Tests", () => {
     expect(data.issuer).toBe(ISSUER_ORIGIN);
     expect(data.issuance_endpoint).toBe(ISSUANCE_URL);
     expect(data.jwks_uri).toBe("https://rowan.fyi/made/email-provider/jwks");
-    expect(data.signing_alg_values_supported).toEqual(["Ed25519", "EdDSA"]);
+    expect(data.signing_alg_values_supported).toHaveLength(PROVIDER_SIGNING_ALGS.length);
+    expect([...data.signing_alg_values_supported].sort()).toEqual([...PROVIDER_SIGNING_ALGS].sort());
+    expect(data.signing_alg_values_supported).not.toContain("EdDSA");
     expect(data.private_email_supported).toBe(false);
     expect(data.webauthn_supported).toBeUndefined();
+  });
+
+  test("discovery endpoint shuffles signing_alg_values_supported across requests", async () => {
+    const mockUrl = new URL(DISCOVERY_URL);
+    const distinctOrders = new Set<string>();
+    const leadingAlgs = new Set<string>();
+
+    for (let i = 0; i < 40; i += 1) {
+      const response = await getDiscovery({
+        url: mockUrl,
+        request: new Request(mockUrl),
+        params: {},
+        props: {},
+        redirect: () => new Response(null, { status: 302 }),
+        locals: {},
+        cookies: {} as unknown as APIContext["cookies"],
+      } as unknown as APIContext);
+      const data = (await response.json()) as { signing_alg_values_supported: string[] };
+      expect([...data.signing_alg_values_supported].sort()).toEqual([...PROVIDER_SIGNING_ALGS].sort());
+      distinctOrders.add(data.signing_alg_values_supported.join(","));
+      leadingAlgs.add(data.signing_alg_values_supported[0]);
+    }
+
+    expect(distinctOrders.size).toBeGreaterThan(1);
+    expect(leadingAlgs.size).toBeGreaterThan(1);
   });
 
   test("jwks endpoint returns public keys", async () => {
@@ -324,12 +389,25 @@ describe("EVP Endpoint Unit Tests", () => {
     } as unknown as APIContext);
     expect(response.status).toBe(200);
     const data = (await response.json()) as {
-      keys: Array<{ kid: string; kty: string; crv: string; alg?: string }>;
+      keys: Array<{ kid: string; kty: string; crv?: string; alg?: string }>;
     };
-    expect(data.keys).toBeDefined();
-    expect(data.keys[0].kid).toBe("demo-key-2026");
-    expect(data.keys[0].kty).toBe("OKP");
-    expect(data.keys[0].crv).toBe("Ed25519");
+    expect(data.keys).toHaveLength(PUBLIC_JWKS.length);
+    expect(data.keys.find((k) => k.kid === PUBLIC_KEY_JWK.kid)).toMatchObject({
+      kid: "demo-key-2026",
+      kty: "OKP",
+      crv: "Ed25519",
+    });
+    expect(data.keys.find((k) => k.kid === ES256_PUBLIC_KEY_JWK.kid)).toMatchObject({
+      kid: "demo-key-es256-2026",
+      kty: "EC",
+      crv: "P-256",
+      alg: "ES256",
+    });
+    expect(data.keys.find((k) => k.kid === RS256_PUBLIC_KEY_JWK.kid)).toMatchObject({
+      kid: "demo-key-rs256-2026",
+      kty: "RSA",
+      alg: "RS256",
+    });
   });
 
   test("issuance endpoint returns 400 when request token is missing (Path B)", async () => {
@@ -599,7 +677,7 @@ describe("EVP Endpoint Unit Tests", () => {
     expect(cnf.jwk.alg).toBe("Ed25519");
   });
 
-  test("issuance endpoint issues EdDSA EVT when Signature-Key omits alg parameter for Chrome 153 compatibility (Path A)", async () => {
+  test("issuance endpoint issues valid supported-cipher EVT when Signature-Key omits alg parameter (Path A)", async () => {
     const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
     const browserPublicKeyJwk = publicKey.export({ format: "jwk" }) as JWK;
     const browserPrivateKeyJwk = privateKey.export({ format: "jwk" }) as JWK;
@@ -634,9 +712,64 @@ describe("EVP Endpoint Unit Tests", () => {
     expect(response.status).toBe(200);
     const data = (await response.json()) as { issuance_token: string };
     expect(data.issuance_token).toBeDefined();
-    const [headerB64] = data.issuance_token.split(".");
-    const header = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8"));
-    expect(header.alg).toBe("EdDSA");
+    const evtJwt = data.issuance_token.split("~")[0];
+    const header = jose.decodeProtectedHeader(evtJwt);
+    expect(PROVIDER_SIGNING_ALGS).toContain(header.alg);
+    const matchingJwk = PUBLIC_JWKS.find((k) => k.kid === header.kid);
+    expect(matchingJwk).toBeDefined();
+    const providerPublicKey = crypto.createPublicKey({ key: matchingJwk as JWK, format: "jwk" });
+    const { payload } = await verifyJwt(evtJwt, providerPublicKey);
+    expect(payload.email).toBe(DEMO_EMAIL);
+  });
+
+  test("issuance endpoint selects random supported cipher when Signature-Key omits alg (Path A)", async () => {
+    const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+    const browserPublicKeyJwk = publicKey.export({ format: "jwk" }) as JWK;
+    const browserPrivateKeyJwk = privateKey.export({ format: "jwk" }) as JWK;
+    const mockUrl = new URL(ISSUANCE_URL);
+    const body = JSON.stringify({ email: DEMO_EMAIL });
+    const headers = await generateSignatureHeaders({
+      method: "POST",
+      authority: "rowan.fyi",
+      path: ISSUANCE_PATH,
+      cookieValue: ACTIVE_SESSION_COOKIE,
+      publicKeyJwk: browserPublicKeyJwk,
+      privateKeyJwk: browserPrivateKeyJwk,
+      algParam: null,
+      body,
+    });
+
+    const observedAlgs = new Set<string>();
+    for (let i = 0; i < 30; i += 1) {
+      const response = await postIssuance({
+        url: mockUrl,
+        request: new Request(mockUrl, {
+          method: "POST",
+          headers: new Headers(headers),
+          body,
+        }),
+        params: {},
+        props: {},
+        redirect: () => new Response(null, { status: 302 }),
+        locals: {},
+        cookies: {
+          get: () => ({ value: "active" }),
+        } as unknown as APIContext["cookies"],
+      } as unknown as APIContext);
+
+      expect(response.status).toBe(200);
+      const data = (await response.json()) as { issuance_token: string };
+      const evtJwt = data.issuance_token.split("~")[0];
+      const header = jose.decodeProtectedHeader(evtJwt);
+      expect(PROVIDER_SIGNING_ALGS).toContain(header.alg);
+      observedAlgs.add(header.alg as string);
+      const matchingJwk = PUBLIC_JWKS.find((k) => k.kid === header.kid);
+      expect(matchingJwk).toBeDefined();
+      const providerPublicKey = crypto.createPublicKey({ key: matchingJwk as JWK, format: "jwk" });
+      await verifyJwt(evtJwt, providerPublicKey);
+    }
+
+    expect(observedAlgs.size).toBeGreaterThan(1);
   });
 
   test("issuance endpoint returns Signature-Error: error=unsupported_algorithm when alg is unsupported (Path A)", async () => {
@@ -828,7 +961,11 @@ describe("EVP Endpoint Unit Tests", () => {
 
     // C. Verify the issued token
     const evtJwt = data.issuance_token.split("~")[0];
-    const providerPublicKey = crypto.createPublicKey({ key: PUBLIC_KEY_JWK as JWK, format: "jwk" });
+    const header = jose.decodeProtectedHeader(evtJwt);
+    expect(PROVIDER_SIGNING_ALGS).toContain(header.alg);
+    const matchingJwk = PUBLIC_JWKS.find((k) => k.kid === header.kid);
+    expect(matchingJwk).toBeDefined();
+    const providerPublicKey = crypto.createPublicKey({ key: matchingJwk as JWK, format: "jwk" });
     const { payload } = await verifyJwt(evtJwt, providerPublicKey);
 
     expect(payload.email.toLowerCase()).toBe(DEMO_EMAIL);
@@ -1317,5 +1454,207 @@ describe("EVP Endpoint Unit Tests", () => {
     });
     expect(verified.payload.email).toBe(DEMO_EMAIL);
     expect(verified.kbPayload.aud).toBe(previewOrigin);
+  });
+
+  const generateEphemeralKeyPair = (alg: string) => {
+    if (alg === "ES256") {
+      return crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+    }
+    if (alg === "RS256") {
+      return crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+    }
+    return crypto.generateKeyPairSync("ed25519");
+  };
+
+  const resolveRequestUrl = (input: Parameters<typeof fetch>[0]): string => {
+    if (typeof input === "string") {
+      return input;
+    }
+    if (input instanceof URL) {
+      return input.toString();
+    }
+    return input.url;
+  };
+
+  const endpointFetch = (async (input: Parameters<typeof fetch>[0]) => {
+    const targetUrl = resolveRequestUrl(input);
+    if (targetUrl === DISCOVERY_URL) {
+      return getDiscovery({
+        url: new URL(DISCOVERY_URL),
+        request: new Request(DISCOVERY_URL),
+        params: {},
+        props: {},
+        redirect: () => new Response(null, { status: 302 }),
+        locals: {},
+        cookies: {} as unknown as APIContext["cookies"],
+      } as unknown as APIContext);
+    }
+    if (targetUrl === `${ISSUER_ORIGIN}/made/email-provider/jwks`) {
+      return getJwks({
+        url: new URL(targetUrl),
+        request: new Request(targetUrl),
+        params: {},
+        props: {},
+        redirect: () => new Response(null, { status: 302 }),
+        locals: {},
+        cookies: {} as unknown as APIContext["cookies"],
+      } as unknown as APIContext);
+    }
+    return new Response("Not Found", { status: 404 });
+  }) as typeof fetch;
+
+  const runFullProviderToVerifierFlow = async (
+    alg: string,
+    keyPair = generateEphemeralKeyPair(alg),
+  ): Promise<string> => {
+    const browserPublicKeyJwk = keyPair.publicKey.export({ format: "jwk" }) as JWK;
+    const browserPrivateKeyJwk = keyPair.privateKey.export({ format: "jwk" }) as JWK;
+    const mockUrl = new URL(ISSUANCE_URL);
+    const body = JSON.stringify({ email: DEMO_EMAIL });
+    const headers = await generateSignatureHeaders({
+      method: "POST",
+      authority: "rowan.fyi",
+      path: ISSUANCE_PATH,
+      cookieValue: ACTIVE_SESSION_COOKIE,
+      publicKeyJwk: browserPublicKeyJwk,
+      privateKeyJwk: browserPrivateKeyJwk,
+      algParam: alg,
+      body,
+    });
+
+    const response = await postIssuance({
+      url: mockUrl,
+      request: new Request(mockUrl, {
+        method: "POST",
+        headers: new Headers(headers),
+        body,
+      }),
+      params: {},
+      props: {},
+      redirect: () => new Response(null, { status: 302 }),
+      locals: {},
+      cookies: {
+        get: () => ({ value: "active" }),
+      } as unknown as APIContext["cookies"],
+    } as unknown as APIContext);
+
+    expect(response.status).toBe(200);
+    const { issuance_token: issuanceToken } = (await response.json()) as { issuance_token: string };
+    expect(issuanceToken.endsWith("~")).toBe(true);
+
+    const evtJwt = issuanceToken.split("~")[0];
+    const evtHeader = jose.decodeProtectedHeader(evtJwt);
+    expect(evtHeader.alg).toBe(alg);
+
+    const evtPayload = jose.decodeJwt(evtJwt) as { cnf?: { jwk?: { alg?: string } } };
+    expect(evtPayload.cnf?.jwk?.alg).toBe(alg);
+
+    const now = Math.floor(Date.now() / 1000);
+    const sdHash = crypto.createHash("sha256").update(issuanceToken, "utf8").digest("base64url");
+    const nonce = `nonce-${alg}-${crypto.randomUUID()}`;
+    const kbJwt = await signJwt(
+      {
+        aud: ISSUER_ORIGIN,
+        nonce,
+        iat: now,
+        sd_hash: sdHash,
+      },
+      { alg, typ: "kb+jwt" },
+      keyPair.privateKey,
+    );
+
+    const outcome = await verifyEmailSubmission({
+      submittedEmail: DEMO_EMAIL,
+      rawToken: `${issuanceToken}${kbJwt}`,
+      expectedNonce: nonce,
+      expectedAudience: ISSUER_ORIGIN,
+      resolveTxt: async () => [["iss=rowan.fyi"]],
+      fetchFn: endpointFetch,
+    });
+
+    expect(outcome.errorMsg).toBe("");
+    expect(outcome.result?.email).toBe(DEMO_EMAIL);
+    expect(outcome.trace.map((s) => s.status)).toEqual([
+      "success",
+      "success",
+      "success",
+      "success",
+      "success",
+      "success",
+    ]);
+
+    return evtHeader.alg as string;
+  };
+
+  test.each([...PROVIDER_SIGNING_ALGS, "EdDSA"])(
+    "completes Path A issuance and 6-step verifier validation for %s",
+    async (alg) => {
+      await runFullProviderToVerifierFlow(alg);
+    },
+  );
+
+  test("issuance endpoint rejects Signature-Key when alg mismatches key type", async () => {
+    const okpKeys = generateEphemeralKeyPair("Ed25519");
+    const ecKeys = generateEphemeralKeyPair("ES256");
+    const mockUrl = new URL(ISSUANCE_URL);
+    const body = JSON.stringify({ email: DEMO_EMAIL });
+
+    const cases = [
+      { keys: okpKeys, mismatchedAlg: "ES256" },
+      { keys: ecKeys, mismatchedAlg: "RS256" },
+    ];
+
+    for (const { keys, mismatchedAlg } of cases) {
+      const headers = await generateSignatureHeaders({
+        method: "POST",
+        authority: "rowan.fyi",
+        path: ISSUANCE_PATH,
+        cookieValue: ACTIVE_SESSION_COOKIE,
+        publicKeyJwk: keys.publicKey.export({ format: "jwk" }) as JWK,
+        privateKeyJwk: keys.privateKey.export({ format: "jwk" }) as JWK,
+        algParam: mismatchedAlg,
+        body,
+      });
+
+      const response = await postIssuance({
+        url: mockUrl,
+        request: new Request(mockUrl, {
+          method: "POST",
+          headers: new Headers(headers),
+          body,
+        }),
+        params: {},
+        props: {},
+        redirect: () => new Response(null, { status: 302 }),
+        locals: {},
+        cookies: {
+          get: () => ({ value: "active" }),
+        } as unknown as APIContext["cookies"],
+      } as unknown as APIContext);
+
+      expect(response.status).toBe(400);
+      const data = (await response.json()) as { error: string };
+      expect(data.error).toBe("invalid_signature");
+    }
+  });
+
+  test("end-to-end discovery, issuance, and verification succeeds across repeated randomized runs", async () => {
+    const keyPairsByAlg = new Map<string, ReturnType<typeof generateEphemeralKeyPair>>(
+      PROVIDER_SIGNING_ALGS.map((alg) => [alg, generateEphemeralKeyPair(alg)]),
+    );
+    const observedAlgs = new Set<string>();
+
+    for (let i = 0; i < 25; i += 1) {
+      const discoveryRes = await endpointFetch(DISCOVERY_URL);
+      expect(discoveryRes.status).toBe(200);
+      const discoveryData = (await discoveryRes.json()) as { signing_alg_values_supported: string[] };
+      const chosenAlg = discoveryData.signing_alg_values_supported[0];
+      expect(PROVIDER_SIGNING_ALGS).toContain(chosenAlg);
+
+      const verifiedAlg = await runFullProviderToVerifierFlow(chosenAlg, keyPairsByAlg.get(chosenAlg));
+      observedAlgs.add(verifiedAlg);
+    }
+
+    expect(observedAlgs.size).toBeGreaterThan(1);
   });
 });

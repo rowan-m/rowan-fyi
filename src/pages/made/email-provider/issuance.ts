@@ -6,7 +6,138 @@ import type { JWK } from "jose";
 import { verifySignature } from "http-message-sig";
 import { parseDictionary } from "structured-headers";
 import crypto from "node:crypto";
-import { PRIVATE_KEY_JWK } from "./_keys";
+import { getSigningKeyForAlgorithm, PROVIDER_SIGNING_ALGS } from "./_keys";
+
+const ACCEPTED_SIGNATURE_KEY_ALGS = new Set<string>([...PROVIDER_SIGNING_ALGS, "EdDSA"]);
+const OKP_HTTP_SIG_ALGS = new Set(["ed25519", "Ed25519", "EdDSA"]);
+const EC_HTTP_SIG_ALGS = new Set(["es256", "ES256", "ecdsa-p256-sha256"]);
+const RSA_HTTP_SIG_ALGS = new Set(["rs256", "RS256", "rsa-v1_5-sha256"]);
+const HTTP_SIG_POLICY_ALGORITHMS = [...OKP_HTTP_SIG_ALGS, ...EC_HTTP_SIG_ALGS, ...RSA_HTTP_SIG_ALGS];
+
+function getStringParam(params: Map<string, unknown>, key: string): string | undefined {
+  const value = params.get(key);
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function validateBrowserJwk(jwk: JWK): string | null {
+  switch (jwk.kty) {
+    case "OKP":
+      if (jwk.crv !== "Ed25519" || !jwk.x) {
+        return "Signature-Key OKP key must specify crv='Ed25519' and 'x'.";
+      }
+      if (jwk.alg && jwk.alg !== "Ed25519" && jwk.alg !== "EdDSA") {
+        return `Signature-Key 'alg' (${jwk.alg}) is incompatible with OKP Ed25519 key.`;
+      }
+      return null;
+    case "EC":
+      if (jwk.crv !== "P-256" || !jwk.x || !jwk.y) {
+        return "Signature-Key EC key must specify crv='P-256', 'x', and 'y'.";
+      }
+      if (jwk.alg && jwk.alg !== "ES256") {
+        return `Signature-Key 'alg' (${jwk.alg}) is incompatible with EC P-256 key.`;
+      }
+      return null;
+    case "RSA":
+      if (!jwk.n || !jwk.e) {
+        return "Signature-Key RSA key must specify 'n' and 'e'.";
+      }
+      if (jwk.alg && jwk.alg !== "RS256") {
+        return `Signature-Key 'alg' (${jwk.alg}) is incompatible with RSA key.`;
+      }
+      return null;
+    default:
+      return `Unsupported key type '${String(jwk.kty)}' in Signature-Key header.`;
+  }
+}
+
+function resolveHttpSigAlgorithm(browserJwk: JWK, claimedAlgorithm: string | undefined): string {
+  switch (browserJwk.kty) {
+    case "EC":
+      return claimedAlgorithm && EC_HTTP_SIG_ALGS.has(claimedAlgorithm) ? claimedAlgorithm : "ecdsa-p256-sha256";
+    case "RSA":
+      return claimedAlgorithm && RSA_HTTP_SIG_ALGS.has(claimedAlgorithm) ? claimedAlgorithm : "rsa-v1_5-sha256";
+    case "OKP":
+    default:
+      return claimedAlgorithm && OKP_HTTP_SIG_ALGS.has(claimedAlgorithm) ? claimedAlgorithm : "ed25519";
+  }
+}
+
+function verifyBrowserSignatureBytes(browserJwk: JWK, data: Uint8Array, signature: Uint8Array): boolean {
+  try {
+    const publicKey = crypto.createPublicKey({
+      key: browserJwk as crypto.JsonWebKeyInput["key"],
+      format: "jwk",
+    });
+    if (browserJwk.kty === "EC") {
+      return crypto.verify("sha256", data, { key: publicKey, dsaEncoding: "ieee-p1363" }, signature);
+    }
+    if (browserJwk.kty === "RSA") {
+      return crypto.verify("sha256", data, publicKey, signature);
+    }
+    return crypto.verify(undefined, data, publicKey, signature);
+  } catch {
+    return false;
+  }
+}
+
+type ParsedSignatureKeyResult = { browserJwk: JWK } | { msg: string; details?: string; code?: string };
+
+function parseSignatureKeyJwk(signatureKeyHeader: string): ParsedSignatureKeyResult {
+  try {
+    const dictionary = parseDictionary(signatureKeyHeader);
+    const sigEntry = dictionary.get("sig");
+    if (!sigEntry) {
+      return { msg: "Signature-Key header is missing the 'sig' parameter." };
+    }
+
+    const [schemeToken, params] = sigEntry;
+    const scheme =
+      typeof schemeToken === "object" && schemeToken !== null && "value" in schemeToken
+        ? (schemeToken as unknown as { value: string }).value
+        : String(schemeToken);
+
+    const kty = getStringParam(params, "kty");
+    if (scheme !== "hwk" || !kty) {
+      return { msg: "Signature-Key header does not use the 'hwk' scheme or is malformed." };
+    }
+
+    let algParam: string | undefined;
+    if (params.has("alg")) {
+      algParam = getStringParam(params, "alg");
+      if (!algParam || !ACCEPTED_SIGNATURE_KEY_ALGS.has(algParam)) {
+        return {
+          msg: `Unsupported algorithm '${String(params.get("alg"))}' in Signature-Key header.`,
+          code: "unsupported_algorithm",
+        };
+      }
+    }
+
+    const browserJwk: JWK = { kty };
+    if (algParam) browserJwk.alg = algParam;
+    const crv = getStringParam(params, "crv");
+    const x = getStringParam(params, "x");
+    const y = getStringParam(params, "y");
+    const n = getStringParam(params, "n");
+    const e = getStringParam(params, "e");
+    if (crv) browserJwk.crv = crv;
+    if (x) browserJwk.x = x;
+    if (y) browserJwk.y = y;
+    if (n) browserJwk.n = n;
+    if (e) browserJwk.e = e;
+
+    const jwkValidationError = validateBrowserJwk(browserJwk);
+    if (jwkValidationError) {
+      return { msg: jwkValidationError };
+    }
+
+    return { browserJwk };
+  } catch (err: unknown) {
+    return {
+      msg: "Signature-Key header parsing failed.",
+      details: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
 
 /**
  * Extracts and verifies the HTTP Message Signature from the request using http-message-sig (Path A).
@@ -59,47 +190,11 @@ async function verifyRequestSignature(
   }
 
   // Parse Signature-Key as a Structured Field Dictionary (RFC 8941)
-  let browserJwk: JWK;
-  try {
-    const dictionary = parseDictionary(signatureKeyHeader);
-    const sigEntry = dictionary.get("sig");
-    if (!sigEntry) {
-      return returnError("Signature-Key header is missing the 'sig' parameter.");
-    }
-
-    const [schemeToken, params] = sigEntry;
-    const scheme =
-      typeof schemeToken === "object" && schemeToken !== null && "value" in schemeToken
-        ? (schemeToken as unknown as { value: string }).value
-        : String(schemeToken);
-
-    if (scheme !== "hwk" || !params.has("kty")) {
-      return returnError("Signature-Key header does not use the 'hwk' scheme or is malformed.");
-    }
-
-    let algParam: string | undefined;
-    if (params.has("alg")) {
-      algParam = params.get("alg") as string;
-      const supportedAlgs = ["Ed25519", "EdDSA", "ES256"];
-      if (!supportedAlgs.includes(algParam)) {
-        return returnError(
-          `Unsupported algorithm '${algParam}' in Signature-Key header.`,
-          undefined,
-          "unsupported_algorithm",
-        );
-      }
-    }
-
-    browserJwk = {
-      kty: params.get("kty") as string,
-    };
-    if (algParam) browserJwk.alg = algParam;
-    if (params.has("crv")) browserJwk.crv = params.get("crv") as string;
-    if (params.has("x")) browserJwk.x = params.get("x") as string;
-    if (params.has("y")) browserJwk.y = params.get("y") as string;
-  } catch (err: unknown) {
-    return returnError("Signature-Key header parsing failed.", err instanceof Error ? err.message : String(err));
+  const parsedKey = parseSignatureKeyJwk(signatureKeyHeader);
+  if (!("browserJwk" in parsedKey)) {
+    return returnError(parsedKey.msg, parsedKey.details, parsedKey.code);
   }
+  const { browserJwk } = parsedKey;
 
   // Required components check
   const requiredComponents = ["@method", "@authority", "@path", "content-digest", "signature-key"];
@@ -144,7 +239,7 @@ async function verifyRequestSignature(
   try {
     await verifySignature(requestLike, {
       policy: {
-        algorithms: ["ed25519", "Ed25519", "EdDSA", "es256", "ES256", "ecdsa-p256-sha256"],
+        algorithms: HTTP_SIG_POLICY_ALGORITHMS,
         requiredComponents: ["@method", "@authority", "@path", "content-digest", "signature-key"],
         requiredParameters: ["created"],
         clockSkew: 300,
@@ -162,35 +257,11 @@ async function verifyRequestSignature(
         },
       },
       resolveVerifier: (untrustedCandidate) => {
-        let algorithm = untrustedCandidate.algorithm;
-        if (!algorithm) {
-          if (
-            browserJwk.kty === "OKP" ||
-            browserJwk.crv === "Ed25519" ||
-            browserJwk.alg === "Ed25519" ||
-            browserJwk.alg === "EdDSA"
-          ) {
-            algorithm = "ed25519";
-          } else if (browserJwk.kty === "EC" || browserJwk.crv === "P-256" || browserJwk.alg === "ES256") {
-            algorithm = "ecdsa-p256-sha256";
-          } else {
-            algorithm = "ed25519";
-          }
-        }
+        const algorithm = resolveHttpSigAlgorithm(browserJwk, untrustedCandidate.algorithm);
 
         return {
           algorithm,
-          verify: (data: Uint8Array, signature: Uint8Array) => {
-            try {
-              const publicKey = crypto.createPublicKey({
-                key: browserJwk as crypto.JsonWebKeyInput["key"],
-                format: "jwk",
-              });
-              return crypto.verify(undefined, data, publicKey, signature);
-            } catch {
-              return false;
-            }
-          },
+          verify: (data: Uint8Array, signature: Uint8Array) => verifyBrowserSignatureBytes(browserJwk, data, signature),
         };
       },
     });
@@ -442,8 +513,8 @@ export const POST: APIRoute = async (context) => {
     // ==============================================================================
     // STEP 4: Issue Email Verification Token (EVT)
     // ==============================================================================
-    const signingAlg = browserJwk.alg === "Ed25519" ? "Ed25519" : "EdDSA";
-    const privateKey = await importJWK(PRIVATE_KEY_JWK, signingAlg);
+    const { signingAlg, kid, privateKeyJwk } = getSigningKeyForAlgorithm(browserJwk.alg);
+    const privateKey = await importJWK({ ...privateKeyJwk, alg: signingAlg }, signingAlg);
     const origin = url.origin;
     const currentTime = Math.floor(Date.now() / 1000);
 
@@ -461,7 +532,7 @@ export const POST: APIRoute = async (context) => {
     const evtJwt = await new SignJWT(evtPayload)
       .setProtectedHeader({
         alg: signingAlg,
-        kid: PRIVATE_KEY_JWK.kid,
+        kid,
         typ: "evt+jwt",
       })
       .sign(privateKey);

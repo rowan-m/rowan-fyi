@@ -4,7 +4,28 @@ import net from "node:net";
 import { SdJwtInstance, decodeSdJwtSync } from "@sd-jwt/core";
 import { compactVerify, decodeProtectedHeader, importJWK, type JWK } from "jose";
 
-export const ALLOWED_ASYMMETRIC_ALGS = ["Ed25519", "EdDSA", "ES256"] as const;
+export const ALLOWED_ASYMMETRIC_ALGS = [
+  "Ed25519",
+  "EdDSA",
+  "ES256",
+  "ES384",
+  "ES512",
+  "RS256",
+  "RS384",
+  "RS512",
+  "PS256",
+  "PS384",
+  "PS512",
+] as const;
+
+const ED_INTEROP_ALGS = new Set(["Ed25519", "EdDSA"]);
+
+function isJwkAlgCompatible(jwkAlg: string | undefined, headerAlg: string): boolean {
+  if (!jwkAlg || jwkAlg === headerAlg) {
+    return true;
+  }
+  return ED_INTEROP_ALGS.has(jwkAlg) && ED_INTEROP_ALGS.has(headerAlg);
+}
 
 // Public Chrome Origin Trial enrollment value for https://rowan.fyi (sent in Origin-Trial header and meta tag).
 export const EVP_ORIGIN_TRIAL_HEADER =
@@ -187,6 +208,9 @@ async function verifyIssuerSignatureWithJwks(
   }
   const keysToTry = kid ? jwksKeys.filter((k) => k.kid === kid) : jwksKeys;
   for (const jwk of keysToTry) {
+    if (!isJwkAlgCompatible(jwk.alg, alg)) {
+      continue;
+    }
     try {
       const pubKey = await importJWK(jwk, jwk.alg || alg);
       await compactVerify(token, pubKey);
@@ -226,6 +250,9 @@ export async function verifyEvtAndKbJwt(
         }
         const token = `${data}.${sig}`;
         const { alg } = decodeProtectedHeader(token);
+        if (!alg || !isJwkAlgCompatible(browserJwk.alg, alg)) {
+          return false;
+        }
         const pubKey = await importJWK(browserJwk as JWK, browserJwk.alg || alg);
         await compactVerify(token, pubKey);
         return true;
