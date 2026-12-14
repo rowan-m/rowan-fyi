@@ -4,7 +4,7 @@ export const prerender = true;
 import type { ImageMetadata } from "astro";
 import { getImage } from "astro:assets";
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
-import previewImg from "./preview.webp";
+import previewImg from "./preview.jpg";
 import { REEF_CONDITION_LIST } from "./_prng";
 
 import iconSvgUrl from "./assets/icon.svg?url";
@@ -154,6 +154,13 @@ const HEX_AXIS_BARBS = [0, 60, 120, 180, 240, 300].map((deg) => {
     rayY2: (450 + 860 * Math.sin(rad)).toFixed(1),
   };
 });
+
+const socialTitle = "Atoll — Daily Hexagonal Lagoon Puzzle";
+const socialDescription =
+  "Hop your skiff across a 37-hex lagoon of sinking islets—snag pearls and treasure chests, ride Tide Beacons, and escape to a corner pier before getting stranded.";
+const socialImageAlt =
+  "Atoll daily hexagonal lagoon puzzle: chiseled brass nautical astrolabe framing a sunlit 37-hex reef of palm islets, pearls, treasure chests, a Tide Beacon, and a yellow-orange skiff mid-voyage with an emerald wake trail";
+const socialImageUrl = new URL(previewImg.src, Astro.site ?? "https://rowan.fyi").toString();
 ---
 
 <MetaOnlyLayout
@@ -161,8 +168,15 @@ const HEX_AXIS_BARBS = [0, 60, 120, 180, 240, 300].map((deg) => {
   description="Hop your skiff across a 37-hex lagoon of sinking islets—snag pearls and treasure chests, ride Tide Beacons, and escape to a corner pier before getting stranded."
   pubDate="2026-12-14"
   image={previewImg}
-  imageAlt="Atoll daily hexagonal lagoon puzzle framed inside a brass nautical astrolabe with colourful islets, pearls, treasure chests, and an orange skiff"
+  imageAlt={socialImageAlt}
 >
+  <meta slot="head" property="og:site_name" content="rowan.fyi" />
+  <meta slot="head" property="og:image:type" content="image/jpeg" />
+  <meta slot="head" name="twitter:card" content="summary_large_image" />
+  <meta slot="head" name="twitter:title" content={socialTitle} />
+  <meta slot="head" name="twitter:description" content={socialDescription} />
+  <meta slot="head" name="twitter:image" content={socialImageUrl} />
+  <meta slot="head" name="twitter:image:alt" content={socialImageAlt} />
   <link slot="head" rel="icon" type="image/svg+xml" href={iconSvgUrl} />
   <link slot="head" rel="icon" type="image/png" sizes="32x32" href={iconPng32Url} />
   <link slot="head" rel="apple-touch-icon" sizes="180x180" href={iconAppleUrl} />
