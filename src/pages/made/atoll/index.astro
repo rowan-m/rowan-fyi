@@ -7,7 +7,6 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import LogbookDialog from "./_LogbookDialog.astro";
 import ReefKeyPopover from "./_ReefKeyPopover.astro";
 import RulesDialog from "./_RulesDialog.astro";
-import { REEF_CONDITION_LIST } from "./_prng";
 import { ROW_SIZES, START_INDEX } from "./_types";
 import previewImg from "./preview.jpg";
 import "./_style.css";
@@ -119,13 +118,7 @@ const HEX_AXIS_BARBS = [0, 60, 120, 180, 240, 300].map((deg) => {
   const sAy = (420 + 388 * Math.sin(sideA)).toFixed(2);
   const sBx = (420 + 388 * Math.cos(sideB)).toFixed(2);
   const sBy = (420 + 388 * Math.sin(sideB)).toFixed(2);
-  return {
-    points: `${pOuterX},${pOuterY} ${sAx},${sAy} ${pInnerX},${pInnerY} ${sBx},${sBy}`,
-    rayX1: (720 + 180 * Math.cos(rad)).toFixed(1),
-    rayY1: (450 + 180 * Math.sin(rad)).toFixed(1),
-    rayX2: (720 + 860 * Math.cos(rad)).toFixed(1),
-    rayY2: (450 + 860 * Math.sin(rad)).toFixed(1),
-  };
+  return `${pOuterX},${pOuterY} ${sAx},${sAy} ${pInnerX},${pInnerY} ${sBx},${sBy}`;
 });
 
 const socialImageAlt =
@@ -148,52 +141,7 @@ const socialImageAlt =
   <body>
     <a class="skip-link" href="#main-content">Skip to lagoon chart</a>
 
-    <div class="ocean-chart-bg" aria-hidden="true">
-      <svg class="chart-svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
-        <defs>
-          <radialGradient id="abyss-vignette" cx="50%" cy="50%" r="65%">
-            <stop offset="0%" stop-color="#1ca3ec" stop-opacity="0.16"></stop>
-            <stop offset="65%" stop-color="#052f66" stop-opacity="0.18"></stop>
-            <stop offset="100%" stop-color="#010917" stop-opacity="0.65"></stop>
-          </radialGradient>
-        </defs>
-        <rect width="1440" height="900" fill="url(#abyss-vignette)"></rect>
-
-        <g stroke="#55b7f7" stroke-opacity="0.14" stroke-width="1">
-          <line x1="0" y1="150" x2="1440" y2="150"></line>
-          <line x1="0" y1="300" x2="1440" y2="300"></line>
-          <line x1="0" y1="450" x2="1440" y2="450"></line>
-          <line x1="0" y1="600" x2="1440" y2="600"></line>
-          <line x1="0" y1="750" x2="1440" y2="750"></line>
-          <line x1="240" y1="0" x2="240" y2="900"></line>
-          <line x1="480" y1="0" x2="480" y2="900"></line>
-          <line x1="720" y1="0" x2="720" y2="900"></line>
-          <line x1="960" y1="0" x2="960" y2="900"></line>
-          <line x1="1200" y1="0" x2="1200" y2="900"></line>
-        </g>
-
-        <g stroke="#ffe394" stroke-opacity="0.2" stroke-width="1.2" stroke-dasharray="6 9">
-          {HEX_AXIS_BARBS.map((ray) => (
-            <line x1={ray.rayX1} y1={ray.rayY1} x2={ray.rayX2} y2={ray.rayY2} />
-          ))}
-        </g>
-
-        <g fill="none" stroke="#6ed4ff" stroke-opacity="0.22">
-          <ellipse cx="720" cy="450" rx="436" ry="408" stroke-width="1.6"></ellipse>
-          <path
-            d="M 214 438 C 222 198, 452 44, 730 50 C 1012 56, 1232 218, 1220 462 C 1208 704, 982 856, 708 850 C 434 844, 206 676, 214 438 Z"
-            stroke-width="1.3"
-            stroke-opacity="0.18"
-          ></path>
-          <path
-            d="M 108 446 C 120 148, 396 -14, 736 -8 C 1076 -2, 1338 176, 1326 468 C 1314 760, 1046 916, 702 910 C 362 904, 96 742, 108 446 Z"
-            stroke-width="1.1"
-            stroke-dasharray="10 6"
-            stroke-opacity="0.15"
-          ></path>
-        </g>
-      </svg>
-    </div>
+    <div class="ocean-chart-bg" aria-hidden="true"></div>
 
     <div class="atlas-plate">
       <header class="atlas-header">
@@ -211,7 +159,7 @@ const socialImageAlt =
           </span>
           <div class="title-meta">
             <h1 class="atlas-title">ATOLL</h1>
-            <p id="mode-badge" class="mode-badge">No. 14 · Loading…</p>
+            <p id="mode-badge" class="mode-badge">No. 14</p>
           </div>
         </div>
 
@@ -229,18 +177,7 @@ const socialImageAlt =
         <div id="game-announcer" class="visually-hidden" role="status" aria-live="polite"></div>
 
         <div id="practice-bar" class="practice-bar" hidden>
-          <div class="practice-field">
-            <label for="practice-condition">Chart</label>
-            <select id="practice-condition" name="condition">
-              {REEF_CONDITION_LIST.map((cond) => <option value={cond.id}>{cond.name} ({cond.weekdayLabel})</option>)}
-            </select>
-          </div>
           <button id="new-practice-btn" type="button" class="arch-btn arch-btn--brass">New Chart</button>
-        </div>
-
-        <div id="ghost-banner" class="ghost-banner" hidden>
-          <span aria-hidden="true">👻</span>
-          <span id="ghost-banner-text"></span>
         </div>
 
         <div class="tide-barometer chiseled-plaque">
@@ -291,7 +228,7 @@ const socialImageAlt =
 
             <g>
               {HEX_AXIS_BARBS.map((barb) => (
-                <polygon points={barb.points} fill="url(#brass-bezel-grad)" stroke="#020d1f" stroke-width="1.8" />
+                <polygon points={barb} fill="url(#brass-bezel-grad)" stroke="#020d1f" stroke-width="1.8" />
               ))}
             </g>
           </svg>
@@ -345,11 +282,6 @@ const socialImageAlt =
                   <path class="route-stroke route-stroke--player"></path>
                   <g class="route-markers"></g>
                 </g>
-                <g id="route-layer-ghost" data-dashed="true" hidden>
-                  <path class="route-casing"></path>
-                  <path class="route-stroke route-stroke--ghost"></path>
-                  <g class="route-markers"></g>
-                </g>
               </svg>
 
               <div id="boat-carrier" class="boat-carrier" aria-hidden="true">
@@ -363,9 +295,6 @@ const socialImageAlt =
         </div>
 
         <div id="helm-bar" class="helm-bar">
-          <button id="wind-btn" type="button" class="arch-btn arch-btn--brass helm-btn" aria-pressed="false" hidden>
-            🌬 Gust (1)
-          </button>
           <button
             id="prev-route-btn"
             type="button"
@@ -394,7 +323,6 @@ const socialImageAlt =
         <div id="post-dive-bar" class="post-dive-bar" hidden>
           <button id="next-dive-btn" type="button" class="arch-btn arch-btn--brass">Try Again</button>
           <button id="toggle-player-route" type="button" class="arch-btn" aria-pressed="true">Wake</button>
-          <button id="toggle-ghost-route" type="button" class="arch-btn" aria-pressed="false" hidden>Ghost</button>
           <button id="open-results-btn" type="button" class="arch-btn">Logbook</button>
           <button id="try-practice-btn" type="button" class="arch-btn">Practice</button>
         </div>

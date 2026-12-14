@@ -1,6 +1,4 @@
 ---
-import { REEF_CONDITION_LIST } from "./_prng";
-
 const dialogAttrs = { closedby: "any" } as Record<string, string>;
 ---
 
@@ -20,7 +18,7 @@ const dialogAttrs = { closedby: "any" } as Record<string, string>;
         <strong>Plunder &amp; Multiply:</strong> Islets and 2-visit <strong>Timber Rafts</strong> are safe stepping
         stones (<code>0</code> pts — extra detours cost hops!). Snag <strong>Pearls (+60)</strong> and{" "}
         <strong>Treasure Chests (+150)</strong>, and light <strong>Tide Beacons (+50)</strong> to multiply your docked
-        haul (<strong>×2 / ×3</strong>).
+        haul (<strong>×2</strong>).
       </li>
       <li>
         <strong>Chase Reef Max:</strong> Today’s <strong>MAX</strong> possible score is shown up top, never the route.
@@ -29,28 +27,6 @@ const dialogAttrs = { closedby: "any" } as Record<string, string>;
         <strong>Prev Route</strong> to inspect your last path and try another line.
       </li>
     </ol>
-
-    <details class="schedule-details">
-      <summary>Weekly Reef Schedule (UTC)</summary>
-      <table class="forecast-table">
-        <thead>
-          <tr>
-            <th scope="col">Day</th>
-            <th scope="col">Reef</th>
-            <th scope="col">Twist</th>
-          </tr>
-        </thead>
-        <tbody>
-          {REEF_CONDITION_LIST.map((cond) => <tr>
-            <td>{cond.weekdayLabel}</td>
-            <td>
-              <strong>{cond.name}</strong>
-            </td>
-            <td>{cond.shortRule}</td>
-          </tr>)}
-        </tbody>
-      </table>
-    </details>
 
     <form id="rules-close-form" method="dialog" class="dialog-actions">
       <button type="submit" class="arch-btn arch-btn--brass" autofocus>Close</button>

@@ -44,32 +44,28 @@ export function axialToIndex(q: number, r: number): number | undefined {
   return AXIAL_KEY_TO_INDEX.get(`${q},${r}`);
 }
 
-export function hexLineRelation(
-  fromIndex: number,
-  toIndex: number,
-): { onAxis: boolean; distance: number; direction: HexDirection | null } {
+export function hexDistance(fromIndex: number, toIndex: number): number {
+  const a = HEX_COORDS.at(fromIndex);
+  const b = HEX_COORDS.at(toIndex);
+  if (!a || !b) return 0;
+  const dq = b.q - a.q;
+  const dr = b.r - a.r;
+  return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
+}
+
+/**
+ * Returns the compass direction of a straight hex ray between two tiles, or null when off-axis.
+ */
+export function hexDirection(fromIndex: number, toIndex: number): HexDirection | null {
   const from = HEX_COORDS.at(fromIndex);
   const to = HEX_COORDS.at(toIndex);
-  if (!from || !to) {
-    return { onAxis: false, distance: 0, direction: null };
-  }
-
+  if (!from || !to || fromIndex === toIndex) return null;
   const dq = to.q - from.q;
   const dr = to.r - from.r;
-  const ds = -dq - dr;
-  const distance = (Math.abs(dq) + Math.abs(dr) + Math.abs(ds)) / 2;
-  if (distance === 0) {
-    return { onAxis: false, distance: 0, direction: null };
-  }
-
-  if (dr === 0 && dq > 0) return { onAxis: true, distance, direction: "E" };
-  if (dr === 0 && dq < 0) return { onAxis: true, distance, direction: "W" };
-  if (ds === 0 && dq > 0) return { onAxis: true, distance, direction: "NE" };
-  if (ds === 0 && dq < 0) return { onAxis: true, distance, direction: "SW" };
-  if (dq === 0 && dr < 0) return { onAxis: true, distance, direction: "NW" };
-  if (dq === 0 && dr > 0) return { onAxis: true, distance, direction: "SE" };
-
-  return { onAxis: false, distance, direction: null };
+  if (dr === 0) return dq > 0 ? "E" : "W";
+  if (dq === 0) return dr > 0 ? "SE" : "NW";
+  if (dq === -dr) return dq > 0 ? "NE" : "SW";
+  return null;
 }
 
 export type GridArrowKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
@@ -103,58 +99,27 @@ export function findAdjacentHexIndex(fromIndex: number, key: GridArrowKey): numb
 
 export type CellKind = "start" | "pier" | "water" | "stone" | "pearl" | "gem" | "beacon" | "raft";
 
-export type ReefConditionId =
-  "calm-lagoon" | "twin-beacons" | "timber-rafts" | "deep-trench" | "trade-winds" | "sunken-galleon" | "king-tide";
-
-export interface ReefConditionSpec {
-  id: ReefConditionId;
-  name: string;
-  weekdayLabel: string;
-  shortRule: string;
-  waterCount: number;
-  gemCount: number;
-  pearlCount: number;
-  beaconCount: number;
-  raftCount: number;
-  windGusts: number;
-}
-
-export interface BoardCell {
-  index: number;
-  q: number;
-  r: number;
-  row: number;
-  col: number;
+export interface BoardCell extends HexCoord {
   kind: CellKind;
   jump: number;
   points: number;
   maxDurability: number;
 }
 
-export interface PlannedMove {
-  to: number;
-  usedGust: boolean;
-}
+/** A route is the ordered list of tile indices landed on, starting after START_INDEX. */
+export type Route = number[];
 
 export interface MoveStep {
   from: number;
   to: number;
-  distance: number;
-  usedGust: boolean;
   pointsEarned: number;
   beaconEarned: boolean;
-}
-
-export interface LegalMove {
-  to: number;
-  distance: number;
-  usedGust: boolean;
 }
 
 export interface BoardSolution {
   maxScore: number;
   minHopsForMax: number;
-  optimalMoves: PlannedMove[];
+  optimalMoves: Route;
   minEscapeJumps: number;
   safeBailoutScore: number;
   escapeRouteCount: number;
@@ -165,7 +130,6 @@ export interface GeneratedBoard {
   mode: "daily" | "practice";
   puzzleNumber: number | null;
   dateStr: string;
-  condition: ReefConditionSpec;
   cells: BoardCell[];
   solution: BoardSolution;
 }
@@ -180,8 +144,6 @@ export interface GameState {
   moves: MoveStep[];
   rawPoints: number;
   beaconsHit: number;
-  gustsRemaining: number;
-  gustArmed: boolean;
   status: DiveStatus;
   finalScore: number;
   efficiencyPct: number;
@@ -194,25 +156,14 @@ export interface RunMetrics {
   status: "escaped" | "stranded";
 }
 
-export interface GhostRun extends RunMetrics {
-  mode: "daily" | "practice";
-  seedKey: string;
-  conditionId: ReefConditionId;
-  moves: PlannedMove[];
-  totalTries: number;
-}
-
 export interface SavedDailyAttempt extends RunMetrics {
-  moves: PlannedMove[];
+  moves: Route;
   efficiencyPct: number;
 }
 
 export interface SavedDailyRun {
-  best: SavedDailyAttempt | null;
-  totalTries: number;
   attempts: SavedDailyAttempt[];
-  activeMoves: PlannedMove[];
-  activeTryNumber: number | null;
+  activeMoves: Route;
 }
 
 export interface StoredStats {
@@ -224,13 +175,9 @@ export interface StoredStats {
   dailyRuns: Record<string, SavedDailyRun>;
 }
 
-export const CELL_POINTS: Record<CellKind, number> = {
-  start: 0,
-  pier: 0,
-  water: 0,
-  stone: 0,
-  raft: 0,
-  beacon: 50,
-  pearl: 60,
-  gem: 150,
-};
+/** Points for first landing on each tile kind (anything unlisted scores 0). */
+export const CELL_POINTS: ReadonlyMap<CellKind, number> = new Map<CellKind, number>([
+  ["beacon", 50],
+  ["pearl", 60],
+  ["gem", 150],
+]);

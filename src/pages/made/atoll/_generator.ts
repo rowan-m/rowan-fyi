@@ -1,11 +1,4 @@
-import {
-  createMulberry32,
-  fnv1aHash,
-  getConditionById,
-  getConditionForUtcDate,
-  getPuzzleNumber,
-  shuffleInPlace,
-} from "./_prng";
+import { REEF_SPEC, createMulberry32, fnv1aHash, getPuzzleNumber, shuffleInPlace } from "./_prng";
 import {
   CELL_POINTS,
   HEX_COORDS,
@@ -14,13 +7,12 @@ import {
   START_INDEX,
   TOTAL_CELLS,
   axialToIndex,
+  hexDistance,
   type BoardCell,
   type BoardSolution,
   type CellKind,
   type GeneratedBoard,
-  type PlannedMove,
-  type ReefConditionId,
-  type ReefConditionSpec,
+  type Route,
 } from "./_types";
 
 const MAX_DFS_NODES = 25_000;
@@ -33,255 +25,96 @@ const MAX_CANDS_PER_DEPTH = 18;
 const MAX_SEARCH_DEPTH = 42;
 const MAX_TRACKED_RAFTS = 8;
 
-const KIND_STONE = 0;
-const KIND_PIER = 1;
-const KIND_BEACON = 2;
-const KIND_PEARL = 3;
-const KIND_GEM = 4;
-const KIND_RAFT = 5;
-
 const PIER_SET = new Set<number>(PIER_INDICES);
 const BIT_MASK = new BigUint64Array(TOTAL_CELLS);
 const BIT_TO_INDEX = new Map<bigint, number>();
-let initPierMask = 0n;
-
 for (let i = 0; i < TOTAL_CELLS; i++) {
   const bit = 1n << BigInt(i);
   BIT_MASK.fill(bit, i, i + 1);
   BIT_TO_INDEX.set(bit, i);
 }
-for (const p of PIER_INDICES) {
-  initPierMask |= BIT_MASK.at(p) ?? 0n;
-}
-const PIER_MASK = initPierMask;
+const bitOf = (i: number): bigint => BIT_MASK.at(i) ?? 0n;
+const PIER_MASK = PIER_INDICES.reduce((mask, p) => mask | bitOf(p), 0n);
 
-const START_JUMPS = [1, 2, 2] as const;
-const RING1_JUMPS = [1, 2, 2, 3, 3] as const;
-const RING2_JUMPS = [1, 2, 2, 3, 3, 4] as const;
-const RING3_JUMPS = [1, 2, 3, 3, 4] as const;
+/** Hop values weighted by ring distance from the start tile (0 = centre … 3 = rim). */
+const JUMPS_BY_RING: readonly (readonly number[])[] = [
+  [1, 2, 2],
+  [1, 2, 2, 3, 3],
+  [1, 2, 2, 3, 3, 4],
+  [1, 2, 3, 3, 4],
+];
 
-function pointsForKind(kind: CellKind): number {
-  switch (kind) {
-    case "pearl":
-      return CELL_POINTS.pearl;
-    case "gem":
-      return CELL_POINTS.gem;
-    case "beacon":
-      return CELL_POINTS.beacon;
-    default:
-      return 0;
-  }
+function chooseJumpValue(rng: () => number, index: number): number {
+  const pool = JUMPS_BY_RING.at(hexDistance(START_INDEX, index)) ?? [2];
+  return pool.at(Math.floor(rng() * pool.length)) ?? 2;
 }
 
-function kindCodeForCell(kind: CellKind): number {
-  switch (kind) {
-    case "pier":
-      return KIND_PIER;
-    case "beacon":
-      return KIND_BEACON;
-    case "pearl":
-      return KIND_PEARL;
-    case "gem":
-      return KIND_GEM;
-    case "raft":
-      return KIND_RAFT;
-    default:
-      return KIND_STONE;
-  }
+function neighboursOf(q: number, r: number): number[] {
+  return HEX_DIRECTIONS.map((d) => axialToIndex(q + d.dq, r + d.dr)).filter(
+    (i): i is number => i !== undefined && i !== START_INDEX && !PIER_SET.has(i),
+  );
 }
 
-function hexDistanceFromCenter(q: number, r: number): number {
-  return (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2;
-}
-
-function pickFromPool<T>(rng: () => number, pool: readonly T[], fallback: T): T {
-  return pool.at(Math.floor(rng() * pool.length)) ?? fallback;
-}
-
-function chooseJumpValue(rng: () => number, distFromCenter: number): number {
-  if (distFromCenter === 0) return pickFromPool(rng, START_JUMPS, 2);
-  if (distFromCenter === 1) return pickFromPool(rng, RING1_JUMPS, 2);
-  if (distFromCenter === 2) return pickFromPool(rng, RING2_JUMPS, 2);
-  return pickFromPool(rng, RING3_JUMPS, 2);
-}
-
-function pickBeaconIndices(rng: () => number, available: number[], beaconCount: number): number[] {
-  if (beaconCount <= 0 || available.length === 0) return [];
-  const first = available.at(0);
-  if (first === undefined) return [];
-  if (beaconCount === 1) return [first];
-
-  const firstCoord = HEX_COORDS.at(first);
-  const opposingHalf = firstCoord
-    ? available.filter((idx) => {
-        if (idx === first) return false;
-        const candCoord = HEX_COORDS.at(idx);
-        return candCoord !== undefined && candCoord.q * firstCoord.q + candCoord.r * firstCoord.r <= 0;
-      })
-    : [];
-
-  if (opposingHalf.length > 0) {
-    const chosenSecond = opposingHalf.at(Math.floor(rng() * opposingHalf.length)) ?? available.at(1);
-    return chosenSecond !== undefined ? [first, chosenSecond] : [first];
-  }
-
-  const second = available.at(1);
-  return second !== undefined ? [first, second] : [first];
-}
-
+/** Keeps 4 start neighbours and one tile beside each pier on land so every board has an opening and exits. */
 function collectProtectedIndices(rng: () => number): Set<number> {
-  const safeSet = new Set<number>();
-  const startNeighbors: number[] = [];
-  for (const dir of HEX_DIRECTIONS) {
-    const idx = axialToIndex(dir.dq, dir.dr);
-    if (idx !== undefined && !PIER_SET.has(idx)) {
-      startNeighbors.push(idx);
-    }
-  }
-  shuffleInPlace(rng, startNeighbors);
-  for (const idx of startNeighbors.slice(0, 4)) {
-    safeSet.add(idx);
-  }
-
+  const safe = new Set(shuffleInPlace(rng, neighboursOf(0, 0)).slice(0, 4));
   for (const pierIdx of PIER_INDICES) {
-    const pierCoord = HEX_COORDS.at(pierIdx);
-    if (!pierCoord) continue;
-    const pierNeighbors: number[] = [];
-    for (const dir of HEX_DIRECTIONS) {
-      const nIdx = axialToIndex(pierCoord.q + dir.dq, pierCoord.r + dir.dr);
-      if (nIdx !== undefined && nIdx !== START_INDEX && !PIER_SET.has(nIdx)) {
-        pierNeighbors.push(nIdx);
-      }
-    }
-    shuffleInPlace(rng, pierNeighbors);
-    const guardIdx = pierNeighbors.at(0);
-    if (guardIdx !== undefined) {
-      safeSet.add(guardIdx);
-    }
+    const { q, r } = HEX_COORDS.at(pierIdx) as BoardCell;
+    const guard = shuffleInPlace(rng, neighboursOf(q, r)).at(0);
+    if (guard !== undefined) safe.add(guard);
   }
-
-  return safeSet;
+  return safe;
 }
 
-function buildCandidateCells(rng: () => number, condition: ReefConditionSpec): BoardCell[] {
+function buildCandidateCells(rng: () => number): BoardCell[] {
   const protectedIndices = collectProtectedIndices(rng);
+  const interior = shuffleInPlace(
+    rng,
+    HEX_COORDS.map((c) => c.index).filter((i) => i !== START_INDEX && !PIER_SET.has(i)),
+  );
+  const water = new Set(interior.filter((i) => !protectedIndices.has(i)).slice(0, REEF_SPEC.waterCount));
+  const [beacon, ...land] = interior.filter((i) => !water.has(i));
 
-  const interiorPool: number[] = [];
-  for (let i = 0; i < TOTAL_CELLS; i++) {
-    if (i !== START_INDEX && !PIER_SET.has(i)) {
-      interiorPool.push(i);
-    }
+  const kindByIndex = new Map<number | undefined, CellKind>([[beacon, "beacon"]]);
+  const batches: [CellKind, number][] = [
+    ["raft", REEF_SPEC.raftCount],
+    ["gem", REEF_SPEC.gemCount],
+    ["pearl", REEF_SPEC.pearlCount],
+  ];
+  for (const [kind, count] of batches) {
+    for (const idx of land.splice(0, count)) kindByIndex.set(idx, kind);
   }
-  shuffleInPlace(rng, interiorPool);
-
-  const waterSet = new Set<number>();
-  for (const idx of interiorPool) {
-    if (waterSet.size >= condition.waterCount) break;
-    if (!protectedIndices.has(idx)) {
-      waterSet.add(idx);
-    }
-  }
-
-  const landPool = interiorPool.filter((idx) => !waterSet.has(idx));
-  const beaconIndices = pickBeaconIndices(rng, landPool, condition.beaconCount);
-  const kindByIndex = new Map<number, CellKind>();
-
-  for (const idx of beaconIndices) {
-    kindByIndex.set(idx, "beacon");
-  }
-
-  const remainingLand = landPool.filter((idx) => !kindByIndex.has(idx));
-  let cursor = 0;
-
-  const assignBatch = (kind: CellKind, count: number): void => {
-    for (let i = 0; i < count && cursor < remainingLand.length; i++, cursor++) {
-      const targetIdx = remainingLand.at(cursor);
-      if (targetIdx !== undefined) {
-        kindByIndex.set(targetIdx, kind);
-      }
-    }
-  };
-
-  assignBatch("raft", condition.raftCount);
-  assignBatch("gem", condition.gemCount);
-  assignBatch("pearl", condition.pearlCount);
 
   return HEX_COORDS.map((coord) => {
     const i = coord.index;
-    if (PIER_SET.has(i)) {
-      return {
-        index: i,
-        q: coord.q,
-        r: coord.r,
-        row: coord.row,
-        col: coord.col,
-        kind: "pier",
-        jump: 0,
-        points: 0,
-        maxDurability: 1,
-      };
-    }
-    if (i === START_INDEX) {
-      return {
-        index: i,
-        q: coord.q,
-        r: coord.r,
-        row: coord.row,
-        col: coord.col,
-        kind: "start",
-        jump: chooseJumpValue(rng, 0),
-        points: 0,
-        maxDurability: 1,
-      };
-    }
-    if (waterSet.has(i)) {
-      return {
-        index: i,
-        q: coord.q,
-        r: coord.r,
-        row: coord.row,
-        col: coord.col,
-        kind: "water",
-        jump: 0,
-        points: 0,
-        maxDurability: 0,
-      };
-    }
-
-    const kind = kindByIndex.get(i) ?? "stone";
-    const distFromCenter = hexDistanceFromCenter(coord.q, coord.r);
-    const jump = chooseJumpValue(rng, distFromCenter);
+    let kind: CellKind = kindByIndex.get(i) ?? "stone";
+    if (PIER_SET.has(i)) kind = "pier";
+    else if (i === START_INDEX) kind = "start";
+    else if (water.has(i)) kind = "water";
+    const sails = kind !== "pier" && kind !== "water";
     return {
-      index: i,
-      q: coord.q,
-      r: coord.r,
-      row: coord.row,
-      col: coord.col,
+      ...coord,
       kind,
-      jump,
-      points: pointsForKind(kind),
-      maxDurability: kind === "raft" ? 2 : 1,
+      jump: sails ? chooseJumpValue(rng, i) : 0,
+      points: CELL_POINTS.get(kind) ?? 0,
+      maxDurability: durabilityFor(kind),
     };
   });
 }
 
-interface SolverGraph {
-  points: Int16Array;
-  kinds: Uint8Array;
-  raftSlot: Int8Array;
-  useExactStateCache: boolean;
-  normalEdges: number[][];
-  gustEdges: number[][];
-  outNorm: BigUint64Array;
-  outGust: BigUint64Array;
-  inNorm: BigUint64Array;
-  inGust: BigUint64Array;
+function durabilityFor(kind: CellKind): number {
+  if (kind === "water") return 0;
+  return kind === "raft" ? 2 : 1;
 }
 
-interface OrderedCandidate {
-  to: number;
-  usedGust: boolean;
-  prio: number;
+interface SolverGraph {
+  points: Int16Array;
+  kinds: CellKind[];
+  raftSlot: Int8Array;
+  useExactStateCache: boolean;
+  edges: number[][];
+  outMask: BigUint64Array;
+  inMask: BigUint64Array;
 }
 
 interface SolverWorkspace {
@@ -291,542 +124,263 @@ interface SolverWorkspace {
   afloatMask: bigint;
   collectedMask: bigint;
   raftTwoMask: number;
-  visitedMaxGusts: Map<bigint, number>;
+  visited: Set<bigint>;
   pathTo: Int8Array;
-  pathGust: Uint8Array;
   nodesVisited: number;
   maxNodes: number;
   aborted: boolean;
   maxScore: number;
   minHopsForMax: number;
-  optimalMoves: PlannedMove[];
+  optimalMoves: Route;
   minEscapeJumps: number;
   safeBailoutScore: number;
   escapeRouteCount: number;
 }
 
-function populateEdgesForCell(
-  q: number,
-  r: number,
-  jump: number,
-  durability: Uint8Array,
-  normalOut: number[],
-  gustOut: number[],
-): void {
-  for (const dir of HEX_DIRECTIONS) {
-    const exactIdx = axialToIndex(q + dir.dq * jump, r + dir.dr * jump);
-    if (exactIdx !== undefined && (durability.at(exactIdx) ?? 0) > 0) {
-      normalOut.push(exactIdx);
-    }
-    if (jump > 1) {
-      const shortIdx = axialToIndex(q + dir.dq * (jump - 1), r + dir.dr * (jump - 1));
-      if (shortIdx !== undefined && (durability.at(shortIdx) ?? 0) > 0) {
-        gustOut.push(shortIdx);
-      }
-    }
-    if (jump < 6) {
-      const longIdx = axialToIndex(q + dir.dq * (jump + 1), r + dir.dr * (jump + 1));
-      if (longIdx !== undefined && (durability.at(longIdx) ?? 0) > 0) {
-        gustOut.push(longIdx);
-      }
-    }
-  }
-}
-
-function buildSolverGraph(cells: readonly BoardCell[], initialDurability: Uint8Array): SolverGraph {
-  const points = new Int16Array(TOTAL_CELLS);
-  const kinds = new Uint8Array(TOTAL_CELLS);
+function buildSolverGraph(cells: readonly BoardCell[]): SolverGraph {
+  const points = new Int16Array(cells.map((c) => c.points));
   const raftSlot = new Int8Array(TOTAL_CELLS).fill(-1);
+  const edges: number[][] = cells.map(() => []);
+  const outMask = new BigUint64Array(TOTAL_CELLS);
+  const inMask = new BigUint64Array(TOTAL_CELLS);
   let raftCount = 0;
 
   for (const cell of cells) {
-    const i = cell.index;
-    points.fill(cell.points, i, i + 1);
-    kinds.fill(kindCodeForCell(cell.kind), i, i + 1);
+    const u = cell.index;
     if (cell.maxDurability >= 2) {
-      if (raftCount < MAX_TRACKED_RAFTS) {
-        raftSlot.fill(raftCount, i, i + 1);
-      }
+      if (raftCount < MAX_TRACKED_RAFTS) raftSlot.fill(raftCount, u, u + 1);
       raftCount++;
     }
-  }
-
-  const normalEdges: number[][] = Array.from({ length: TOTAL_CELLS }, () => []);
-  const gustEdges: number[][] = Array.from({ length: TOTAL_CELLS }, () => []);
-  const outNorm = new BigUint64Array(TOTAL_CELLS);
-  const outGust = new BigUint64Array(TOTAL_CELLS);
-  const inNorm = new BigUint64Array(TOTAL_CELLS);
-  const inGust = new BigUint64Array(TOTAL_CELLS);
-
-  for (const cell of cells) {
-    const u = cell.index;
-    if ((initialDurability.at(u) ?? 0) === 0 || cell.kind === "pier" || cell.jump <= 0) {
-      continue;
+    if (cell.jump <= 0) continue;
+    const list = edges.at(u) as number[];
+    for (const dir of HEX_DIRECTIONS) {
+      const v = axialToIndex(cell.q + dir.dq * cell.jump, cell.r + dir.dr * cell.jump);
+      if (v === undefined || (cells.at(v)?.maxDurability ?? 0) === 0) continue;
+      list.push(v);
+      outMask.fill((outMask.at(u) ?? 0n) | bitOf(v), u, u + 1);
+      inMask.fill((inMask.at(v) ?? 0n) | bitOf(u), v, v + 1);
     }
-
-    const nList = normalEdges.at(u);
-    const gList = gustEdges.at(u);
-    if (!nList || !gList) continue;
-
-    populateEdgesForCell(cell.q, cell.r, cell.jump, initialDurability, nList, gList);
-    const uBit = BIT_MASK.at(u) ?? 0n;
-
-    let nMask = 0n;
-    for (const v of nList) {
-      nMask |= BIT_MASK.at(v) ?? 0n;
-      inNorm.fill((inNorm.at(v) ?? 0n) | uBit, v, v + 1);
-    }
-
-    let gMask = 0n;
-    for (const v of gList) {
-      gMask |= BIT_MASK.at(v) ?? 0n;
-      inGust.fill((inGust.at(v) ?? 0n) | uBit, v, v + 1);
-    }
-
-    outNorm.fill(nMask, u, u + 1);
-    outGust.fill(gMask, u, u + 1);
   }
 
   return {
     points,
-    kinds,
+    kinds: cells.map((c) => c.kind),
     raftSlot,
     useExactStateCache: raftCount <= MAX_TRACKED_RAFTS,
-    normalEdges,
-    gustEdges,
-    outNorm,
-    outGust,
-    inNorm,
-    inGust,
+    edges,
+    outMask,
+    inMask,
   };
 }
 
-function stepMask(src: bigint, allow: bigint, adj: BigUint64Array): bigint {
-  let next = 0n;
-  let rem = src;
+function* bitsOf(mask: bigint): Generator<number> {
+  let rem = mask;
   while (rem !== 0n) {
     const lsb = rem & -rem;
     rem ^= lsb;
-    const idx = BIT_TO_INDEX.get(lsb);
-    if (idx !== undefined) {
-      next |= adj.at(idx) ?? 0n;
-    }
+    yield BIT_TO_INDEX.get(lsb) as number;
   }
-  return next & allow;
 }
 
 function floodMask(seed: bigint, allow: bigint, adj: BigUint64Array): bigint {
   let visited = seed;
   let frontier = seed;
   while (frontier !== 0n) {
-    frontier = stepMask(frontier, allow, adj) & ~visited;
+    let next = 0n;
+    for (const idx of bitsOf(frontier)) next |= adj.at(idx) ?? 0n;
+    frontier = next & allow & ~visited;
     visited |= frontier;
   }
   return visited;
 }
 
-function advanceGustLayer(prev: bigint, allow: bigint, norm: BigUint64Array, gust: BigUint64Array): bigint {
-  const seed = stepMask(prev, allow, gust) & ~prev;
-  if (seed === 0n) {
-    return prev;
-  }
-  return floodMask(seed, allow, norm) | prev;
-}
-
-function sumUncollectedMask(
-  mask: bigint,
-  points: Int16Array,
-  kinds: Uint8Array,
-): { pts: number; beacons: number; scoringTiles: number } {
-  let rem = mask;
-  let pts = 0;
-  let beacons = 0;
-  let scoringTiles = 0;
-  while (rem !== 0n) {
-    const lsb = rem & -rem;
-    rem ^= lsb;
-    const idx = BIT_TO_INDEX.get(lsb);
-    if (idx === undefined) continue;
-    const cellPts = points.at(idx) ?? 0;
-    pts += cellPts;
-    if (cellPts > 0) {
-      scoringTiles++;
-    }
-    if (kinds.at(idx) === KIND_BEACON) {
-      beacons++;
-    }
-  }
-  return { pts, beacons, scoringTiles };
-}
-
+/**
+ * Upper-bounds what is still reachable on a route that ends at a pier: the uncollected tiles that are
+ * both forward-reachable from pos and backward-reachable from a pier.
+ */
 function computeViableStats(
   ws: SolverWorkspace,
   pos: number,
-  gustsLeft: number,
 ): { canReachPier: boolean; extraPoints: number; extraBeacons: number; scoringTiles: number } {
-  const posBit = BIT_MASK.at(pos) ?? 0n;
-  const posDur = ws.durability.at(pos) ?? 0;
-  const allow = posDur > 1 ? ws.afloatMask : ws.afloatMask & ~posBit;
-  const { outNorm, outGust, inNorm, inGust } = ws.graph;
+  const posBit = bitOf(pos);
+  const allow = (ws.durability.at(pos) ?? 0) > 1 ? ws.afloatMask : ws.afloatMask & ~posBit;
+  const forward = floodMask(posBit, allow, ws.graph.outMask);
+  const pierReach = forward & PIER_MASK;
+  const stats = { canReachPier: pierReach !== 0n, extraPoints: 0, extraBeacons: 0, scoringTiles: 0 };
+  if (!stats.canReachPier) return stats;
 
-  const f0 = floodMask(posBit, allow, outNorm);
-  let f1 = f0;
-  let f2 = f0;
-
-  if (gustsLeft >= 1) {
-    f1 = advanceGustLayer(f0, allow, outNorm, outGust);
-    f2 = gustsLeft >= 2 ? advanceGustLayer(f1, allow, outNorm, outGust) : f1;
+  const viable = forward & floodMask(pierReach, forward & ~PIER_MASK, ws.graph.inMask);
+  for (const idx of bitsOf(viable & ~ws.collectedMask)) {
+    const pts = ws.graph.points.at(idx) ?? 0;
+    stats.extraPoints += pts;
+    stats.scoringTiles += Number(pts > 0);
+    stats.extraBeacons += Number(ws.graph.kinds.at(idx) === "beacon");
   }
-
-  const pierReach = f2 & PIER_MASK;
-  if (pierReach === 0n) {
-    return { canReachPier: false, extraPoints: 0, extraBeacons: 0, scoringTiles: 0 };
-  }
-
-  const bwdAllow = f2 & ~PIER_MASK;
-  const b0 = floodMask(pierReach, bwdAllow, inNorm);
-  let via = f2 & b0;
-
-  if (gustsLeft >= 1) {
-    const b1 = advanceGustLayer(b0, bwdAllow, inNorm, inGust);
-    if (gustsLeft === 1) {
-      via |= f0 & b1;
-    } else {
-      const b2 = advanceGustLayer(b1, bwdAllow, inNorm, inGust);
-      via |= (f0 & b2) | (f1 & b1);
-    }
-  }
-
-  const sum = sumUncollectedMask(via & ~ws.collectedMask, ws.graph.points, ws.graph.kinds);
-  return {
-    canReachPier: true,
-    extraPoints: sum.pts,
-    extraBeacons: sum.beacons,
-    scoringTiles: sum.scoringTiles,
-  };
-}
-
-function encodeExactVisitKey(ws: SolverWorkspace, pos: number): bigint {
-  return ws.afloatMask | (BigInt(ws.raftTwoMask) << 37n) | (BigInt(pos) << 45n);
+  return stats;
 }
 
 function recordEscape(ws: SolverWorkspace, hops: number, rawPoints: number, beaconsHit: number): void {
-  const escapedScore = rawPoints * (1 + beaconsHit);
+  const score = rawPoints * (1 + beaconsHit);
   ws.escapeRouteCount++;
-  if (hops < ws.minEscapeJumps) {
-    ws.minEscapeJumps = hops;
-  }
-  if (hops <= 4 && escapedScore > ws.safeBailoutScore) {
-    ws.safeBailoutScore = escapedScore;
-  }
-
-  const strictlyBetterScore = escapedScore > ws.maxScore;
-  const tiedScoreFewerHops = escapedScore === ws.maxScore && hops < ws.minHopsForMax;
-  if (strictlyBetterScore || tiedScoreFewerHops) {
-    ws.maxScore = escapedScore;
+  ws.minEscapeJumps = Math.min(ws.minEscapeJumps, hops);
+  if (hops <= 4) ws.safeBailoutScore = Math.max(ws.safeBailoutScore, score);
+  if (score > ws.maxScore || (score === ws.maxScore && hops < ws.minHopsForMax)) {
+    ws.maxScore = score;
     ws.minHopsForMax = hops;
-    const best: PlannedMove[] = [];
-    for (let i = 0; i < hops; i++) {
-      best.push({
-        to: ws.pathTo.at(i) ?? 0,
-        usedGust: (ws.pathGust.at(i) ?? 0) === 1,
-      });
-    }
-    ws.optimalMoves = best;
+    ws.optimalMoves = Array.from(ws.pathTo.subarray(0, hops));
   }
 }
 
-function computeCandidatePriority(ws: SolverWorkspace, to: number, usedGust: boolean, rawPoints: number): number {
-  const kind = ws.graph.kinds.at(to) ?? KIND_STONE;
-  let base = 10;
-  if (kind === KIND_PIER) {
-    base = rawPoints >= 200 ? 640 : 280;
-  } else if ((ws.collected.at(to) ?? 0) === 0) {
-    if (kind === KIND_BEACON) base = 950;
-    else if (kind === KIND_GEM) base = 760;
-    else if (kind === KIND_PEARL) base = 660;
-    else if (kind === KIND_RAFT) base = 160;
-    else base = 40;
-  }
-  return usedGust ? base - 110 : base;
+const UNCOLLECTED_PRIORITY = new Map<CellKind | undefined, number>([
+  ["beacon", 950],
+  ["gem", 760],
+  ["pearl", 660],
+  ["raft", 160],
+]);
+
+function getOrderedMoves(ws: SolverWorkspace, pos: number, rawPoints: number): number[] {
+  const priority = (to: number): number => {
+    const kind = ws.graph.kinds.at(to);
+    if (kind === "pier") return rawPoints >= 200 ? 640 : 280;
+    if (ws.collected.at(to)) return 10;
+    return UNCOLLECTED_PRIORITY.get(kind) ?? 40;
+  };
+  return (ws.graph.edges.at(pos) ?? [])
+    .filter((to) => (ws.durability.at(to) ?? 0) > 0)
+    .slice(0, MAX_CANDS_PER_DEPTH)
+    .map((to) => ({ to, prio: priority(to) }))
+    .sort((a, b) => b.prio - a.prio)
+    .map((c) => c.to);
 }
 
-function appendCandidates(
-  out: OrderedCandidate[],
+function decrementDurability(ws: SolverWorkspace, pos: number): number {
+  const prev = ws.durability.at(pos) ?? 0;
+  const next = Math.max(0, prev - 1);
+  ws.durability.fill(next, pos, pos + 1);
+  const slot = ws.graph.raftSlot.at(pos) ?? -1;
+  if (slot >= 0 && next < 2) ws.raftTwoMask &= ~(1 << slot);
+  if (next === 0) ws.afloatMask &= ~bitOf(pos);
+  return prev;
+}
+
+function restoreDurability(ws: SolverWorkspace, pos: number, prev: number): void {
+  ws.durability.fill(prev, pos, pos + 1);
+  const slot = ws.graph.raftSlot.at(pos) ?? -1;
+  if (slot >= 0 && prev >= 2) ws.raftTwoMask |= 1 << slot;
+  if (prev > 0) ws.afloatMask |= bitOf(pos);
+}
+
+type Recurse = (pos: number, rawPoints: number, beaconsHit: number, depth: number) => void;
+
+/** Lands on `to` (recording an escape when it's a pier), recursing with collection state applied. */
+function visitCandidate(
   ws: SolverWorkspace,
-  targets: readonly number[],
-  usedGust: boolean,
+  to: number,
   rawPoints: number,
+  beaconsHit: number,
+  depth: number,
+  recurse: Recurse,
 ): void {
-  for (const to of targets) {
-    if (out.length >= MAX_CANDS_PER_DEPTH) break;
-    if ((ws.durability.at(to) ?? 0) === 0) continue;
-    out.push({
-      to,
-      usedGust,
-      prio: computeCandidatePriority(ws, to, usedGust, rawPoints),
-    });
+  ws.pathTo.fill(to, depth, depth + 1);
+  const firstVisit = !ws.collected.at(to);
+  const gainPts = firstVisit ? (ws.graph.points.at(to) ?? 0) : 0;
+  const gainBeacon = Number(firstVisit && ws.graph.kinds.at(to) === "beacon");
+  if (ws.graph.kinds.at(to) === "pier") {
+    recordEscape(ws, depth + 1, rawPoints + gainPts, beaconsHit + gainBeacon);
+    return;
+  }
+  if (firstVisit) {
+    ws.collected.fill(1, to, to + 1);
+    ws.collectedMask |= bitOf(to);
+  }
+  recurse(to, rawPoints + gainPts, beaconsHit + gainBeacon, depth + 1);
+  if (firstVisit) {
+    ws.collected.fill(0, to, to + 1);
+    ws.collectedMask &= ~bitOf(to);
   }
 }
 
-function getOrderedMoves(ws: SolverWorkspace, pos: number, gustsLeft: number, rawPoints: number): OrderedCandidate[] {
-  const out: OrderedCandidate[] = [];
-  appendCandidates(out, ws, ws.graph.normalEdges.at(pos) ?? [], false, rawPoints);
-  if (gustsLeft > 0) {
-    appendCandidates(out, ws, ws.graph.gustEdges.at(pos) ?? [], true, rawPoints);
-  }
-  out.sort((a, b) => b.prio - a.prio);
-  return out;
+/** Bounded greedy pass that seeds a good maxScore so the exact search can prune early. */
+function runScoutPass(ws: SolverWorkspace, maxDepth: number, maxBranch: number, maxNodes: number): void {
+  ws.nodesVisited = 0;
+  const step: Recurse = (pos, rawPoints, beaconsHit, depth) => {
+    if (ws.nodesVisited >= maxNodes || depth >= maxDepth) return;
+    ws.nodesVisited++;
+    const prev = decrementDurability(ws, pos);
+    for (const to of getOrderedMoves(ws, pos, rawPoints).slice(0, maxBranch)) {
+      if (ws.nodesVisited >= maxNodes) break;
+      visitCandidate(ws, to, rawPoints, beaconsHit, depth, step);
+    }
+    restoreDurability(ws, pos, prev);
+  };
+  step(START_INDEX, 0, 0, 0);
 }
 
-function decrementCurrentDurability(ws: SolverWorkspace, pos: number): number {
-  const posDur = ws.durability.at(pos) ?? 0;
-  const nextDur = Math.max(0, posDur - 1);
-  ws.durability.fill(nextDur, pos, pos + 1);
-  const rSlot = ws.graph.raftSlot.at(pos) ?? -1;
-  if (rSlot >= 0 && nextDur < 2) {
-    ws.raftTwoMask &= ~(1 << rSlot);
-  }
-  if (nextDur === 0) {
-    ws.afloatMask &= ~(BIT_MASK.at(pos) ?? 0n);
-  }
-  return posDur;
-}
+type ViableStats = ReturnType<typeof computeViableStats>;
 
-function restoreCurrentDurability(ws: SolverWorkspace, pos: number, prevDur: number): void {
-  ws.durability.fill(prevDur, pos, pos + 1);
-  const rSlot = ws.graph.raftSlot.at(pos) ?? -1;
-  if (rSlot >= 0 && prevDur >= 2) {
-    ws.raftTwoMask |= 1 << rSlot;
-  }
-  if (prevDur > 0) {
-    ws.afloatMask |= BIT_MASK.at(pos) ?? 0n;
-  }
-}
-
-function markCollected(ws: SolverWorkspace, idx: number): void {
-  ws.collected.fill(1, idx, idx + 1);
-  ws.collectedMask |= BIT_MASK.at(idx) ?? 0n;
-}
-
-function unmarkCollected(ws: SolverWorkspace, idx: number): void {
-  ws.collected.fill(0, idx, idx + 1);
-  ws.collectedMask &= ~(BIT_MASK.at(idx) ?? 0n);
-}
-
-interface ScoutLimits {
-  maxDepth: number;
-  maxBranch: number;
-  maxNodes: number;
-}
-
-function runScoutPass(
+/** Returns the viability bound for pos, or null when this branch cannot beat the best route found so far. */
+function boundOrPrune(
   ws: SolverWorkspace,
   pos: number,
   rawPoints: number,
   beaconsHit: number,
-  gustsLeft: number,
   depth: number,
-  limits: ScoutLimits,
-): void {
-  if (ws.nodesVisited >= limits.maxNodes || depth >= limits.maxDepth) {
-    return;
-  }
-  ws.nodesVisited++;
-
-  const posDur = decrementCurrentDurability(ws, pos);
-  const moves = getOrderedMoves(ws, pos, gustsLeft, rawPoints);
-  const limit = Math.min(limits.maxBranch, moves.length);
-  const nextDepth = depth + 1;
-
-  for (let i = 0; i < limit && ws.nodesVisited < limits.maxNodes; i++) {
-    const cand = moves.at(i);
-    if (!cand) continue;
-    ws.pathTo.fill(cand.to, depth, depth + 1);
-    ws.pathGust.fill(cand.usedGust ? 1 : 0, depth, depth + 1);
-
-    const firstVisit = (ws.collected.at(cand.to) ?? 0) === 0;
-    const gainPts = firstVisit ? (ws.graph.points.at(cand.to) ?? 0) : 0;
-    const gainBeacon = firstVisit && ws.graph.kinds.at(cand.to) === KIND_BEACON ? 1 : 0;
-
-    if (ws.graph.kinds.at(cand.to) === KIND_PIER) {
-      recordEscape(ws, nextDepth, rawPoints + gainPts, beaconsHit + gainBeacon);
-      continue;
-    }
-
-    if (firstVisit) markCollected(ws, cand.to);
-    runScoutPass(
-      ws,
-      cand.to,
-      rawPoints + gainPts,
-      beaconsHit + gainBeacon,
-      cand.usedGust ? gustsLeft - 1 : gustsLeft,
-      nextDepth,
-      limits,
-    );
-    if (firstVisit) unmarkCollected(ws, cand.to);
-  }
-
-  restoreCurrentDurability(ws, pos, posDur);
+): ViableStats | null {
+  const viable = computeViableStats(ws, pos);
+  if (!viable.canReachPier) return null;
+  const upper = (rawPoints + viable.extraPoints) * (1 + beaconsHit + viable.extraBeacons);
+  const pruned = upper < ws.maxScore || (upper === ws.maxScore && depth + viable.scoringTiles + 1 >= ws.minHopsForMax);
+  return pruned ? null : viable;
 }
 
-function tryEarlyPierShortcut(
-  ws: SolverWorkspace,
-  moves: readonly OrderedCandidate[],
-  depth: number,
-  rawPoints: number,
-  beaconsHit: number,
-): boolean {
-  for (const cand of moves) {
-    if (ws.graph.kinds.at(cand.to) !== KIND_PIER) continue;
-    ws.pathTo.fill(cand.to, depth, depth + 1);
-    ws.pathGust.fill(cand.usedGust ? 1 : 0, depth, depth + 1);
-    recordEscape(ws, depth + 1, rawPoints, beaconsHit);
-    return true;
-  }
-  return false;
-}
-
-function exploreDfsCandidates(
-  ws: SolverWorkspace,
-  moves: readonly OrderedCandidate[],
-  rawPoints: number,
-  beaconsHit: number,
-  gustsLeft: number,
-  depth: number,
-): void {
-  const nextDepth = depth + 1;
-  for (const cand of moves) {
-    if (ws.aborted) break;
-    ws.pathTo.fill(cand.to, depth, depth + 1);
-    ws.pathGust.fill(cand.usedGust ? 1 : 0, depth, depth + 1);
-
-    const firstVisit = (ws.collected.at(cand.to) ?? 0) === 0;
-    const gainPts = firstVisit ? (ws.graph.points.at(cand.to) ?? 0) : 0;
-    const gainBeacon = firstVisit && ws.graph.kinds.at(cand.to) === KIND_BEACON ? 1 : 0;
-
-    if (ws.graph.kinds.at(cand.to) === KIND_PIER) {
-      recordEscape(ws, nextDepth, rawPoints + gainPts, beaconsHit + gainBeacon);
-      continue;
-    }
-
-    if (firstVisit) markCollected(ws, cand.to);
-    const nextGusts = cand.usedGust ? gustsLeft - 1 : gustsLeft;
-    dfsStep(ws, cand.to, rawPoints + gainPts, beaconsHit + gainBeacon, nextGusts, nextDepth);
-    if (firstVisit) unmarkCollected(ws, cand.to);
-  }
-}
-
-function dfsStepNext(
-  ws: SolverWorkspace,
-  pos: number,
-  rawPoints: number,
-  beaconsHit: number,
-  gustsLeft: number,
-  depth: number,
-): void {
-  const viable = computeViableStats(ws, pos, gustsLeft);
-  if (!viable.canReachPier) {
-    return;
-  }
-
-  const upperScore = (rawPoints + viable.extraPoints) * (1 + beaconsHit + viable.extraBeacons);
-  if (upperScore < ws.maxScore) {
-    return;
-  }
-  if (upperScore === ws.maxScore && depth + viable.scoringTiles + 1 >= ws.minHopsForMax) {
-    return;
-  }
-
-  const posDur = decrementCurrentDurability(ws, pos);
-  const moves = getOrderedMoves(ws, pos, gustsLeft, rawPoints);
-
-  if (moves.length === 0) {
-    restoreCurrentDurability(ws, pos, posDur);
-    return;
-  }
-
-  const canSkipRest =
-    viable.extraPoints === 0 &&
-    viable.extraBeacons === 0 &&
-    ws.escapeRouteCount >= 6 &&
-    tryEarlyPierShortcut(ws, moves, depth, rawPoints, beaconsHit);
-
-  if (!canSkipRest) {
-    exploreDfsCandidates(ws, moves, rawPoints, beaconsHit, gustsLeft, depth);
-  }
-
-  restoreCurrentDurability(ws, pos, posDur);
-}
-
-function dfsStep(
-  ws: SolverWorkspace,
-  pos: number,
-  rawPoints: number,
-  beaconsHit: number,
-  gustsLeft: number,
-  depth: number,
-): void {
-  if (ws.aborted || depth >= MAX_SEARCH_DEPTH) return;
-  ws.nodesVisited++;
-  if (ws.nodesVisited > ws.maxNodes) {
-    ws.aborted = true;
-    return;
-  }
-
-  if (ws.graph.useExactStateCache) {
-    const stateKey = encodeExactVisitKey(ws, pos);
-    const prevGusts = ws.visitedMaxGusts.get(stateKey);
-    if (prevGusts !== undefined && prevGusts >= gustsLeft) {
+/** Exact branch-and-bound search with a reachability bound and a visited-state cache. */
+const dfsStep: (ws: SolverWorkspace) => Recurse = (ws) => {
+  const step: Recurse = (pos, rawPoints, beaconsHit, depth) => {
+    if (ws.aborted || depth >= MAX_SEARCH_DEPTH) return;
+    if (++ws.nodesVisited > ws.maxNodes) {
+      ws.aborted = true;
       return;
     }
-    ws.visitedMaxGusts.set(stateKey, gustsLeft);
-  }
+    if (ws.graph.useExactStateCache) {
+      const key = ws.afloatMask | (BigInt(ws.raftTwoMask) << 37n) | (BigInt(pos) << 45n);
+      if (ws.visited.has(key)) return;
+      ws.visited.add(key);
+    }
+    const viable = boundOrPrune(ws, pos, rawPoints, beaconsHit, depth);
+    if (!viable) return;
 
-  dfsStepNext(ws, pos, rawPoints, beaconsHit, gustsLeft, depth);
-}
+    const prev = decrementDurability(ws, pos);
+    const moves = getOrderedMoves(ws, pos, rawPoints);
+    const pier = moves.find((to) => ws.graph.kinds.at(to) === "pier");
+    if (viable.extraPoints === 0 && viable.extraBeacons === 0 && ws.escapeRouteCount >= 6 && pier !== undefined) {
+      ws.pathTo.fill(pier, depth, depth + 1);
+      recordEscape(ws, depth + 1, rawPoints, beaconsHit);
+    } else {
+      for (const to of moves) {
+        if (ws.aborted) break;
+        visitCandidate(ws, to, rawPoints, beaconsHit, depth, step);
+      }
+    }
+    restoreDurability(ws, pos, prev);
+  };
+  return step;
+};
 
 /**
- * Exact Scout + 64-bit BigInt Viable-Subgraph Branch-and-Bound solver computing Reef Max and minHopsForMax.
- * Returns null if the search tree exceeds maxNodes or has no escape route.
+ * Computes Reef Max and the fewest hops achieving it. Returns null if the search exceeds maxNodes
+ * or the board has no escape route.
  */
-export function solveBoard(
-  cells: readonly BoardCell[],
-  windGusts: number,
-  maxNodes: number = MAX_DFS_NODES,
-): BoardSolution | null {
-  const durability = new Uint8Array(TOTAL_CELLS);
-  const collected = new Uint8Array(TOTAL_CELLS);
-  let afloatMask = 0n;
-
-  for (const cell of cells) {
-    const i = cell.index;
-    durability.fill(cell.maxDurability, i, i + 1);
-    if (cell.maxDurability > 0) {
-      afloatMask |= BIT_MASK.at(i) ?? 0n;
-    }
-  }
-  collected.fill(1, START_INDEX, START_INDEX + 1);
-
-  const graph = buildSolverGraph(cells, durability);
-  let raftTwoMask = 0;
-  for (let i = 0; i < TOTAL_CELLS; i++) {
-    const slot = graph.raftSlot.at(i) ?? -1;
-    if (slot >= 0) {
-      raftTwoMask |= 1 << slot;
-    }
-  }
-
+export function solveBoard(cells: readonly BoardCell[], maxNodes: number = MAX_DFS_NODES): BoardSolution | null {
+  const graph = buildSolverGraph(cells);
   const ws: SolverWorkspace = {
     graph,
-    durability,
-    collected,
-    afloatMask,
-    collectedMask: BIT_MASK.at(START_INDEX) ?? 0n,
-    raftTwoMask,
-    visitedMaxGusts: new Map<bigint, number>(),
+    durability: new Uint8Array(cells.map((c) => c.maxDurability)),
+    collected: new Uint8Array(TOTAL_CELLS).fill(1, START_INDEX, START_INDEX + 1),
+    afloatMask: cells.reduce((mask, c) => (c.maxDurability > 0 ? mask | bitOf(c.index) : mask), 0n),
+    collectedMask: bitOf(START_INDEX),
+    raftTwoMask: graph.raftSlot.reduce((mask, slot) => (slot >= 0 ? mask | (1 << slot) : mask), 0),
+    visited: new Set<bigint>(),
     pathTo: new Int8Array(MAX_SEARCH_DEPTH),
-    pathGust: new Uint8Array(MAX_SEARCH_DEPTH),
     nodesVisited: 0,
     maxNodes,
     aborted: false,
@@ -838,65 +392,21 @@ export function solveBoard(
     escapeRouteCount: 0,
   };
 
-  runScoutPass(ws, START_INDEX, 0, 0, windGusts, 0, {
-    maxDepth: 4,
-    maxBranch: MAX_CANDS_PER_DEPTH,
-    maxNodes: MAX_SCOUT_NODES,
-  });
+  runScoutPass(ws, 4, MAX_CANDS_PER_DEPTH, MAX_SCOUT_NODES);
+  runScoutPass(ws, 18, 2, MAX_GREEDY_NODES);
   ws.nodesVisited = 0;
-  runScoutPass(ws, START_INDEX, 0, 0, windGusts, 0, {
-    maxDepth: 18,
-    maxBranch: 2,
-    maxNodes: MAX_GREEDY_NODES,
-  });
-  ws.nodesVisited = 0;
-  dfsStep(ws, START_INDEX, 0, 0, windGusts, 0);
+  dfsStep(ws)(START_INDEX, 0, 0, 0);
 
-  if (ws.aborted || ws.escapeRouteCount === 0 || ws.maxScore < 0) {
-    return null;
-  }
-
-  return {
-    maxScore: ws.maxScore,
-    minHopsForMax: ws.minHopsForMax,
-    optimalMoves: ws.optimalMoves,
-    minEscapeJumps: ws.minEscapeJumps,
-    safeBailoutScore: ws.safeBailoutScore,
-    escapeRouteCount: ws.escapeRouteCount,
-  };
+  if (ws.aborted || ws.escapeRouteCount === 0 || ws.maxScore < 0) return null;
+  const { maxScore, minHopsForMax, optimalMoves, minEscapeJumps, safeBailoutScore, escapeRouteCount } = ws;
+  return { maxScore, minHopsForMax, optimalMoves, minEscapeJumps, safeBailoutScore, escapeRouteCount };
 }
 
-function countOpeningMoves(cells: readonly BoardCell[], windGusts: number): number {
-  const startCell = cells.at(START_INDEX);
-  if (!startCell || startCell.jump <= 0) return 0;
-
-  const reached = new Set<number>();
-  const distances = [startCell.jump];
-  if (windGusts > 0) {
-    if (startCell.jump > 1) distances.push(startCell.jump - 1);
-    distances.push(startCell.jump + 1);
-  }
-  for (const dir of HEX_DIRECTIONS) {
-    for (const dist of distances) {
-      const idx = axialToIndex(startCell.q + dir.dq * dist, startCell.r + dir.dr * dist);
-      if (idx !== undefined && (cells.at(idx)?.maxDurability ?? 0) > 0) {
-        reached.add(idx);
-      }
-    }
-  }
-  return reached.size;
-}
-
-function meetsQualityGate(
-  cells: readonly BoardCell[],
-  solution: BoardSolution,
-  windGusts: number,
-  strict: boolean,
-): boolean {
-  const openingCount = countOpeningMoves(cells, windGusts);
+function meetsQualityGate(cells: readonly BoardCell[], solution: BoardSolution, strict: boolean): boolean {
+  const openings = buildSolverGraph(cells).edges.at(START_INDEX)?.length ?? 0;
   if (strict) {
     return (
-      openingCount >= 4 &&
+      openings >= 4 &&
       solution.escapeRouteCount >= 6 &&
       solution.minEscapeJumps >= 2 &&
       solution.optimalMoves.length >= 5 &&
@@ -905,74 +415,27 @@ function meetsQualityGate(
     );
   }
   return (
-    openingCount >= 3 && solution.escapeRouteCount >= 2 && solution.maxScore >= 240 && solution.optimalMoves.length >= 3
+    openings >= 3 && solution.escapeRouteCount >= 2 && solution.maxScore >= 240 && solution.optimalMoves.length >= 3
   );
 }
 
-function generateFromSeed(
-  seedKey: string,
-  mode: "daily" | "practice",
-  puzzleNumber: number | null,
-  dateStr: string,
-  condition: ReefConditionSpec,
-): GeneratedBoard {
-  let bestFallback: { cells: BoardCell[]; solution: BoardSolution } | null = null;
+function generateFromSeed(seedKey: string): Pick<GeneratedBoard, "cells" | "solution"> {
+  let bestFallback: Pick<GeneratedBoard, "cells" | "solution"> | null = null;
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const rng = createMulberry32(fnv1aHash(`${seedKey}#v4-jump#${attempt}`));
-    const cells = buildCandidateCells(rng, condition);
-    const solution = solveBoard(cells, condition.windGusts, FAST_CANDIDATE_NODES);
-    if (!solution) {
-      continue;
-    }
-
-    if (!bestFallback || solution.maxScore > bestFallback.solution.maxScore) {
-      bestFallback = { cells, solution };
-    }
-
-    const strict = attempt < STRICT_ATTEMPTS;
-    if (meetsQualityGate(cells, solution, condition.windGusts, strict)) {
-      return {
-        seedKey,
-        mode,
-        puzzleNumber,
-        dateStr,
-        condition,
-        cells,
-        solution,
-      };
-    }
+    const cells = buildCandidateCells(createMulberry32(fnv1aHash(`${seedKey}#v4-jump#${attempt}`)));
+    const solution = solveBoard(cells, FAST_CANDIDATE_NODES);
+    if (!solution) continue;
+    if (meetsQualityGate(cells, solution, attempt < STRICT_ATTEMPTS)) return { cells, solution };
+    if (!bestFallback || solution.maxScore > bestFallback.solution.maxScore) bestFallback = { cells, solution };
   }
-
-  if (bestFallback) {
-    return {
-      seedKey,
-      mode,
-      puzzleNumber,
-      dateStr,
-      condition,
-      cells: bestFallback.cells,
-      solution: bestFallback.solution,
-    };
-  }
+  if (bestFallback) return bestFallback;
 
   for (let extra = 0; extra < 16; extra++) {
-    const rng = createMulberry32(fnv1aHash(`${seedKey}#v4-fallback#${extra}`));
-    const cells = buildCandidateCells(rng, condition);
-    const solution = solveBoard(cells, condition.windGusts, MAX_DFS_NODES * 3);
-    if (solution) {
-      return {
-        seedKey,
-        mode,
-        puzzleNumber,
-        dateStr,
-        condition,
-        cells,
-        solution,
-      };
-    }
+    const cells = buildCandidateCells(createMulberry32(fnv1aHash(`${seedKey}#v4-fallback#${extra}`)));
+    const solution = solveBoard(cells, MAX_DFS_NODES * 3);
+    if (solution) return { cells, solution };
   }
-
   throw new Error(`Unable to generate solvable Atoll board for seed ${seedKey}`);
 }
 
@@ -980,15 +443,18 @@ function generateFromSeed(
  * Generates the shared deterministic Daily Reef board for a given UTC YYYY-MM-DD date.
  */
 export function generateDailyBoard(dateStr: string): GeneratedBoard {
-  const condition = getConditionForUtcDate(dateStr);
-  const puzzleNumber = getPuzzleNumber(dateStr);
-  return generateFromSeed(dateStr, "daily", puzzleNumber, dateStr, condition);
+  return {
+    seedKey: dateStr,
+    mode: "daily",
+    puzzleNumber: getPuzzleNumber(dateStr),
+    dateStr,
+    ...generateFromSeed(dateStr),
+  };
 }
 
 /**
- * Generates an unlimited Practice Reef board from a seed string and optional condition.
+ * Generates an unlimited Practice Reef board from a seed string.
  */
-export function generatePracticeBoard(seedKey: string, conditionId: ReefConditionId = "calm-lagoon"): GeneratedBoard {
-  const condition = getConditionById(conditionId);
-  return generateFromSeed(seedKey, "practice", null, seedKey, condition);
+export function generatePracticeBoard(seedKey: string): GeneratedBoard {
+  return { seedKey, mode: "practice", puzzleNumber: null, dateStr: seedKey, ...generateFromSeed(seedKey) };
 }
