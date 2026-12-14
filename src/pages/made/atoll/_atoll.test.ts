@@ -52,6 +52,7 @@ import {
   START_INDEX,
   TOTAL_CELLS,
   axialToIndex,
+  findAdjacentHexIndex,
   hexLineRelation,
   type BoardCell,
   type GeneratedBoard,
@@ -164,6 +165,16 @@ describe("Atoll Hex Geometry & Axial Coordinates (_types.ts)", () => {
     expect(hexLineRelation(START_INDEX, 2)).toEqual({ onAxis: false, distance: 3, direction: null });
     expect(hexLineRelation(START_INDEX, START_INDEX)).toEqual({ onAxis: false, distance: 0, direction: null });
     expect(hexLineRelation(-1, 99)).toEqual({ onAxis: false, distance: 0, direction: null });
+
+    expect(findAdjacentHexIndex(START_INDEX, "ArrowLeft")).toBe(17);
+    expect(findAdjacentHexIndex(START_INDEX, "ArrowRight")).toBe(19);
+    expect(findAdjacentHexIndex(START_INDEX, "ArrowUp")).toBe(11);
+    expect(findAdjacentHexIndex(START_INDEX, "ArrowDown")).toBe(24);
+    expect(findAdjacentHexIndex(0, "ArrowLeft")).toBeNull();
+    expect(findAdjacentHexIndex(0, "ArrowUp")).toBeNull();
+    expect(findAdjacentHexIndex(36, "ArrowRight")).toBeNull();
+    expect(findAdjacentHexIndex(36, "ArrowDown")).toBeNull();
+    expect(findAdjacentHexIndex(99, "ArrowUp")).toBeNull();
   });
 });
 
@@ -216,6 +227,10 @@ describe("Atoll Generator & Exact Solver (_generator.ts)", () => {
     const boardA = generateDailyBoard(SAMPLE_DATE);
     const boardB = generateDailyBoard(SAMPLE_DATE);
     expect(boardA).toEqual(boardB);
+
+    const dec14 = generateDailyBoard("2026-12-14");
+    expect(dec14.solution.maxScore).toBe(1660);
+    expect(dec14.solution.minHopsForMax).toBe(12);
   });
 
   it("generates valid, fast, and engine-verified optimal boards across all 7 weekly conditions", () => {
@@ -603,7 +618,7 @@ describe("Atoll Unlimited Multi-Try Storage (_storage.ts)", () => {
     expect(getScoutMovesFromTile(initialState, 15)).toEqual([]);
   });
 
-  it("rejects blob/sandbox/loopback share URLs, builds clean Web Share payloads, and round-trips v5 daily & v4 practice tokens", () => {
+  it("rejects blob/sandbox/loopback share URLs, builds clean Web Share payloads, and round-trips v5 daily & v5p practice tokens", () => {
     expect(resolveShareBaseUrl("blob:https://example.com/uuid-1234", DEFAULT_ATOLL_URL)).toBe(DEFAULT_ATOLL_URL);
     expect(resolveShareBaseUrl("about:blank", "https://rowan.fyi/made/atoll/")).toBe(DEFAULT_ATOLL_URL);
     expect(resolveShareBaseUrl("http://127.0.0.1:4321/made/atoll/#old", DEFAULT_ATOLL_URL)).toBe(DEFAULT_ATOLL_URL);
@@ -630,12 +645,14 @@ describe("Atoll Unlimited Multi-Try Storage (_storage.ts)", () => {
     const lastHex = dailyToken.at(-1) === "0" ? "1" : "0";
     expect(decodeAndVerifyGhostRun(dailyToken.slice(0, -1) + lastHex)).toBeNull();
 
-    // Practice boards still produce verified v4 tokens
-    const practiceBoard = generatePracticeBoard("practice-share-seed", "calm-lagoon");
+    // Practice boards use compact URL-safe v5p_ tokens (safely escaping underscores)
+    const practiceBoard = generatePracticeBoard("custom_seed_with_underscores", "calm-lagoon");
     const practiceSolved = replayPlannedMoves(practiceBoard, practiceBoard.solution.optimalMoves);
     const practiceToken = encodeGhostRun(practiceSolved, 1, 1);
-    expect(practiceToken.startsWith("v5_")).toBe(false);
-    expect(decodeAndVerifyGhostRun(practiceToken)?.mode).toBe("practice");
+    expect(practiceToken.startsWith("v5p_")).toBe(true);
+    const practiceDecoded = decodeAndVerifyGhostRun(practiceToken);
+    expect(practiceDecoded?.mode).toBe("practice");
+    expect(practiceDecoded?.seedKey).toBe("custom_seed_with_underscores");
 
     // Web Share payload strips blob URLs and separates textWithoutUrl vs fullText
     const payload = buildSharePayload(dailySolved, {
@@ -673,7 +690,7 @@ describe("Atoll Unlimited Multi-Try Storage (_storage.ts)", () => {
       }
     }
 
-    // Practice mode with full v4 token URL stays within budget
+    // Practice mode with full v5p token URL stays within budget
     const practiceBoard = generatePracticeBoard("bluesky-practice-seed", "trade-winds");
     const practiceSolved = replayPlannedMoves(practiceBoard, practiceBoard.solution.optimalMoves);
     const practiceUrl = buildGhostChallengeUrl(DEFAULT_ATOLL_URL, practiceSolved, 1, 1);

@@ -19,6 +19,7 @@ import {
   decodeAndVerifyGhostRun,
   extractGhostTokenFromHash,
   formatAttemptTrail,
+  formatScore,
   type SharePayloadParts,
 } from "./_share";
 import {
@@ -31,14 +32,15 @@ import {
 } from "./_storage";
 import {
   HEX_COORDS,
-  ROW_SIZES,
   START_INDEX,
   TOTAL_CELLS,
+  findAdjacentHexIndex,
   hexLineRelation,
   type BoardCell,
   type GameState,
   type GeneratedBoard,
   type GhostRun,
+  type GridArrowKey,
   type HexDirection,
   type LegalMove,
   type MoveStep,
@@ -51,104 +53,27 @@ import {
 } from "./_types";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+const REEF_TILE_SELECTOR = ".reef-tile";
 const ATTR_TRUE = "true";
 const ATTR_FALSE = "false";
 const ATTR_ARIA_PRESSED = "aria-pressed";
 const ATTR_ARIA_HIDDEN = "aria-hidden";
 const TAG_SPAN = "span";
-const STROKE_NONE = "none";
-const STROKE_ROUND = "round";
 const STATUS_PLAYING = "playing" as const;
 const STATUS_ESCAPED = "escaped" as const;
 const STATUS_STRANDED = "stranded" as const;
 
-interface UiRefs {
-  modeBadge: HTMLElement;
-  guideBtn: HTMLButtonElement;
-  guidePopover: HTMLElement;
-  guideCloseBtn: HTMLButtonElement;
-  rulesBtn: HTMLButtonElement;
-  statsBtn: HTMLButtonElement;
-  modeToggleBtn: HTMLButtonElement;
-  modeToggleLabel: HTMLElement;
-  practiceBar: HTMLElement;
-  practiceSelect: HTMLSelectElement;
-  newPracticeBtn: HTMLButtonElement;
-  ghostBanner: HTMLElement;
-  ghostBannerText: HTMLElement;
-  divePill: HTMLElement;
-  sailsPill: HTMLElement;
-  tideSep2: HTMLElement;
-  tidePill: HTMLElement;
-  statScoreLabel: HTMLElement;
-  statScoreValue: HTMLElement;
-  statMultiplier: HTMLElement;
-  haulProgressBar: HTMLProgressElement;
-  haulTargetNote: HTMLElement;
-  helmBar: HTMLElement;
-  windBtn: HTMLButtonElement;
-  prevRouteBtn: HTMLButtonElement;
-  resetDiveBtn: HTMLButtonElement;
-  signalStrip: HTMLElement;
-  signalText: HTMLElement;
-  announcer: HTMLElement;
-  reefGrid: HTMLElement;
-  routeOverlay: SVGSVGElement;
-  boatCarrier: HTMLElement;
-  playerBoat: HTMLElement;
-  playerBoatHull: HTMLElement;
-  postDiveBar: HTMLElement;
-  nextDiveBtn: HTMLButtonElement;
-  togglePlayerRouteBtn: HTMLButtonElement;
-  toggleGhostRouteBtn: HTMLButtonElement;
-  openResultsBtn: HTMLButtonElement;
-  tryPracticeBtn: HTMLButtonElement;
-  rulesDialog: HTMLDialogElement;
-  rulesCloseBtn: HTMLButtonElement;
-  rulesXBtn: HTMLButtonElement;
-  resultsDialog: HTMLDialogElement;
-  resultsCloseBtn: HTMLButtonElement;
-  resultsDiveSection: HTMLElement;
-  resultsTitle: HTMLElement;
-  resultsSubtitle: HTMLElement;
-  resultsScoreNum: HTMLElement;
-  resultsMaxNum: HTMLElement;
-  resultsEfficiencyBar: HTMLProgressElement;
-  resultsGhostCompare: HTMLElement;
-  receiptPreview: HTMLElement;
-  receiptCode: HTMLElement;
-  receiptCopyBtn: HTMLButtonElement;
-  receiptShareBtn: HTMLButtonElement;
-  shareStatus: HTMLElement;
-  attemptsLegend: HTMLElement;
-  attemptsEmpty: HTMLElement;
-  attemptsTableWrap: HTMLElement;
-  attemptsTbody: HTMLElement;
-  pastDaysDetails: HTMLDetailsElement;
-  pastDaysSummary: HTMLElement;
-  pastDaysTbody: HTMLElement;
-  statsPlayed: HTMLElement;
-  statsEscaped: HTMLElement;
-  statsStreak: HTMLElement;
-  statsBest: HTMLElement;
-  resultsInspectBtn: HTMLButtonElement;
-  resultsNextBtn: HTMLButtonElement;
-}
-
-function getReqEl<T extends HTMLElement | SVGSVGElement>(id: string): T {
+function getReqEl<T extends Element>(id: string): T {
   const el = document.getElementById(id);
   if (!el) {
     throw new Error(`Missing required element #${id}`);
   }
-  return el as T;
+  return el as unknown as T;
 }
 
-function collectUiRefs(): UiRefs {
+function collectUiRefs() {
   return {
     modeBadge: getReqEl<HTMLElement>("mode-badge"),
-    guideBtn: getReqEl<HTMLButtonElement>("guide-btn"),
-    guidePopover: getReqEl<HTMLElement>("guide-popover"),
-    guideCloseBtn: getReqEl<HTMLButtonElement>("guide-close-btn"),
     rulesBtn: getReqEl<HTMLButtonElement>("rules-btn"),
     statsBtn: getReqEl<HTMLButtonElement>("stats-btn"),
     modeToggleBtn: getReqEl<HTMLButtonElement>("mode-toggle-btn"),
@@ -175,7 +100,9 @@ function collectUiRefs(): UiRefs {
     signalText: getReqEl<HTMLElement>("signal-text"),
     announcer: getReqEl<HTMLElement>("game-announcer"),
     reefGrid: getReqEl<HTMLElement>("reef-grid"),
-    routeOverlay: getReqEl<SVGSVGElement>("route-overlay"),
+    routeLayerPrev: getReqEl<SVGGElement>("route-layer-prev"),
+    routeLayerPlayer: getReqEl<SVGGElement>("route-layer-player"),
+    routeLayerGhost: getReqEl<SVGGElement>("route-layer-ghost"),
     boatCarrier: getReqEl<HTMLElement>("boat-carrier"),
     playerBoat: getReqEl<HTMLElement>("player-boat"),
     playerBoatHull: getReqEl<HTMLElement>("player-boat-hull"),
@@ -186,10 +113,7 @@ function collectUiRefs(): UiRefs {
     openResultsBtn: getReqEl<HTMLButtonElement>("open-results-btn"),
     tryPracticeBtn: getReqEl<HTMLButtonElement>("try-practice-btn"),
     rulesDialog: getReqEl<HTMLDialogElement>("rules-dialog"),
-    rulesCloseBtn: getReqEl<HTMLButtonElement>("rules-close-btn"),
-    rulesXBtn: getReqEl<HTMLButtonElement>("rules-x-btn"),
     resultsDialog: getReqEl<HTMLDialogElement>("results-dialog"),
-    resultsCloseBtn: getReqEl<HTMLButtonElement>("results-close-btn"),
     resultsDiveSection: getReqEl<HTMLElement>("results-dive-section"),
     resultsTitle: getReqEl<HTMLElement>("results-title"),
     resultsSubtitle: getReqEl<HTMLElement>("results-subtitle"),
@@ -197,7 +121,6 @@ function collectUiRefs(): UiRefs {
     resultsMaxNum: getReqEl<HTMLElement>("results-max-num"),
     resultsEfficiencyBar: getReqEl<HTMLProgressElement>("results-efficiency-bar"),
     resultsGhostCompare: getReqEl<HTMLElement>("results-ghost-compare"),
-    receiptPreview: getReqEl<HTMLElement>("receipt-preview"),
     receiptCode: getReqEl<HTMLElement>("receipt-code"),
     receiptCopyBtn: getReqEl<HTMLButtonElement>("receipt-copy-btn"),
     receiptShareBtn: getReqEl<HTMLButtonElement>("receipt-share-btn"),
@@ -206,17 +129,20 @@ function collectUiRefs(): UiRefs {
     attemptsEmpty: getReqEl<HTMLElement>("attempts-empty"),
     attemptsTableWrap: getReqEl<HTMLElement>("attempts-table-wrap"),
     attemptsTbody: getReqEl<HTMLElement>("attempts-tbody"),
+    attemptRowTpl: getReqEl<HTMLTemplateElement>("attempt-row-tpl"),
     pastDaysDetails: getReqEl<HTMLDetailsElement>("past-days-details"),
     pastDaysSummary: getReqEl<HTMLElement>("past-days-summary"),
     pastDaysTbody: getReqEl<HTMLElement>("past-days-tbody"),
+    pastDayRowTpl: getReqEl<HTMLTemplateElement>("past-day-row-tpl"),
     statsPlayed: getReqEl<HTMLElement>("stats-played"),
     statsEscaped: getReqEl<HTMLElement>("stats-escaped"),
     statsStreak: getReqEl<HTMLElement>("stats-streak"),
     statsBest: getReqEl<HTMLElement>("stats-best"),
-    resultsInspectBtn: getReqEl<HTMLButtonElement>("results-inspect-btn"),
     resultsNextBtn: getReqEl<HTMLButtonElement>("results-next-btn"),
   };
 }
+
+type UiRefs = ReturnType<typeof collectUiRefs>;
 
 function createSvgElement(tag: string, attrs: Record<string, string>): SVGElement {
   const el = document.createElementNS(SVG_NS, tag);
@@ -226,11 +152,9 @@ function createSvgElement(tag: string, attrs: Record<string, string>): SVGElemen
   return el;
 }
 
-function createHiddenSpan(className: string): HTMLElement {
-  const el = document.createElement(TAG_SPAN);
-  el.className = className;
-  el.setAttribute(ATTR_ARIA_HIDDEN, ATTR_TRUE);
-  return el;
+function setFieldText(root: Element, field: string, text: string): void {
+  const target = root.querySelector<HTMLElement>(`[data-field="${field}"]`);
+  if (target) target.textContent = text;
 }
 
 function friendlyKindLabel(kind: BoardCell["kind"]): string {
@@ -292,7 +216,6 @@ function buildAccessibleTileLabel(
   }
 
   appendCellAccessibleDetails(parts, cell, durability, visited);
-
   if (isCurrent) parts.push("current position");
   if (legalMove) parts.push(legalMove.usedGust ? "valid Wind Gust hop" : "valid hop");
   return parts.join(", ");
@@ -344,45 +267,7 @@ function explainInvalidTap(state: GameState, targetIndex: number): { message: st
   };
 }
 
-function canAnimateTopLayerNatively(): boolean {
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    return true;
-  }
-  return (
-    typeof CSS !== "undefined" &&
-    typeof CSS.supports === "function" &&
-    CSS.supports("transition-behavior: allow-discrete") &&
-    CSS.supports("overlay: auto")
-  );
-}
-
-function closeTopLayer(dialog: HTMLDialogElement): void {
-  if (!dialog.open) return;
-  if (canAnimateTopLayerNatively()) {
-    dialog.close();
-    return;
-  }
-  if (dialog.dataset.closing === ATTR_TRUE) return;
-  dialog.dataset.closing = ATTR_TRUE;
-  let finished = false;
-  const finalize = (): void => {
-    if (finished) return;
-    finished = true;
-    delete dialog.dataset.closing;
-    if (dialog.open) dialog.close();
-  };
-  dialog.addEventListener("transitionend", finalize, { once: true });
-  window.setTimeout(finalize, 260);
-}
-
 function installClosedByFallback(dialog: HTMLDialogElement): void {
-  dialog.addEventListener("cancel", (e) => {
-    if (!canAnimateTopLayerNatively()) {
-      e.preventDefault();
-      closeTopLayer(dialog);
-    }
-  });
-
   if ("closedBy" in HTMLDialogElement.prototype) return;
 
   const isOutside = (e: PointerEvent): boolean => {
@@ -395,8 +280,8 @@ function installClosedByFallback(dialog: HTMLDialogElement): void {
     pressedOutside = isOutside(e);
   });
   dialog.addEventListener("pointerup", (e) => {
-    if (pressedOutside && isOutside(e)) {
-      closeTopLayer(dialog);
+    if (pressedOutside && isOutside(e) && dialog.open) {
+      dialog.close();
     }
     pressedOutside = false;
   });
@@ -437,13 +322,13 @@ function createCurvedPathD(from: number, to: number, lateralShift: number): stri
 function describeGhostComparison(player: RunMetrics, ghost: GhostRun): string {
   const diff = player.finalScore - ghost.finalScore;
   if (diff > 0) {
-    return `You beat your friend’s ghost by +${diff.toLocaleString("en-US")} pts!`;
+    return `You beat your friend’s ghost by +${formatScore(diff)} pts!`;
   }
   if (diff < 0) {
-    return `Friend’s ghost edged you by ${Math.abs(diff).toLocaleString("en-US")} pts.`;
+    return `Friend’s ghost edged you by ${formatScore(Math.abs(diff))} pts.`;
   }
 
-  const scoreStr = player.finalScore.toLocaleString("en-US");
+  const scoreStr = formatScore(player.finalScore);
   if (player.status !== ghost.status) {
     return player.status === STATUS_ESCAPED
       ? `Tied at ${scoreStr} pts — your docked finish beats stranded!`
@@ -464,10 +349,11 @@ function describeGhostComparison(player: RunMetrics, ghost: GhostRun): string {
 
 class AtollApp {
   private readonly ui: UiRefs;
-  private readonly tileCells: HTMLElement[] = [];
-  private readonly tileButtons: HTMLButtonElement[] = [];
+  private readonly tileCells: HTMLElement[];
+  private readonly tileButtons: HTMLButtonElement[];
+  private readonly tileJumpEls: HTMLElement[];
+  private readonly tileConfirmPills: HTMLElement[];
   private readonly todayUtc: string;
-  private readonly sinkRippleTimers = new Map<number, number>();
 
   private state: GameState;
   private dailyRun: SavedDailyRun | null;
@@ -499,12 +385,15 @@ class AtollApp {
   private showGhostRoute = false;
   private readonly shareButtonTimers = new Map<HTMLButtonElement, number>();
   private lastShareAnnouncement = "";
-  private shakeTimer: number | null = null;
   private resultsOpenTimer: number | null = null;
-  private activeShakeBtn: HTMLButtonElement | null = null;
 
   constructor() {
     this.ui = collectUiRefs();
+    this.tileCells = [...this.ui.reefGrid.querySelectorAll<HTMLElement>(".reef-cell")];
+    this.tileButtons = [...this.ui.reefGrid.querySelectorAll<HTMLButtonElement>(REEF_TILE_SELECTOR)];
+    this.tileJumpEls = this.tileButtons.map((btn) => getChildReq(btn, ".tile-jump"));
+    this.tileConfirmPills = this.tileCells.map((cell) => getChildReq(cell, ".hop-confirm-pill"));
+
     this.todayUtc = formatUtcDate(new Date());
     this.dailyRun = getSavedDailyRun(this.todayUtc);
 
@@ -522,7 +411,8 @@ class AtollApp {
   }
 
   public mount(): void {
-    this.buildGridDom();
+    this.setRovingFocus(this.state.currentIndex);
+    this.focusedIndex = this.state.currentIndex;
     this.bindEvents();
     this.syncConditionSelector();
     this.render();
@@ -561,89 +451,29 @@ class AtollApp {
 
       if (verifiedGhost.mode === "daily") {
         const saved = getSavedDailyRun(verifiedGhost.seedKey);
-        const resolved = this.resolveBoardSession(board, saved);
-        return { ...resolved, ghost: verifiedGhost };
+        return { ...this.resolveBoardSession(board, saved), ghost: verifiedGhost };
       }
       return { state: createGameState(board), ghost: verifiedGhost, activeTry: 1, displayedTry: 1 };
     }
 
     const dailyBoard = generateDailyBoard(this.todayUtc);
-    const resolved = this.resolveBoardSession(dailyBoard, this.dailyRun);
-    return { ...resolved, ghost: null };
-  }
-
-  private buildGridDom(): void {
-    const rows: HTMLElement[] = [];
-    let idx = 0;
-
-    for (const rowSize of ROW_SIZES) {
-      const rowEl = document.createElement("div");
-      rowEl.className = "reef-row";
-      rowEl.setAttribute("role", "row");
-
-      for (let c = 0; c < rowSize; c++) {
-        const cellWrap = document.createElement("div");
-        cellWrap.className = "reef-cell";
-        cellWrap.setAttribute("role", "gridcell");
-
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "reef-tile";
-        btn.dataset.index = String(idx);
-        btn.tabIndex = idx === this.focusedIndex ? 0 : -1;
-
-        this.tileCells.push(cellWrap);
-        this.tileButtons.push(btn);
-        cellWrap.append(btn);
-        rowEl.append(cellWrap);
-        idx++;
-      }
-      rows.push(rowEl);
-    }
-    this.ui.reefGrid.replaceChildren(...rows);
+    return { ...this.resolveBoardSession(dailyBoard, this.dailyRun), ghost: null };
   }
 
   private bindEvents(): void {
     installClosedByFallback(this.ui.rulesDialog);
     installClosedByFallback(this.ui.resultsDialog);
 
-    if (!Object.hasOwn(HTMLElement.prototype, "popover")) {
-      this.ui.guidePopover.hidden = true;
-      this.ui.guideBtn.addEventListener("click", () => {
-        this.ui.guidePopover.hidden = !this.ui.guidePopover.hidden;
-      });
-      this.ui.guideCloseBtn.addEventListener("click", () => {
-        this.ui.guidePopover.hidden = true;
-      });
-    }
-
-    const wireDialogClose = (btn: HTMLButtonElement, dialog: HTMLDialogElement): void => {
-      btn.addEventListener("click", (e) => {
-        if (canAnimateTopLayerNatively()) {
-          if (btn.type !== "submit") {
-            dialog.close();
-          }
-          return;
-        }
-        e.preventDefault();
-        closeTopLayer(dialog);
-      });
-    };
-
-    if (!("command" in HTMLButtonElement.prototype)) {
+    if (!("commandForElement" in HTMLButtonElement.prototype)) {
       this.ui.rulesBtn.addEventListener("click", () => {
         if (!this.ui.rulesDialog.open) {
           this.ui.rulesDialog.showModal();
         }
       });
     }
-    wireDialogClose(this.ui.rulesCloseBtn, this.ui.rulesDialog);
-    wireDialogClose(this.ui.rulesXBtn, this.ui.rulesDialog);
 
     this.ui.statsBtn.addEventListener("click", () => this.openResultsDialog());
     this.ui.openResultsBtn.addEventListener("click", () => this.openResultsDialog());
-    wireDialogClose(this.ui.resultsCloseBtn, this.ui.resultsDialog);
-    wireDialogClose(this.ui.resultsInspectBtn, this.ui.resultsDialog);
 
     this.ui.modeToggleBtn.addEventListener("click", () => this.handleModeToggle());
     this.ui.tryPracticeBtn.addEventListener("click", () => this.startNewPracticeBoard());
@@ -653,7 +483,7 @@ class AtollApp {
     this.ui.resetDiveBtn.addEventListener("click", () => this.handleResetDive());
     this.ui.nextDiveBtn.addEventListener("click", () => this.handleNextOrRetryDive());
     this.ui.resultsNextBtn.addEventListener("click", () => {
-      closeTopLayer(this.ui.resultsDialog);
+      this.ui.resultsDialog.close();
       if (this.state.status === STATUS_PLAYING && this.state.moves.length > 0) {
         this.handleResetDive();
         return;
@@ -711,10 +541,7 @@ class AtollApp {
 
   private getActiveDailyRun(): SavedDailyRun | null {
     if (this.state.board.mode !== "daily") return null;
-    if (this.state.board.dateStr === this.todayUtc) {
-      return this.dailyRun;
-    }
-    return getSavedDailyRun(this.state.board.dateStr);
+    return this.state.board.dateStr === this.todayUtc ? this.dailyRun : getSavedDailyRun(this.state.board.dateStr);
   }
 
   private getCurrentChartBest(): SavedDailyAttempt | null {
@@ -740,15 +567,7 @@ class AtollApp {
   }
 
   private getPreviousAttempt(): SavedDailyAttempt | null {
-    const attempts = this.getCurrentAttempts();
-    if (!attempts || attempts.length === 0) return null;
-    for (let i = attempts.length - 1; i >= 0; i--) {
-      const candidate = attempts.at(i);
-      if (candidate && candidate.moves.length > 0) {
-        return candidate;
-      }
-    }
-    return null;
+    return this.getCurrentAttempts()?.findLast((candidate) => candidate.moves.length > 0) ?? null;
   }
 
   private recordSessionAttempt(
@@ -781,7 +600,7 @@ class AtollApp {
     this.newBestNotice = false;
     this.mobileArmedHopIndex = null;
     this.scoutOriginIndex = null;
-    this.focusedIndex = START_INDEX;
+    this.setRovingFocus(START_INDEX);
     this.boatFacing = "SE";
   }
 
@@ -816,36 +635,25 @@ class AtollApp {
     this.render();
   }
 
+  private prefersReducedMotion(): boolean {
+    return !window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
+  }
+
   private clearTransientEffects(): void {
     this.clearTouchSuppression();
     this.activeTouchPointerId = null;
     this.touchScrubbing = false;
-    for (const [idx, timer] of this.sinkRippleTimers.entries()) {
-      window.clearTimeout(timer);
-      const cell = this.tileCells.at(idx);
-      if (cell) delete cell.dataset.justSunk;
-    }
-    this.sinkRippleTimers.clear();
     for (const cell of this.tileCells) {
-      cell.querySelector(".haul-pop")?.remove();
+      cell.querySelectorAll(".haul-pop, .sink-ripple").forEach((el) => el.remove());
     }
-    for (const anim of this.ui.boatCarrier.getAnimations()) {
-      anim.cancel();
+    for (const btn of this.tileButtons) {
+      for (const anim of btn.getAnimations()) anim.cancel();
     }
-    for (const anim of this.ui.playerBoatHull.getAnimations()) {
-      anim.cancel();
-    }
-    if (this.shakeTimer !== null) {
-      window.clearTimeout(this.shakeTimer);
-      this.shakeTimer = null;
-    }
+    for (const anim of this.ui.boatCarrier.getAnimations()) anim.cancel();
+    for (const anim of this.ui.playerBoatHull.getAnimations()) anim.cancel();
     if (this.resultsOpenTimer !== null) {
       window.clearTimeout(this.resultsOpenTimer);
       this.resultsOpenTimer = null;
-    }
-    if (this.activeShakeBtn) {
-      delete this.activeShakeBtn.dataset.shake;
-      this.activeShakeBtn = null;
     }
   }
 
@@ -872,7 +680,7 @@ class AtollApp {
     this.newBestNotice = false;
     this.mobileArmedHopIndex = null;
     this.scoutOriginIndex = null;
-    this.focusedIndex = this.state.currentIndex;
+    this.setRovingFocus(this.state.currentIndex);
     this.boatFacing = this.deriveFacingFromMoves();
     this.feedbackNote = null;
     this.showPlayerRoute = true;
@@ -897,7 +705,7 @@ class AtollApp {
     this.newBestNotice = false;
     this.mobileArmedHopIndex = null;
     this.scoutOriginIndex = null;
-    this.focusedIndex = START_INDEX;
+    this.setRovingFocus(START_INDEX);
     this.boatFacing = "SE";
     this.feedbackNote = null;
     this.showPlayerRoute = true;
@@ -928,8 +736,7 @@ class AtollApp {
   }
 
   private isTouchInput(e: MouseEvent): boolean {
-    if (e.detail === 0) return false;
-    return this.isTouchSession();
+    return e.detail !== 0 && this.isTouchSession();
   }
 
   private clearTouchSuppression(): void {
@@ -949,7 +756,7 @@ class AtollApp {
 
   private handleGridPointerOver(e: PointerEvent): void {
     if (this.isTouchPointerEvent(e) || this.state.status !== STATUS_PLAYING) return;
-    const tile = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".reef-tile");
+    const tile = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(REEF_TILE_SELECTOR);
     if (!tile) return;
     const idx = Number(tile.dataset.index);
     const nextScout = Number.isInteger(idx) && this.canScoutTile(idx) ? idx : null;
@@ -967,8 +774,8 @@ class AtollApp {
 
   private handleGridFocusIn(e: FocusEvent): void {
     if (this.state.status !== STATUS_PLAYING) return;
-    const tile = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".reef-tile");
-    if (!tile || !tile.matches(":focus-visible")) return;
+    const tile = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(REEF_TILE_SELECTOR);
+    if (!tile?.matches(":focus-visible")) return;
     const idx = Number(tile.dataset.index);
     if (Number.isInteger(idx) && this.canScoutTile(idx) && idx !== this.scoutOriginIndex) {
       this.scoutOriginIndex = idx;
@@ -1013,7 +820,7 @@ class AtollApp {
     }
     if (!this.touchScrubbing) return;
 
-    const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLButtonElement>(".reef-tile");
+    const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLButtonElement>(REEF_TILE_SELECTOR);
     const hitIdx = hit ? Number(hit.dataset.index) : -1;
     const validIdx = Number.isInteger(hitIdx) && this.canScoutTile(hitIdx) ? hitIdx : null;
     const isPlayable = validIdx !== null && getLegalMoves(this.state).some((m) => m.to === validIdx);
@@ -1115,15 +922,13 @@ class AtollApp {
       return;
     }
 
-    const target = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(".reef-tile");
+    const target = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>(REEF_TILE_SELECTOR);
     if (!target) return;
     const idx = Number(target.dataset.index);
     if (!Number.isInteger(idx) || idx < 0 || idx >= TOTAL_CELLS) return;
 
     this.setRovingFocus(idx);
-    if (this.state.status !== STATUS_PLAYING) {
-      return;
-    }
+    if (this.state.status !== STATUS_PLAYING) return;
 
     if (this.isTouchInput(e)) {
       this.handleTouchGridClick(idx, target);
@@ -1150,43 +955,41 @@ class AtollApp {
   }
 
   private triggerTileShake(btn: HTMLButtonElement): void {
-    if (this.shakeTimer !== null) {
-      window.clearTimeout(this.shakeTimer);
-      this.shakeTimer = null;
-    }
-    if (this.activeShakeBtn) {
-      delete this.activeShakeBtn.dataset.shake;
-    }
-    this.activeShakeBtn = btn;
-    window.requestAnimationFrame(() => {
-      btn.dataset.shake = ATTR_TRUE;
-      this.shakeTimer = window.setTimeout(() => {
-        delete btn.dataset.shake;
-        if (this.activeShakeBtn === btn) {
-          this.activeShakeBtn = null;
-        }
-        this.shakeTimer = null;
-      }, 320);
-    });
+    if (this.prefersReducedMotion()) return;
+    for (const anim of btn.getAnimations()) anim.cancel();
+    btn.animate(
+      [
+        { transform: "translateX(0)" },
+        { transform: "translateX(-4px)", offset: 0.25 },
+        { transform: "translateX(4px)", offset: 0.75 },
+        { transform: "translateX(0)" },
+      ],
+      { duration: 260, easing: "ease" },
+    );
   }
 
   private triggerSinkRipple(tileIndex: number): void {
+    if (this.prefersReducedMotion()) return;
     const cellEl = this.tileCells.at(tileIndex);
     if (!cellEl) return;
 
-    const existing = this.sinkRippleTimers.get(tileIndex);
-    if (existing !== undefined) {
-      window.clearTimeout(existing);
-    }
-    delete cellEl.dataset.justSunk;
-    window.requestAnimationFrame(() => {
-      cellEl.dataset.justSunk = ATTR_TRUE;
-      const timer = window.setTimeout(() => {
-        delete cellEl.dataset.justSunk;
-        this.sinkRippleTimers.delete(tileIndex);
-      }, 420);
-      this.sinkRippleTimers.set(tileIndex, timer);
-    });
+    cellEl.querySelector(".sink-ripple")?.remove();
+    const ripple = document.createElement(TAG_SPAN);
+    ripple.className = "sink-ripple";
+    ripple.setAttribute(ATTR_ARIA_HIDDEN, ATTR_TRUE);
+    cellEl.append(ripple);
+
+    const anim = ripple.animate(
+      [
+        { transform: "scale(0.7)", opacity: 0.85 },
+        { transform: "scale(1.16)", opacity: 0 },
+      ],
+      { duration: 360, easing: "ease-out", fill: "forwards" },
+    );
+    void anim.finished.then(
+      () => ripple.remove(),
+      () => ripple.remove(),
+    );
   }
 
   private spawnHaulPop(targetIndex: number, step: MoveStep | undefined, stateAfter: GameState): void {
@@ -1214,26 +1017,39 @@ class AtollApp {
 
     if (!text) return;
 
-    const pop = createHiddenSpan("haul-pop");
+    const pop = document.createElement(TAG_SPAN);
+    pop.className = "haul-pop";
+    pop.setAttribute(ATTR_ARIA_HIDDEN, ATTR_TRUE);
     pop.dataset.tone = tone;
     pop.textContent = text;
     cellEl.append(pop);
-    window.setTimeout(() => {
-      pop.remove();
-    }, 750);
+
+    if (this.prefersReducedMotion()) {
+      window.setTimeout(() => pop.remove(), 750);
+      return;
+    }
+
+    const anim = pop.animate(
+      [
+        { transform: "translate(-50%, 4px) scale(0.9)", opacity: 0 },
+        { transform: "translate(-50%, -4px) scale(1)", opacity: 1, offset: 0.22 },
+        { transform: "translate(-50%, -18px) scale(1)", opacity: 0 },
+      ],
+      { duration: 720, easing: "ease-out", fill: "forwards" },
+    );
+    void anim.finished.then(
+      () => pop.remove(),
+      () => pop.remove(),
+    );
   }
 
   private animateBoatHop(fromIndex: number, toIndex: number, distance: number): number {
-    if (!window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+    if (this.prefersReducedMotion()) {
       return 0;
     }
 
-    for (const anim of this.ui.boatCarrier.getAnimations()) {
-      anim.cancel();
-    }
-    for (const anim of this.ui.playerBoatHull.getAnimations()) {
-      anim.cancel();
-    }
+    for (const anim of this.ui.boatCarrier.getAnimations()) anim.cancel();
+    for (const anim of this.ui.playerBoatHull.getAnimations()) anim.cancel();
 
     const duration = Math.min(480, 240 + Math.max(1, distance) * 55);
     const from = boatPercentCoords(fromIndex);
@@ -1328,8 +1144,7 @@ class AtollApp {
     const hopMs = this.animateBoatHop(departedIndex, targetIndex, rel.distance);
     this.spawnHaulPop(targetIndex, lastStep, this.state);
 
-    const shouldAutoOpenLogbook = this.state.status !== STATUS_PLAYING;
-    if (shouldAutoOpenLogbook) {
+    if (this.state.status !== STATUS_PLAYING) {
       if (this.resultsOpenTimer !== null) {
         window.clearTimeout(this.resultsOpenTimer);
       }
@@ -1377,109 +1192,18 @@ class AtollApp {
       return;
     }
 
-    const best = this.findSpatialCandidate(origin, e.key);
-    if (!best) {
-      return;
-    }
+    const nextIdx = findAdjacentHexIndex(Number(origin.dataset.index), e.key as GridArrowKey);
+    const best = nextIdx !== null ? this.tileButtons.at(nextIdx) : undefined;
+    if (nextIdx === null || !best) return;
 
     e.preventDefault();
-    const nextIdx = Number(best.dataset.index);
-    if (Number.isInteger(nextIdx)) {
-      this.setRovingFocus(nextIdx);
-      if (this.state.status === STATUS_PLAYING) {
-        this.scoutOriginIndex = nextIdx;
-        this.renderTiles();
-      }
+    this.setRovingFocus(nextIdx);
+    if (this.state.status === STATUS_PLAYING) {
+      this.scoutOriginIndex = nextIdx;
+      this.renderTiles();
     }
     best.focus();
     best.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }
-
-  private findSpatialCandidate(
-    origin: HTMLButtonElement,
-    key: "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight",
-  ): HTMLButtonElement | null {
-    const cur = origin.getBoundingClientRect();
-    const curCx = cur.left + cur.width * 0.5;
-    const curCy = cur.top + cur.height * 0.5;
-    const tolerance = 4;
-
-    let alignedBest: HTMLButtonElement | null = null;
-    let alignedScore = Infinity;
-    let alignedTie = Infinity;
-
-    let fallbackBest: HTMLButtonElement | null = null;
-    let fallbackScore = Infinity;
-
-    for (const cand of this.tileButtons) {
-      if (cand === origin) continue;
-      if (typeof cand.checkVisibility === "function" && !cand.checkVisibility()) continue;
-
-      const r = cand.getBoundingClientRect();
-      const candCx = r.left + r.width * 0.5;
-      const candCy = r.top + r.height * 0.5;
-
-      const metrics = this.computeDirectionMetrics(cur, curCx, curCy, r, candCx, candCy, key, tolerance);
-      if (!metrics) continue;
-
-      if (metrics.overlaps) {
-        if (metrics.gap < alignedScore || (metrics.gap === alignedScore && metrics.perpOffset < alignedTie)) {
-          alignedScore = metrics.gap;
-          alignedTie = metrics.perpOffset;
-          alignedBest = cand;
-        }
-      } else {
-        const weighted = metrics.gap + 2 * metrics.perpOffset;
-        if (weighted < fallbackScore) {
-          fallbackScore = weighted;
-          fallbackBest = cand;
-        }
-      }
-    }
-
-    return alignedBest ?? fallbackBest;
-  }
-
-  private computeDirectionMetrics(
-    cur: DOMRect,
-    curCx: number,
-    curCy: number,
-    cand: DOMRect,
-    candCx: number,
-    candCy: number,
-    key: "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight",
-    tolerance: number,
-  ): { gap: number; perpOffset: number; overlaps: boolean } | null {
-    switch (key) {
-      case "ArrowRight":
-        if (cand.left < cur.right - tolerance) return null;
-        return {
-          gap: Math.max(0, cand.left - cur.right),
-          perpOffset: Math.abs(candCy - curCy),
-          overlaps: Math.min(cand.bottom, cur.bottom) > Math.max(cand.top, cur.top),
-        };
-      case "ArrowLeft":
-        if (cand.right > cur.left + tolerance) return null;
-        return {
-          gap: Math.max(0, cur.left - cand.right),
-          perpOffset: Math.abs(candCy - curCy),
-          overlaps: Math.min(cand.bottom, cur.bottom) > Math.max(cand.top, cur.top),
-        };
-      case "ArrowDown":
-        if (cand.top < cur.bottom - tolerance) return null;
-        return {
-          gap: Math.max(0, cand.top - cur.bottom),
-          perpOffset: Math.abs(candCx - curCx),
-          overlaps: Math.min(cand.right, cur.right) > Math.max(cand.left, cur.left),
-        };
-      case "ArrowUp":
-        if (cand.bottom > cur.top + tolerance) return null;
-        return {
-          gap: Math.max(0, cur.top - cand.bottom),
-          perpOffset: Math.abs(candCx - curCx),
-          overlaps: Math.min(cand.right, cur.right) > Math.max(cand.left, cur.left),
-        };
-    }
   }
 
   private syncBoatPosition(): void {
@@ -1518,15 +1242,13 @@ class AtollApp {
       } else {
         const g = this.activeGhost;
         const gLabel = g.status === STATUS_ESCAPED ? "Docked" : "Stranded";
-        this.ui.ghostBannerText.textContent = `Friend’s Ghost: ${g.finalScore.toLocaleString("en-US")} pts · ${g.hops}h · Try #${g.tryNumber} (${gLabel})`;
+        this.ui.ghostBannerText.textContent = `Friend’s Ghost: ${formatScore(g.finalScore)} pts · ${g.hops}h · Try #${g.tryNumber} (${gLabel})`;
       }
     }
   }
 
   private formatWindLabel(): string {
-    if (this.state.gustsRemaining <= 0) {
-      return "🌬 Gust (0)";
-    }
+    if (this.state.gustsRemaining <= 0) return "🌬 Gust (0)";
     return this.state.gustArmed ? `🌬 Armed (${this.state.gustsRemaining})` : `🌬 Gust (${this.state.gustsRemaining})`;
   }
 
@@ -1537,16 +1259,12 @@ class AtollApp {
 
     if (this.state.status === STATUS_PLAYING) {
       this.ui.divePill.textContent = `Try #${this.activeTryNumber}`;
-      if (best) {
-        this.ui.tideSep2.hidden = false;
-        this.ui.tidePill.hidden = false;
-        this.ui.tidePill.dataset.urgent = ATTR_FALSE;
-        this.ui.tidePill.textContent = `Best ${best.finalScore.toLocaleString("en-US")} · ${best.hops}h (#${best.tryNumber})`;
-      } else {
-        this.ui.tideSep2.hidden = true;
-        this.ui.tidePill.hidden = true;
-        this.ui.tidePill.textContent = "";
-      }
+      this.ui.tideSep2.hidden = best === null;
+      this.ui.tidePill.hidden = best === null;
+      this.ui.tidePill.dataset.urgent = ATTR_FALSE;
+      this.ui.tidePill.textContent = best
+        ? `Best ${formatScore(best.finalScore)} · ${best.hops}h (#${best.tryNumber})`
+        : "";
       return;
     }
 
@@ -1558,7 +1276,7 @@ class AtollApp {
       this.ui.tidePill.textContent = "New Best!";
     } else if (best) {
       this.ui.tidePill.dataset.urgent = ATTR_FALSE;
-      this.ui.tidePill.textContent = `Best ${best.finalScore.toLocaleString("en-US")} · ${best.hops}h (#${best.tryNumber})`;
+      this.ui.tidePill.textContent = `Best ${formatScore(best.finalScore)} · ${best.hops}h (#${best.tryNumber})`;
     } else {
       this.ui.tidePill.dataset.urgent = ATTR_FALSE;
       this.ui.tidePill.textContent = this.state.status === STATUS_ESCAPED ? "Docked" : "Stranded";
@@ -1568,10 +1286,10 @@ class AtollApp {
   private renderTelemetry(): void {
     const finished = this.state.status !== STATUS_PLAYING;
     this.ui.statScoreLabel.textContent = formatHaulHeading(this.state.status);
-    this.ui.statScoreValue.textContent = this.state.finalScore.toLocaleString("en-US");
+    this.ui.statScoreValue.textContent = formatScore(this.state.finalScore);
 
     const maxScore = this.state.board.solution.maxScore;
-    this.ui.haulTargetNote.textContent = `/ ${maxScore.toLocaleString("en-US")} MAX`;
+    this.ui.haulTargetNote.textContent = `/ ${formatScore(maxScore)} MAX`;
 
     if (this.state.beaconsHit > 0) {
       this.ui.statMultiplier.hidden = false;
@@ -1598,7 +1316,7 @@ class AtollApp {
       if (prevAttempt) {
         const hopsLabel = prevAttempt.hops === 1 ? "1h" : `${prevAttempt.hops}h`;
         this.ui.prevRouteBtn.setAttribute(ATTR_ARIA_PRESSED, this.showPrevRoute ? ATTR_TRUE : ATTR_FALSE);
-        this.ui.prevRouteBtn.title = `Toggle route from Try #${prevAttempt.tryNumber} (${prevAttempt.finalScore.toLocaleString("en-US")} pts · ${hopsLabel})`;
+        this.ui.prevRouteBtn.title = `Toggle route from Try #${prevAttempt.tryNumber} (${formatScore(prevAttempt.finalScore)} pts · ${hopsLabel})`;
       }
       const hasGust = this.state.board.condition.windGusts > 0;
       this.ui.windBtn.hidden = !hasGust;
@@ -1640,71 +1358,16 @@ class AtollApp {
     this.ui.signalText.textContent = `Stranded in ${hopLabel} — 50% salvaged by rescue launch`;
   }
 
-  private rebuildTileContent(btn: HTMLButtonElement, cell: BoardCell, sunk: boolean): void {
-    if (cell.kind === "water") {
-      btn.replaceChildren();
-      return;
-    }
-
-    const children: Node[] = [createHiddenSpan("tile-sprite")];
-    if (!sunk) {
-      if (cell.kind === "pier") {
-        const el = document.createElement(TAG_SPAN);
-        el.className = "tile-jump tile-jump--pier";
-        el.textContent = "EXIT";
-        children.push(el);
-      } else if (cell.jump > 0) {
-        const el = document.createElement(TAG_SPAN);
-        el.className = cell.kind === "raft" ? "tile-jump tile-jump--raft" : "tile-jump";
-        el.textContent = String(cell.jump);
-        children.push(el);
-      }
-    }
-
-    btn.replaceChildren(...children);
-  }
-
-  private syncArmedHopPill(
-    idx: number,
-    cellKind: BoardCell["kind"],
-    legalMove: LegalMove | undefined,
-    isArmedHop: boolean,
-  ): void {
-    const cellEl = this.tileCells.at(idx);
-    if (!cellEl) return;
-
-    const existingPill = cellEl.querySelector<HTMLElement>(".hop-confirm-pill");
-    if (!isArmedHop || !legalMove) {
-      existingPill?.remove();
-      return;
-    }
-
-    const pill = existingPill ?? createHiddenSpan("hop-confirm-pill");
-    pill.dataset.gust = legalMove.usedGust ? ATTR_TRUE : ATTR_FALSE;
-    if (cellKind === "pier") {
-      pill.textContent = "DOCK ✓";
-    } else {
-      pill.textContent = legalMove.usedGust ? "GUST ✓" : "HOP ✓";
-    }
-    if (!existingPill) {
-      cellEl.append(pill);
-    }
-  }
-
-  private renderSingleTile(
+  private applyTileDataset(
     btn: HTMLButtonElement,
     cell: BoardCell,
-    legalMove: LegalMove | undefined,
+    dur: number,
+    sunk: boolean,
+    isCurrent: boolean,
+    isArmedHop: boolean,
+    isScoutOrigin: boolean,
     scoutMove: LegalMove | undefined,
   ): void {
-    const idx = cell.index;
-    const dur = this.state.durability.at(idx) ?? 0;
-    const visited = this.state.collected.at(idx) ?? false;
-    const isCurrent = idx === this.state.currentIndex;
-    const sunk = (dur <= 0 && !isCurrent) || cell.kind === "water";
-    const isArmedHop = legalMove !== undefined && this.mobileArmedHopIndex === idx;
-    const isScoutOrigin = this.state.status === STATUS_PLAYING && this.scoutOriginIndex === idx;
-
     btn.dataset.kind = cell.kind;
     if (cell.kind === "stone") {
       btn.dataset.tier = String(getStoneTier(cell.jump));
@@ -1719,19 +1382,43 @@ class AtollApp {
     btn.dataset.scoutOrigin = isScoutOrigin ? ATTR_TRUE : ATTR_FALSE;
     btn.dataset.scoutTarget = scoutMove !== undefined ? ATTR_TRUE : ATTR_FALSE;
     btn.dataset.scoutGust = scoutMove?.usedGust ? ATTR_TRUE : ATTR_FALSE;
+  }
+
+  private renderSingleTile(
+    idx: number,
+    cell: BoardCell,
+    legalMove: LegalMove | undefined,
+    scoutMove: LegalMove | undefined,
+  ): void {
+    const btn = this.tileButtons.at(idx);
+    const jumpEl = this.tileJumpEls.at(idx);
+    const pillEl = this.tileConfirmPills.at(idx);
+    if (!btn || !jumpEl || !pillEl) return;
+
+    const dur = this.state.durability.at(idx) ?? 0;
+    const visited = this.state.collected.at(idx) ?? false;
+    const isCurrent = idx === this.state.currentIndex;
+    const sunk = (dur <= 0 && !isCurrent) || cell.kind === "water";
+    const isArmedHop = legalMove !== undefined && this.mobileArmedHopIndex === idx;
+    const isScoutOrigin = this.state.status === STATUS_PLAYING && this.scoutOriginIndex === idx;
+
+    this.applyTileDataset(btn, cell, dur, sunk, isCurrent, isArmedHop, isScoutOrigin, scoutMove);
 
     const nextLabel = buildAccessibleTileLabel(cell, dur, visited, isCurrent, legalMove);
     if (btn.getAttribute("aria-label") !== nextLabel) {
       btn.setAttribute("aria-label", nextLabel);
     }
 
-    const renderKey = `${this.state.board.seedKey}:${cell.kind}:${cell.jump}:${sunk ? 1 : 0}`;
-    if (btn.dataset.renderKey !== renderKey) {
-      this.rebuildTileContent(btn, cell, sunk);
-      btn.dataset.renderKey = renderKey;
+    const nextJumpText = getTileJumpText(cell, sunk);
+    if (jumpEl.textContent !== nextJumpText) {
+      jumpEl.textContent = nextJumpText;
     }
 
-    this.syncArmedHopPill(idx, cell.kind, legalMove, isArmedHop);
+    pillEl.hidden = !isArmedHop;
+    if (isArmedHop && legalMove) {
+      pillEl.dataset.gust = legalMove.usedGust ? ATTR_TRUE : ATTR_FALSE;
+      pillEl.textContent = getArmedPillText(cell, legalMove);
+    }
   }
 
   private renderTiles(): void {
@@ -1748,143 +1435,59 @@ class AtollApp {
       }
     }
 
-    for (const btn of this.tileButtons) {
-      const idx = Number(btn.dataset.index);
-      const cell = this.state.board.cells.at(idx);
-      if (cell) {
-        this.renderSingleTile(btn, cell, legalMap.get(idx), scoutMap.get(idx));
-      }
+    for (const cell of this.state.board.cells) {
+      this.renderSingleTile(cell.index, cell, legalMap.get(cell.index), scoutMap.get(cell.index));
     }
   }
 
-  private appendActiveWakeToOverlay(out: SVGElement[], segments: { from: number; to: number }[]): void {
-    for (const seg of segments) {
-      const pathD = createCurvedPathD(seg.from, seg.to, 0);
-      out.push(
-        createSvgElement("path", {
-          d: pathD,
-          fill: STROKE_NONE,
-          stroke: "var(--route-casing)",
-          "stroke-width": "5",
-          "stroke-opacity": "0.75",
-          "stroke-linecap": STROKE_ROUND,
-        }),
-      );
-      out.push(
-        createSvgElement("path", {
-          d: pathD,
-          fill: STROKE_NONE,
-          stroke: "var(--route-player)",
-          "stroke-width": "2.6",
-          "stroke-opacity": "0.86",
-          "stroke-linecap": STROKE_ROUND,
-        }),
-      );
-
-      const dotCenter = tileCenter(seg.from);
-      out.push(
-        createSvgElement("circle", {
-          cx: String(dotCenter.x),
-          cy: String(dotCenter.y),
-          r: "4.5",
-          fill: "var(--route-player)",
-          stroke: "var(--route-casing)",
-          "stroke-width": "1.5",
-        }),
-      );
-    }
-  }
-
-  private renderOverlay(): void {
-    const children: SVGElement[] = [];
-
-    if (this.state.status === STATUS_PLAYING) {
-      if (this.showPrevRoute) {
-        const prevAttempt = this.getPreviousAttempt();
-        if (prevAttempt && prevAttempt.moves.length > 0) {
-          this.appendRouteToOverlay(
-            children,
-            plannedMovesToSegments(prevAttempt.moves),
-            "var(--route-prev)",
-            "#1f1100",
-            -9,
-            true,
-          );
-        }
-      }
-      if (this.showPlayerRoute && this.state.moves.length > 0) {
-        this.appendActiveWakeToOverlay(
-          children,
-          this.state.moves.map((m) => ({ from: m.from, to: m.to })),
-        );
-      }
-      this.ui.routeOverlay.replaceChildren(...children);
+  private syncRouteLayer(
+    layerEl: SVGGElement,
+    segments: { from: number; to: number }[],
+    opts: { shift: number; mode: "wake" | "numbered"; badgeFill: string; textFill: string },
+  ): void {
+    if (segments.length === 0) {
+      layerEl.setAttribute("hidden", "");
       return;
     }
 
-    if (this.showPlayerRoute && this.state.moves.length > 0) {
-      this.appendRouteToOverlay(
-        children,
-        this.state.moves.map((m) => ({ from: m.from, to: m.to })),
-        "var(--route-player)",
-        "#031d14",
-        0,
-        false,
-      );
-    }
+    layerEl.removeAttribute("hidden");
+    layerEl.dataset.mode = opts.mode;
 
-    if (this.showGhostRoute && this.matchesActiveGhost() && this.activeGhost && this.activeGhost.moves.length > 0) {
-      const ghostSteps = plannedMovesToSegments(this.activeGhost.moves);
-      this.appendRouteToOverlay(children, ghostSteps, "var(--route-ghost)", "#260015", -10, true);
-    }
+    const casingEl = layerEl.querySelector<SVGPathElement>(".route-casing");
+    const strokeEl = layerEl.querySelector<SVGPathElement>(".route-stroke");
+    const markersEl = layerEl.querySelector<SVGGElement>(".route-markers");
+    if (!casingEl || !strokeEl || !markersEl) return;
 
-    this.ui.routeOverlay.replaceChildren(...children);
-  }
+    const compoundPath = segments.map((seg) => createCurvedPathD(seg.from, seg.to, opts.shift)).join(" ");
+    casingEl.setAttribute("d", compoundPath);
+    strokeEl.setAttribute("d", compoundPath);
 
-  private appendRouteToOverlay(
-    out: SVGElement[],
-    segments: { from: number; to: number }[],
-    strokeColor: string,
-    labelColor: string,
-    lateralShift: number,
-    dashed: boolean,
-  ): void {
+    const markers: SVGElement[] = [];
     segments.forEach((seg, idx) => {
-      const pathD = createCurvedPathD(seg.from, seg.to, lateralShift);
-      const dashProps: Record<string, string> = dashed ? { "stroke-dasharray": "7 5" } : {};
-
-      out.push(
-        createSvgElement("path", {
-          d: pathD,
-          fill: STROKE_NONE,
-          stroke: "var(--route-casing)",
-          "stroke-width": dashed ? "5.6" : "6.5",
-          "stroke-linecap": STROKE_ROUND,
-          ...dashProps,
-        }),
-      );
-
-      out.push(
-        createSvgElement("path", {
-          d: pathD,
-          fill: STROKE_NONE,
-          stroke: strokeColor,
-          "stroke-width": dashed ? "3.2" : "4",
-          "stroke-linecap": STROKE_ROUND,
-          "stroke-opacity": dashed ? "0.94" : "0.92",
-          ...dashProps,
-        }),
-      );
+      if (opts.mode === "wake") {
+        const dot = tileCenter(seg.from);
+        markers.push(
+          createSvgElement("circle", {
+            cx: String(dot.x),
+            cy: String(dot.y),
+            r: "4.5",
+            fill: opts.badgeFill,
+            stroke: "var(--route-casing)",
+            "stroke-width": "1.5",
+          }),
+        );
+        return;
+      }
 
       const dest = tileCenter(seg.to);
-      const bx = dest.x + (lateralShift === 0 ? 0 : lateralShift * 0.7);
+      const bx = dest.x + (opts.shift === 0 ? 0 : opts.shift * 0.7);
       const by = dest.y - 24;
-      out.push(
+      markers.push(
         createSvgElement("circle", {
           cx: String(bx),
           cy: String(by),
           r: "10",
-          fill: strokeColor,
+          fill: opts.badgeFill,
           stroke: "var(--route-casing)",
           "stroke-width": "1.5",
         }),
@@ -1892,13 +1495,42 @@ class AtollApp {
       const num = createSvgElement("text", {
         x: String(bx),
         y: String(by + 3.5),
-        "text-anchor": "middle",
-        "font-size": "11",
-        "font-weight": "700",
-        fill: labelColor,
+        class: "route-badge-text",
+        fill: opts.textFill,
       });
       num.textContent = String(idx + 1);
-      out.push(num);
+      markers.push(num);
+    });
+    markersEl.replaceChildren(...markers);
+  }
+
+  private renderOverlay(): void {
+    const isPlaying = this.state.status === STATUS_PLAYING;
+    const prevAttempt = isPlaying && this.showPrevRoute ? this.getPreviousAttempt() : null;
+    const prevSegments = prevAttempt ? plannedMovesToSegments(prevAttempt.moves) : [];
+
+    this.syncRouteLayer(this.ui.routeLayerPrev, prevSegments, {
+      shift: -9,
+      mode: "numbered",
+      badgeFill: "var(--route-prev)",
+      textFill: "#1f1100",
+    });
+
+    const playerSegments = this.showPlayerRoute ? this.state.moves.map((m) => ({ from: m.from, to: m.to })) : [];
+    this.syncRouteLayer(this.ui.routeLayerPlayer, playerSegments, {
+      shift: 0,
+      mode: isPlaying ? "wake" : "numbered",
+      badgeFill: "var(--route-player)",
+      textFill: "#031d14",
+    });
+
+    const showGhost = !isPlaying && this.showGhostRoute && this.matchesActiveGhost() && this.activeGhost;
+    const ghostSegments = showGhost && this.activeGhost ? plannedMovesToSegments(this.activeGhost.moves) : [];
+    this.syncRouteLayer(this.ui.routeLayerGhost, ghostSegments, {
+      shift: -10,
+      mode: "numbered",
+      badgeFill: "var(--route-ghost)",
+      textFill: "#260015",
     });
   }
 
@@ -1913,7 +1545,7 @@ class AtollApp {
     this.ui.toggleGhostRouteBtn.hidden = !ghostMatches;
     if (ghostMatches && this.activeGhost) {
       this.ui.toggleGhostRouteBtn.setAttribute(ATTR_ARIA_PRESSED, this.showGhostRoute ? ATTR_TRUE : ATTR_FALSE);
-      this.ui.toggleGhostRouteBtn.textContent = `Ghost (${this.activeGhost.finalScore.toLocaleString("en-US")})`;
+      this.ui.toggleGhostRouteBtn.textContent = `Ghost (${formatScore(this.activeGhost.finalScore)})`;
     }
 
     this.ui.tryPracticeBtn.textContent = this.state.board.mode === "daily" ? "Practice" : "New Chart";
@@ -1962,7 +1594,7 @@ class AtollApp {
     });
   }
 
-  private createAttemptRow(params: {
+  private cloneAttemptRow(params: {
     tryNumber: number;
     finalScore: number;
     efficiencyPct: number;
@@ -1972,81 +1604,51 @@ class AtollApp {
     isBest: boolean;
     isActive: boolean;
   }): HTMLTableRowElement {
-    const row = document.createElement("tr");
+    const row = this.ui.attemptRowTpl.content.firstElementChild?.cloneNode(true) as HTMLTableRowElement;
     if (params.isBest) row.dataset.best = ATTR_TRUE;
     if (params.isActive) row.dataset.active = ATTR_TRUE;
 
-    const tryCell = document.createElement("th");
-    tryCell.scope = "row";
-    tryCell.className = "attempt-try-cell";
-    tryCell.append(document.createTextNode(`#${params.tryNumber}`));
-    if (params.isBest) {
-      const badge = document.createElement(TAG_SPAN);
-      badge.className = "attempt-best-badge";
-      badge.textContent = "Best";
-      tryCell.append(badge);
+    setFieldText(row, "try-num", `#${params.tryNumber}`);
+    const badge = row.querySelector<HTMLElement>('[data-field="best-badge"]');
+    if (badge) badge.hidden = !params.isBest;
+
+    setFieldText(row, "score", formatScore(params.finalScore));
+    setFieldText(row, "pct", ` (${params.efficiencyPct}%)`);
+    setFieldText(row, "hops", String(params.hops));
+
+    const outcome = row.querySelector<HTMLElement>('[data-field="outcome"]');
+    if (outcome) {
+      outcome.dataset.status = params.status;
+      if (params.status === STATUS_ESCAPED) outcome.textContent = "Docked";
+      else if (params.status === STATUS_STRANDED) outcome.textContent = "Salvaged";
+      else outcome.textContent = "In progress";
     }
-
-    const scoreCell = document.createElement("td");
-    scoreCell.className = "attempt-score-cell";
-    scoreCell.append(document.createTextNode(params.finalScore.toLocaleString("en-US")));
-    const pctSpan = document.createElement(TAG_SPAN);
-    pctSpan.className = "attempt-pct";
-    pctSpan.textContent = ` (${params.efficiencyPct}%)`;
-    scoreCell.append(pctSpan);
-
-    const hopsCell = document.createElement("td");
-    hopsCell.className = "attempt-hops-cell";
-    hopsCell.textContent = String(params.hops);
-
-    const routeCell = document.createElement("td");
-    routeCell.className = "attempt-route-cell";
-    const outcomeSpan = document.createElement(TAG_SPAN);
-    outcomeSpan.className = "attempt-outcome";
-    outcomeSpan.dataset.status = params.status;
-    if (params.status === STATUS_ESCAPED) {
-      outcomeSpan.textContent = "Docked";
-    } else if (params.status === STATUS_STRANDED) {
-      outcomeSpan.textContent = "Salvaged";
-    } else {
-      outcomeSpan.textContent = "In progress";
-    }
-
-    const trailSpan = document.createElement(TAG_SPAN);
-    trailSpan.className = "attempt-trail";
-    trailSpan.textContent = formatAttemptTrail(this.state.board.cells, params.moves, params.status);
-    routeCell.append(outcomeSpan, trailSpan);
-
-    row.append(tryCell, scoreCell, hopsCell, routeCell);
+    setFieldText(row, "trail", formatAttemptTrail(this.state.board.cells, params.moves, params.status));
     return row;
   }
 
   private renderAttemptsLog(): void {
     const attempts = this.getCurrentAttempts() ?? [];
     const best = this.getCurrentChartBest();
-    const chartLabel =
+    this.ui.attemptsLegend.textContent =
       this.state.board.mode === "daily" ? `Reef #${this.state.board.puzzleNumber ?? 1} Attempts` : "Practice Attempts";
-    this.ui.attemptsLegend.textContent = chartLabel;
 
-    const rows: HTMLTableRowElement[] = [];
-    for (const attempt of attempts) {
-      rows.push(
-        this.createAttemptRow({
-          tryNumber: attempt.tryNumber,
-          finalScore: attempt.finalScore,
-          efficiencyPct: attempt.efficiencyPct,
-          hops: attempt.hops,
-          status: attempt.status,
-          moves: attempt.moves,
-          isBest: best !== null && attempt.tryNumber === best.tryNumber,
-          isActive: false,
-        }),
-      );
-    }
+    const rows = attempts.map((attempt) =>
+      this.cloneAttemptRow({
+        tryNumber: attempt.tryNumber,
+        finalScore: attempt.finalScore,
+        efficiencyPct: attempt.efficiencyPct,
+        hops: attempt.hops,
+        status: attempt.status,
+        moves: attempt.moves,
+        isBest: best !== null && attempt.tryNumber === best.tryNumber,
+        isActive: false,
+      }),
+    );
 
     if (this.state.status === STATUS_PLAYING && this.state.moves.length > 0) {
       rows.push(
-        this.createAttemptRow({
+        this.cloneAttemptRow({
           tryNumber: this.activeTryNumber,
           finalScore: this.state.finalScore,
           efficiencyPct: this.state.efficiencyPct,
@@ -2071,7 +1673,7 @@ class AtollApp {
         if (!run.best) return false;
         return this.state.board.mode !== "daily" || dateKey !== this.state.board.dateStr;
       })
-      .sort(([a], [b]) => b.localeCompare(a));
+      .toSorted(([a], [b]) => b.localeCompare(a));
 
     if (entries.length === 0) {
       this.ui.pastDaysDetails.hidden = true;
@@ -2086,25 +1688,11 @@ class AtollApp {
     for (const [dateKey, run] of entries) {
       const best = run.best;
       if (!best) continue;
-      const row = document.createElement("tr");
-
-      const reefCell = document.createElement("th");
-      reefCell.scope = "row";
-      reefCell.className = "attempt-try-cell";
-      reefCell.textContent = `#${getPuzzleNumber(dateKey)} · ${dateKey}`;
-
-      const bestCell = document.createElement("td");
-      bestCell.className = "attempt-score-cell";
-      bestCell.textContent = `${best.finalScore.toLocaleString("en-US")} (${best.efficiencyPct}%)`;
-
-      const hopsCell = document.createElement("td");
-      hopsCell.className = "attempt-hops-cell";
-      hopsCell.textContent = `${best.hops}h ${best.status === STATUS_ESCAPED ? "🚤" : "🌊"}`;
-
-      const triesCell = document.createElement("td");
-      triesCell.textContent = String(run.totalTries);
-
-      row.append(reefCell, bestCell, hopsCell, triesCell);
+      const row = this.ui.pastDayRowTpl.content.firstElementChild?.cloneNode(true) as HTMLTableRowElement;
+      setFieldText(row, "reef", `#${getPuzzleNumber(dateKey)} · ${dateKey}`);
+      setFieldText(row, "best", `${formatScore(best.finalScore)} (${best.efficiencyPct}%)`);
+      setFieldText(row, "hops", `${best.hops}h ${best.status === STATUS_ESCAPED ? "🚤" : "🌊"}`);
+      setFieldText(row, "tries", String(run.totalTries));
       rows.push(row);
     }
     this.ui.pastDaysTbody.replaceChildren(...rows);
@@ -2131,13 +1719,13 @@ class AtollApp {
     this.ui.resultsSubtitle.textContent = rank.summary;
 
     if (justFinished && tryNumber !== this.displayedTryNumber) {
-      this.ui.resultsScoreNum.textContent = `Try #${this.displayedTryNumber}: ${this.state.finalScore.toLocaleString("en-US")} pts (${this.state.efficiencyPct}%) · Best: ${shareState.finalScore.toLocaleString("en-US")} pts (#${tryNumber})`;
+      this.ui.resultsScoreNum.textContent = `Try #${this.displayedTryNumber}: ${formatScore(this.state.finalScore)} pts (${this.state.efficiencyPct}%) · Best: ${formatScore(shareState.finalScore)} pts (#${tryNumber})`;
     } else {
       const bestTag = justFinished && this.newBestNotice && totalTries > 1 ? " · New Best!" : "";
-      this.ui.resultsScoreNum.textContent = `${shareState.finalScore.toLocaleString("en-US")} pts (${shareState.efficiencyPct}%) · ${hopsText} · Try #${tryNumber}/${totalTries}${bestTag}`;
+      this.ui.resultsScoreNum.textContent = `${formatScore(shareState.finalScore)} pts (${shareState.efficiencyPct}%) · ${hopsText} · Try #${tryNumber}/${totalTries}${bestTag}`;
     }
 
-    this.ui.resultsMaxNum.textContent = `Reef Max: ${shareState.board.solution.maxScore.toLocaleString("en-US")} pts (Route Hidden)`;
+    this.ui.resultsMaxNum.textContent = `Reef Max: ${formatScore(shareState.board.solution.maxScore)} pts (Route Hidden)`;
     this.ui.resultsEfficiencyBar.value = justFinished ? this.state.efficiencyPct : shareState.efficiencyPct;
 
     if (this.matchesActiveGhost() && this.activeGhost) {
@@ -2178,7 +1766,7 @@ class AtollApp {
     this.ui.statsPlayed.textContent = String(stats.played);
     this.ui.statsEscaped.textContent = `${escapeRate}%`;
     this.ui.statsStreak.textContent = String(stats.currentStreak);
-    this.ui.statsBest.textContent = stats.bestScore.toLocaleString("en-US");
+    this.ui.statsBest.textContent = formatScore(stats.bestScore);
 
     this.renderAttemptsLog();
     this.renderPastDailyLogs(stats);
@@ -2225,68 +1813,13 @@ class AtollApp {
     this.ui.announcer.textContent = announced;
   }
 
-  private legacyExecCommandCopy(text: string): boolean {
-    const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const host = this.ui.resultsDialog.open ? this.ui.resultsDialog : document.body;
-    const field = document.createElement("textarea");
-    field.value = text;
-    field.setAttribute("readonly", "");
-    field.setAttribute(ATTR_ARIA_HIDDEN, ATTR_TRUE);
-    field.tabIndex = -1;
-    field.style.cssText =
-      "position:fixed;inset-block-start:0;inset-inline-start:0;inline-size:1px;block-size:1px;opacity:0;pointer-events:none;";
-    host.append(field);
-    field.focus({ preventScroll: true });
-    field.select();
-    field.setSelectionRange(0, text.length);
-    try {
-      return document.execCommand("copy");
-    } catch {
-      return false;
-    } finally {
-      field.remove();
-      prevFocus?.focus({ preventScroll: true });
-    }
-  }
-
-  private selectReceiptTextFallback(triggerBtn: HTMLButtonElement): void {
-    if (!this.ui.resultsDialog.open) {
-      this.openResultsDialog();
-    }
-
-    const selection = window.getSelection();
-    if (selection) {
-      const range = document.createRange();
-      range.selectNodeContents(this.ui.receiptCode);
-      selection.removeAllRanges();
-      selection.addRange(range);
-    }
-    this.ui.receiptPreview.focus({ preventScroll: true });
-
-    this.showShareFeedback(triggerBtn, "Selected", "Press Ctrl+C or ⌘C to copy", true);
-  }
-
   private async copyPayloadToClipboard(text: string, triggerBtn: HTMLButtonElement): Promise<void> {
-    let copied = false;
-    if (typeof navigator.clipboard?.writeText === "function") {
-      try {
-        await navigator.clipboard.writeText(text);
-        copied = true;
-      } catch {
-        copied = false;
-      }
-    }
-
-    if (!copied) {
-      copied = this.legacyExecCommandCopy(text);
-    }
-
-    if (copied) {
+    try {
+      await navigator.clipboard.writeText(text);
       this.showShareFeedback(triggerBtn, "Copied!", "Copied to clipboard");
-      return;
+    } catch {
+      this.showShareFeedback(triggerBtn, "Copy failed", "Copy failed — select text below", true);
     }
-
-    this.selectReceiptTextFallback(triggerBtn);
   }
 
   private async copyReceiptDirectly(triggerBtn: HTMLButtonElement): Promise<void> {
@@ -2330,15 +1863,25 @@ class AtollApp {
   }
 }
 
-export function initAtoll(): void {
-  const start = (): void => {
-    const app = new AtollApp();
-    app.mount();
-  };
+function getTileJumpText(cell: BoardCell, sunk: boolean): string {
+  if (sunk || cell.kind === "water") return "";
+  if (cell.kind === "pier") return "EXIT";
+  return cell.jump > 0 ? String(cell.jump) : "";
+}
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", start);
-    return;
+function getArmedPillText(cell: BoardCell, legalMove: LegalMove): string {
+  if (cell.kind === "pier") return "DOCK ✓";
+  return legalMove.usedGust ? "GUST ✓" : "HOP ✓";
+}
+
+function getChildReq(parent: HTMLElement, selector: string): HTMLElement {
+  const el = parent.querySelector<HTMLElement>(selector);
+  if (!el) {
+    throw new Error(`Missing required child element ${selector}`);
   }
-  start();
+  return el;
+}
+
+export function initAtoll(): void {
+  new AtollApp().mount();
 }

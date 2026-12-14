@@ -78,5 +78,6 @@ describe("Atoll social sharing card and metadata", () => {
     expect(extractMetaContent(html, "name", "twitter:title")).toBe("Atoll — Daily Hexagonal Lagoon Puzzle");
     expect(twitterImage).toBe(ogImage);
     expect(twitterAlt).toBe(ogAlt);
+    expect(html.match(/class="reef-tile"/g)).toHaveLength(37);
   });
 });

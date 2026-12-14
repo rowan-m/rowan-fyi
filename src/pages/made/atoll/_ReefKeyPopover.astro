@@ -1,0 +1,56 @@
+---
+import { Picture } from "astro:assets";
+import beaconSrc from "./assets/sprite-beacon.webp";
+import gemSrc from "./assets/sprite-gem.webp";
+import pearlSrc from "./assets/sprite-pearl.webp";
+import pierSrc from "./assets/sprite-pier.webp";
+import raftSrc from "./assets/sprite-raft.webp";
+import startSrc from "./assets/sprite-start.webp";
+import stone2Src from "./assets/sprite-stone-2.webp";
+
+const LEGEND_ITEMS = [
+  { src: startSrc, name: "Start Buoy", val: "Origin · Hop Exact Number" },
+  { src: stone2Src, name: "Sandy Islet (1–4)", val: "Safe Cay · Trees = Hop Distance" },
+  { src: pearlSrc, name: "Lagoon Pearl", val: "+60 pts · Sinks on Departure" },
+  { src: gemSrc, name: "Treasure Chest", val: "+150 pts · High-Value Plunder" },
+  { src: beaconSrc, name: "Tide Beacon", val: "+50 pts · ×2 Docked Haul (×3 for 2)" },
+  { src: raftSrc, name: "Timber Raft", val: "Floating Bridge · Holds 2 Visits" },
+  { src: pierSrc, name: "Exit Pier", val: "Corner Harbor · Dock to Bank Haul", wide: true },
+] as const;
+---
+
+<div id="guide-popover" popover="auto" aria-labelledby="guide-title">
+  <div class="folio-head">
+    <h2 id="guide-title">Reef Key</h2>
+    <button
+      id="guide-close-btn"
+      type="button"
+      class="dialog-x"
+      popovertarget="guide-popover"
+      popovertargetaction="hide"
+      aria-label="Close reef key"
+    >
+      ✕
+    </button>
+  </div>
+  <ul class="guide-list" role="list">
+    {LEGEND_ITEMS.map((item) => <li class={item.wide ? "guide-item guide-item--pier" : "guide-item"}>
+      <Picture
+        src={item.src}
+        formats={["avif"]}
+        fallbackFormat="webp"
+        width={72}
+        height={72}
+        alt=""
+        class="legend-sprite"
+        aria-hidden="true"
+        loading="lazy"
+        decoding="async"
+      />
+      <span class="guide-meta">
+        <span class="guide-name">{item.name}</span>
+        <span class="guide-val">{item.val}</span>
+      </span>
+    </li>)}
+  </ul>
+</div>

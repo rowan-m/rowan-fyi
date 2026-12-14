@@ -1,0 +1,59 @@
+---
+import { REEF_CONDITION_LIST } from "./_prng";
+
+const dialogAttrs = { closedby: "any" } as Record<string, string>;
+---
+
+<dialog id="rules-dialog" aria-labelledby="rules-title" {...dialogAttrs}>
+  <div class="folio-head">
+    <h2 id="rules-title">Chart Rules</h2>
+    <button type="submit" form="rules-close-form" class="dialog-x" aria-label="Close rules">✕</button>
+  </div>
+  <div class="dialog-body">
+    <ol class="rules-steps">
+      <li>
+        <strong>Exact Hops:</strong> Each tile’s number (<code>1–4</code>) sets your <strong>exact</strong> jump
+        distance along any of the 6 straight hex rays. You leap over water or sunk gaps, and tiles sink when you leave
+        them.
+      </li>
+      <li>
+        <strong>Plunder &amp; Multiply:</strong> Islets and 2-visit <strong>Timber Rafts</strong> are safe stepping
+        stones (<code>0</code> pts — extra detours cost hops!). Snag <strong>Pearls (+60)</strong> and{" "}
+        <strong>Treasure Chests (+150)</strong>, and light <strong>Tide Beacons (+50)</strong> to multiply your docked
+        haul (<strong>×2 / ×3</strong>).
+      </li>
+      <li>
+        <strong>Chase Reef Max:</strong> Today’s <strong>MAX</strong> possible score is shown up top, never the route.
+        Retry as many times as you like — rank is decided by <strong>highest score</strong>, then{" "}
+        <strong>fewest hops</strong>, in the <strong>fewest tries</strong>! On extra tries, toggle{" "}
+        <strong>Prev Route</strong> to inspect your last path and try another line.
+      </li>
+    </ol>
+
+    <details class="schedule-details">
+      <summary>Weekly Reef Schedule (UTC)</summary>
+      <table class="forecast-table">
+        <thead>
+          <tr>
+            <th scope="col">Day</th>
+            <th scope="col">Reef</th>
+            <th scope="col">Twist</th>
+          </tr>
+        </thead>
+        <tbody>
+          {REEF_CONDITION_LIST.map((cond) => <tr>
+            <td>{cond.weekdayLabel}</td>
+            <td>
+              <strong>{cond.name}</strong>
+            </td>
+            <td>{cond.shortRule}</td>
+          </tr>)}
+        </tbody>
+      </table>
+    </details>
+
+    <form id="rules-close-form" method="dialog" class="dialog-actions">
+      <button type="submit" class="arch-btn arch-btn--brass" autofocus>Close</button>
+    </form>
+  </div>
+</dialog>

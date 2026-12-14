@@ -15,8 +15,9 @@ interface Props {
   pubDate?: string;
   image?: ImageMetadata;
   imageAlt?: string;
+  socialTitle?: string;
 }
-const { title, description, pubDate, image, imageAlt } = Astro.props;
+const { title, description, pubDate, image, imageAlt, socialTitle } = Astro.props;
 
 const rawLocalImages = import.meta.glob<{ default: ImageMetadata }>("../pages/made/**/*.{png,jpg,jpeg,webp,gif}", {
   eager: true,
@@ -29,6 +30,11 @@ const resolvedImage = image ?? (slug ? selectProjectImage(slug, localImages, mat
 const resolvedImageAlt = imageAlt ?? matchingPost?.data.imageAlt;
 const resolvedPubDate = pubDate ?? matchingPost?.data.pubDate.toISOString().slice(0, 10);
 const baseSite = Astro.site ?? new URL("https://rowan.fyi");
+const resolvedImageUrl = resolvedImage ? new URL(resolvedImage.src, baseSite) : undefined;
+let resolvedImageMime: string | undefined;
+if (resolvedImage) {
+  resolvedImageMime = resolvedImage.format === "jpg" ? "image/jpeg" : `image/${resolvedImage.format}`;
+}
 ---
 
 <!doctype html>
@@ -38,17 +44,24 @@ const baseSite = Astro.site ?? new URL("https://rowan.fyi");
   <meta name="description" content={description} />
   <meta property="og:url" content={new URL(Astro.url.pathname, baseSite)} />
   <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="rowan.fyi" />
   <meta property="og:title" content={title} />
   <meta property="og:description" content={description} />
   {resolvedPubDate && <meta property="article:published_time" content={resolvedPubDate} />}
-  {resolvedImage && (
+  {resolvedImage && resolvedImageUrl && (
     <>
-      <meta name="image" property="og:image" content={new URL(resolvedImage.src, baseSite)} />
+      <meta name="image" property="og:image" content={resolvedImageUrl} />
       <meta property="og:image:width" content={String(resolvedImage.width)} />
       <meta property="og:image:height" content={String(resolvedImage.height)} />
+      {resolvedImageMime && <meta property="og:image:type" content={resolvedImageMime} />}
+      {resolvedImageAlt && <meta property="og:image:alt" content={resolvedImageAlt} />}
+      <meta name="twitter:card" content="summary_large_image" />
+      <meta name="twitter:title" content={socialTitle ?? title} />
+      <meta name="twitter:description" content={description} />
+      <meta name="twitter:image" content={resolvedImageUrl} />
+      {resolvedImageAlt && <meta name="twitter:image:alt" content={resolvedImageAlt} />}
     </>
   )}
-  {resolvedImage && resolvedImageAlt && <meta property="og:image:alt" content={resolvedImageAlt} />}
   <slot name="head" />
   <slot />
 </html>

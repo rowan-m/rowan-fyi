@@ -41,24 +41,19 @@ const KIND_GEM = 4;
 const KIND_RAFT = 5;
 
 const PIER_SET = new Set<number>(PIER_INDICES);
-const BIT_LO = new Int32Array(TOTAL_CELLS);
-const BIT_HI = new Int32Array(TOTAL_CELLS);
-let initPierLo = 0;
-let initPierHi = 0;
+const BIT_MASK = new BigUint64Array(TOTAL_CELLS);
+const BIT_TO_INDEX = new Map<bigint, number>();
+let initPierMask = 0n;
 
 for (let i = 0; i < TOTAL_CELLS; i++) {
-  if (i < 32) {
-    BIT_LO.fill(1 << i, i, i + 1);
-  } else {
-    BIT_HI.fill(1 << (i - 32), i, i + 1);
-  }
+  const bit = 1n << BigInt(i);
+  BIT_MASK.fill(bit, i, i + 1);
+  BIT_TO_INDEX.set(bit, i);
 }
 for (const p of PIER_INDICES) {
-  initPierLo |= BIT_LO.at(p) ?? 0;
-  initPierHi |= BIT_HI.at(p) ?? 0;
+  initPierMask |= BIT_MASK.at(p) ?? 0n;
 }
-const PIER_LO = initPierLo;
-const PIER_HI = initPierHi;
+const PIER_MASK = initPierMask;
 
 const START_JUMPS = [1, 2, 2] as const;
 const RING1_JUMPS = [1, 2, 2, 3, 3] as const;
@@ -104,22 +99,14 @@ function pickFromPool<T>(rng: () => number, pool: readonly T[], fallback: T): T 
 }
 
 function chooseJumpValue(rng: () => number, distFromCenter: number): number {
-  if (distFromCenter === 0) {
-    return pickFromPool(rng, START_JUMPS, 2);
-  }
-  if (distFromCenter === 1) {
-    return pickFromPool(rng, RING1_JUMPS, 2);
-  }
-  if (distFromCenter === 2) {
-    return pickFromPool(rng, RING2_JUMPS, 2);
-  }
+  if (distFromCenter === 0) return pickFromPool(rng, START_JUMPS, 2);
+  if (distFromCenter === 1) return pickFromPool(rng, RING1_JUMPS, 2);
+  if (distFromCenter === 2) return pickFromPool(rng, RING2_JUMPS, 2);
   return pickFromPool(rng, RING3_JUMPS, 2);
 }
 
 function pickBeaconIndices(rng: () => number, available: number[], beaconCount: number): number[] {
-  if (beaconCount <= 0 || available.length === 0) {
-    return [];
-  }
+  if (beaconCount <= 0 || available.length === 0) return [];
   const first = available.at(0);
   if (first === undefined) return [];
   if (beaconCount === 1) return [first];
@@ -279,40 +266,34 @@ function buildCandidateCells(rng: () => number, condition: ReefConditionSpec): B
 }
 
 interface SolverGraph {
-  jumps: Int8Array;
   points: Int16Array;
   kinds: Uint8Array;
   raftSlot: Int8Array;
   useExactStateCache: boolean;
   normalEdges: number[][];
   gustEdges: number[][];
-  outNormLo: Int32Array;
-  outNormHi: Int32Array;
-  outGustLo: Int32Array;
-  outGustHi: Int32Array;
-  inNormLo: Int32Array;
-  inNormHi: Int32Array;
-  inGustLo: Int32Array;
-  inGustHi: Int32Array;
+  outNorm: BigUint64Array;
+  outGust: BigUint64Array;
+  inNorm: BigUint64Array;
+  inGust: BigUint64Array;
+}
+
+interface OrderedCandidate {
+  to: number;
+  usedGust: boolean;
+  prio: number;
 }
 
 interface SolverWorkspace {
   graph: SolverGraph;
   durability: Uint8Array;
   collected: Uint8Array;
-  afloatLo: number;
-  afloatHi: number;
-  collectedLo: number;
-  collectedHi: number;
+  afloatMask: bigint;
+  collectedMask: bigint;
   raftTwoMask: number;
-  visitedMaxGusts: Map<number, number>;
+  visitedMaxGusts: Map<bigint, number>;
   pathTo: Int8Array;
   pathGust: Uint8Array;
-  candTo: Int8Array;
-  candGust: Uint8Array;
-  candPrio: Int16Array;
-  tmpLo: number;
-  tmpHi: number;
   nodesVisited: number;
   maxNodes: number;
   aborted: boolean;
@@ -353,16 +334,13 @@ function populateEdgesForCell(
 }
 
 function buildSolverGraph(cells: readonly BoardCell[], initialDurability: Uint8Array): SolverGraph {
-  const jumps = new Int8Array(TOTAL_CELLS);
   const points = new Int16Array(TOTAL_CELLS);
   const kinds = new Uint8Array(TOTAL_CELLS);
-  const raftSlot = new Int8Array(TOTAL_CELLS);
-  raftSlot.fill(-1);
+  const raftSlot = new Int8Array(TOTAL_CELLS).fill(-1);
   let raftCount = 0;
 
   for (const cell of cells) {
     const i = cell.index;
-    jumps.fill(cell.jump, i, i + 1);
     points.fill(cell.points, i, i + 1);
     kinds.fill(kindCodeForCell(cell.kind), i, i + 1);
     if (cell.maxDurability >= 2) {
@@ -375,20 +353,14 @@ function buildSolverGraph(cells: readonly BoardCell[], initialDurability: Uint8A
 
   const normalEdges: number[][] = Array.from({ length: TOTAL_CELLS }, () => []);
   const gustEdges: number[][] = Array.from({ length: TOTAL_CELLS }, () => []);
-  const outNormLo = new Int32Array(TOTAL_CELLS);
-  const outNormHi = new Int32Array(TOTAL_CELLS);
-  const outGustLo = new Int32Array(TOTAL_CELLS);
-  const outGustHi = new Int32Array(TOTAL_CELLS);
-  const inNormLo = new Int32Array(TOTAL_CELLS);
-  const inNormHi = new Int32Array(TOTAL_CELLS);
-  const inGustLo = new Int32Array(TOTAL_CELLS);
-  const inGustHi = new Int32Array(TOTAL_CELLS);
+  const outNorm = new BigUint64Array(TOTAL_CELLS);
+  const outGust = new BigUint64Array(TOTAL_CELLS);
+  const inNorm = new BigUint64Array(TOTAL_CELLS);
+  const inGust = new BigUint64Array(TOTAL_CELLS);
 
-  for (const coord of HEX_COORDS) {
-    const u = coord.index;
-    const jump = jumps.at(u) ?? 0;
-    const kind = kinds.at(u) ?? KIND_STONE;
-    if ((initialDurability.at(u) ?? 0) === 0 || kind === KIND_PIER || jump <= 0) {
+  for (const cell of cells) {
+    const u = cell.index;
+    if ((initialDurability.at(u) ?? 0) === 0 || cell.kind === "pier" || cell.jump <= 0) {
       continue;
     }
 
@@ -396,115 +368,73 @@ function buildSolverGraph(cells: readonly BoardCell[], initialDurability: Uint8A
     const gList = gustEdges.at(u);
     if (!nList || !gList) continue;
 
-    populateEdgesForCell(coord.q, coord.r, jump, initialDurability, nList, gList);
-    const uLo = BIT_LO.at(u) ?? 0;
-    const uHi = BIT_HI.at(u) ?? 0;
-    let nLo = 0;
-    let nHi = 0;
+    populateEdgesForCell(cell.q, cell.r, cell.jump, initialDurability, nList, gList);
+    const uBit = BIT_MASK.at(u) ?? 0n;
+
+    let nMask = 0n;
     for (const v of nList) {
-      nLo |= BIT_LO.at(v) ?? 0;
-      nHi |= BIT_HI.at(v) ?? 0;
-      inNormLo.fill((inNormLo.at(v) ?? 0) | uLo, v, v + 1);
-      inNormHi.fill((inNormHi.at(v) ?? 0) | uHi, v, v + 1);
+      nMask |= BIT_MASK.at(v) ?? 0n;
+      inNorm.fill((inNorm.at(v) ?? 0n) | uBit, v, v + 1);
     }
 
-    let gLo = 0;
-    let gHi = 0;
+    let gMask = 0n;
     for (const v of gList) {
-      gLo |= BIT_LO.at(v) ?? 0;
-      gHi |= BIT_HI.at(v) ?? 0;
-      inGustLo.fill((inGustLo.at(v) ?? 0) | uLo, v, v + 1);
-      inGustHi.fill((inGustHi.at(v) ?? 0) | uHi, v, v + 1);
+      gMask |= BIT_MASK.at(v) ?? 0n;
+      inGust.fill((inGust.at(v) ?? 0n) | uBit, v, v + 1);
     }
 
-    outNormLo.fill(nLo, u, u + 1);
-    outNormHi.fill(nHi, u, u + 1);
-    outGustLo.fill(gLo, u, u + 1);
-    outGustHi.fill(gHi, u, u + 1);
+    outNorm.fill(nMask, u, u + 1);
+    outGust.fill(gMask, u, u + 1);
   }
 
   return {
-    jumps,
     points,
     kinds,
     raftSlot,
     useExactStateCache: raftCount <= MAX_TRACKED_RAFTS,
     normalEdges,
     gustEdges,
-    outNormLo,
-    outNormHi,
-    outGustLo,
-    outGustHi,
-    inNormLo,
-    inNormHi,
-    inGustLo,
-    inGustHi,
+    outNorm,
+    outGust,
+    inNorm,
+    inGust,
   };
 }
 
-function stepMaskInto(
-  ws: SolverWorkspace,
-  srcLo: number,
-  srcHi: number,
-  allowLo: number,
-  allowHi: number,
-  adjLo: Int32Array,
-  adjHi: Int32Array,
-): void {
-  let nextLo = 0;
-  let nextHi = 0;
-
-  let remLo = srcLo;
-  while (remLo !== 0) {
-    const lsb = remLo & -remLo;
-    remLo ^= lsb;
-    const idx = 31 - Math.clz32(lsb);
-    nextLo |= adjLo.at(idx) ?? 0;
-    nextHi |= adjHi.at(idx) ?? 0;
+function stepMask(src: bigint, allow: bigint, adj: BigUint64Array): bigint {
+  let next = 0n;
+  let rem = src;
+  while (rem !== 0n) {
+    const lsb = rem & -rem;
+    rem ^= lsb;
+    const idx = BIT_TO_INDEX.get(lsb);
+    if (idx !== undefined) {
+      next |= adj.at(idx) ?? 0n;
+    }
   }
-
-  let remHi = srcHi;
-  while (remHi !== 0) {
-    const lsb = remHi & -remHi;
-    remHi ^= lsb;
-    const idx = 63 - Math.clz32(lsb);
-    nextLo |= adjLo.at(idx) ?? 0;
-    nextHi |= adjHi.at(idx) ?? 0;
-  }
-
-  ws.tmpLo = nextLo & allowLo;
-  ws.tmpHi = nextHi & allowHi;
+  return next & allow;
 }
 
-function floodMaskInto(
-  ws: SolverWorkspace,
-  seedLo: number,
-  seedHi: number,
-  allowLo: number,
-  allowHi: number,
-  adjLo: Int32Array,
-  adjHi: Int32Array,
-): void {
-  let visLo = seedLo;
-  let visHi = seedHi;
-  let fLo = seedLo;
-  let fHi = seedHi;
-
-  while (fLo !== 0 || fHi !== 0) {
-    stepMaskInto(ws, fLo, fHi, allowLo, allowHi, adjLo, adjHi);
-    fLo = ws.tmpLo & ~visLo;
-    fHi = ws.tmpHi & ~visHi;
-    visLo |= fLo;
-    visHi |= fHi;
+function floodMask(seed: bigint, allow: bigint, adj: BigUint64Array): bigint {
+  let visited = seed;
+  let frontier = seed;
+  while (frontier !== 0n) {
+    frontier = stepMask(frontier, allow, adj) & ~visited;
+    visited |= frontier;
   }
+  return visited;
+}
 
-  ws.tmpLo = visLo;
-  ws.tmpHi = visHi;
+function advanceGustLayer(prev: bigint, allow: bigint, norm: BigUint64Array, gust: BigUint64Array): bigint {
+  const seed = stepMask(prev, allow, gust) & ~prev;
+  if (seed === 0n) {
+    return prev;
+  }
+  return floodMask(seed, allow, norm) | prev;
 }
 
 function sumUncollectedMask(
-  mask: number,
-  bitOffset: number,
+  mask: bigint,
   points: Int16Array,
   kinds: Uint8Array,
 ): { pts: number; beacons: number; scoringTiles: number } {
@@ -512,10 +442,11 @@ function sumUncollectedMask(
   let pts = 0;
   let beacons = 0;
   let scoringTiles = 0;
-  while (rem !== 0) {
+  while (rem !== 0n) {
     const lsb = rem & -rem;
     rem ^= lsb;
-    const idx = bitOffset + (31 - Math.clz32(lsb));
+    const idx = BIT_TO_INDEX.get(lsb);
+    if (idx === undefined) continue;
     const cellPts = points.at(idx) ?? 0;
     pts += cellPts;
     if (cellPts > 0) {
@@ -528,105 +459,55 @@ function sumUncollectedMask(
   return { pts, beacons, scoringTiles };
 }
 
-function advanceGustLayerInto(
-  ws: SolverWorkspace,
-  prevLo: number,
-  prevHi: number,
-  allowLo: number,
-  allowHi: number,
-  normLo: Int32Array,
-  normHi: Int32Array,
-  gustLo: Int32Array,
-  gustHi: Int32Array,
-): void {
-  stepMaskInto(ws, prevLo, prevHi, allowLo, allowHi, gustLo, gustHi);
-  const seedLo = ws.tmpLo & ~prevLo;
-  const seedHi = ws.tmpHi & ~prevHi;
-  if (seedLo === 0 && seedHi === 0) {
-    ws.tmpLo = prevLo;
-    ws.tmpHi = prevHi;
-    return;
-  }
-  floodMaskInto(ws, seedLo, seedHi, allowLo, allowHi, normLo, normHi);
-  ws.tmpLo |= prevLo;
-  ws.tmpHi |= prevHi;
-}
-
 function computeViableStats(
   ws: SolverWorkspace,
   pos: number,
   gustsLeft: number,
 ): { canReachPier: boolean; extraPoints: number; extraBeacons: number; scoringTiles: number } {
-  const posLo = BIT_LO.at(pos) ?? 0;
-  const posHi = BIT_HI.at(pos) ?? 0;
+  const posBit = BIT_MASK.at(pos) ?? 0n;
   const posDur = ws.durability.at(pos) ?? 0;
-  const allowLo = posDur > 1 ? ws.afloatLo : ws.afloatLo & ~posLo;
-  const allowHi = posDur > 1 ? ws.afloatHi : ws.afloatHi & ~posHi;
-  const { outNormLo, outNormHi, outGustLo, outGustHi, inNormLo, inNormHi, inGustLo, inGustHi } = ws.graph;
+  const allow = posDur > 1 ? ws.afloatMask : ws.afloatMask & ~posBit;
+  const { outNorm, outGust, inNorm, inGust } = ws.graph;
 
-  floodMaskInto(ws, posLo, posHi, allowLo, allowHi, outNormLo, outNormHi);
-  const f0Lo = ws.tmpLo;
-  const f0Hi = ws.tmpHi;
-  let f1Lo = f0Lo;
-  let f1Hi = f0Hi;
-  let f2Lo = f0Lo;
-  let f2Hi = f0Hi;
+  const f0 = floodMask(posBit, allow, outNorm);
+  let f1 = f0;
+  let f2 = f0;
 
   if (gustsLeft >= 1) {
-    advanceGustLayerInto(ws, f0Lo, f0Hi, allowLo, allowHi, outNormLo, outNormHi, outGustLo, outGustHi);
-    f1Lo = ws.tmpLo;
-    f1Hi = ws.tmpHi;
-    f2Lo = f1Lo;
-    f2Hi = f1Hi;
-    if (gustsLeft >= 2) {
-      advanceGustLayerInto(ws, f1Lo, f1Hi, allowLo, allowHi, outNormLo, outNormHi, outGustLo, outGustHi);
-      f2Lo = ws.tmpLo;
-      f2Hi = ws.tmpHi;
-    }
+    f1 = advanceGustLayer(f0, allow, outNorm, outGust);
+    f2 = gustsLeft >= 2 ? advanceGustLayer(f1, allow, outNorm, outGust) : f1;
   }
 
-  const pierReachLo = f2Lo & PIER_LO;
-  const pierReachHi = f2Hi & PIER_HI;
-  if (pierReachLo === 0 && pierReachHi === 0) {
+  const pierReach = f2 & PIER_MASK;
+  if (pierReach === 0n) {
     return { canReachPier: false, extraPoints: 0, extraBeacons: 0, scoringTiles: 0 };
   }
 
-  const bwdAllowLo = f2Lo & ~PIER_LO;
-  const bwdAllowHi = f2Hi & ~PIER_HI;
-  floodMaskInto(ws, pierReachLo, pierReachHi, bwdAllowLo, bwdAllowHi, inNormLo, inNormHi);
-  const b0Lo = ws.tmpLo;
-  const b0Hi = ws.tmpHi;
-  let viaLo = f2Lo & b0Lo;
-  let viaHi = f2Hi & b0Hi;
+  const bwdAllow = f2 & ~PIER_MASK;
+  const b0 = floodMask(pierReach, bwdAllow, inNorm);
+  let via = f2 & b0;
 
   if (gustsLeft >= 1) {
-    advanceGustLayerInto(ws, b0Lo, b0Hi, bwdAllowLo, bwdAllowHi, inNormLo, inNormHi, inGustLo, inGustHi);
-    const b1Lo = ws.tmpLo;
-    const b1Hi = ws.tmpHi;
+    const b1 = advanceGustLayer(b0, bwdAllow, inNorm, inGust);
     if (gustsLeft === 1) {
-      viaLo |= f0Lo & b1Lo;
-      viaHi |= f0Hi & b1Hi;
+      via |= f0 & b1;
     } else {
-      advanceGustLayerInto(ws, b1Lo, b1Hi, bwdAllowLo, bwdAllowHi, inNormLo, inNormHi, inGustLo, inGustHi);
-      viaLo |= (f0Lo & ws.tmpLo) | (f1Lo & b1Lo);
-      viaHi |= (f0Hi & ws.tmpHi) | (f1Hi & b1Hi);
+      const b2 = advanceGustLayer(b1, bwdAllow, inNorm, inGust);
+      via |= (f0 & b2) | (f1 & b1);
     }
   }
 
-  const loSum = sumUncollectedMask(viaLo & ~ws.collectedLo, 0, ws.graph.points, ws.graph.kinds);
-  const hiSum = sumUncollectedMask(viaHi & ~ws.collectedHi, 32, ws.graph.points, ws.graph.kinds);
-
+  const sum = sumUncollectedMask(via & ~ws.collectedMask, ws.graph.points, ws.graph.kinds);
   return {
     canReachPier: true,
-    extraPoints: loSum.pts + hiSum.pts,
-    extraBeacons: loSum.beacons + hiSum.beacons,
-    scoringTiles: loSum.scoringTiles + hiSum.scoringTiles,
+    extraPoints: sum.pts,
+    extraBeacons: sum.beacons,
+    scoringTiles: sum.scoringTiles,
   };
 }
 
-function encodeExactVisitKey(ws: SolverWorkspace, pos: number): number {
-  const hiWord = (ws.afloatHi & 0x1f) | ((ws.raftTwoMask & 0xff) << 5) | ((pos & 0x3f) << 13);
-  return hiWord * 4294967296 + (ws.afloatLo >>> 0);
+function encodeExactVisitKey(ws: SolverWorkspace, pos: number): bigint {
+  return ws.afloatMask | (BigInt(ws.raftTwoMask) << 37n) | (BigInt(pos) << 45n);
 }
 
 function recordEscape(ws: SolverWorkspace, hops: number, rawPoints: number, beaconsHit: number): void {
@@ -670,65 +551,32 @@ function computeCandidatePriority(ws: SolverWorkspace, to: number, usedGust: boo
   return usedGust ? base - 110 : base;
 }
 
-function sortOrderedMoves(ws: SolverWorkspace, baseOffset: number, count: number): void {
-  for (let i = 1; i < count; i++) {
-    const keyTo = ws.candTo.at(baseOffset + i) ?? 0;
-    const keyGust = ws.candGust.at(baseOffset + i) ?? 0;
-    const keyPrio = ws.candPrio.at(baseOffset + i) ?? 0;
-    let j = i - 1;
-    while (j >= 0 && (ws.candPrio.at(baseOffset + j) ?? 0) < keyPrio) {
-      ws.candTo.fill(ws.candTo.at(baseOffset + j) ?? 0, baseOffset + j + 1, baseOffset + j + 2);
-      ws.candGust.fill(ws.candGust.at(baseOffset + j) ?? 0, baseOffset + j + 1, baseOffset + j + 2);
-      ws.candPrio.fill(ws.candPrio.at(baseOffset + j) ?? 0, baseOffset + j + 1, baseOffset + j + 2);
-      j--;
-    }
-    ws.candTo.fill(keyTo, baseOffset + j + 1, baseOffset + j + 2);
-    ws.candGust.fill(keyGust, baseOffset + j + 1, baseOffset + j + 2);
-    ws.candPrio.fill(keyPrio, baseOffset + j + 1, baseOffset + j + 2);
-  }
-}
-
-function appendCandidateGroup(
+function appendCandidates(
+  out: OrderedCandidate[],
   ws: SolverWorkspace,
   targets: readonly number[],
   usedGust: boolean,
   rawPoints: number,
-  baseOffset: number,
-  startCount: number,
-): number {
-  let count = startCount;
+): void {
   for (const to of targets) {
-    if ((ws.durability.at(to) ?? 0) === 0 || count >= MAX_CANDS_PER_DEPTH) {
-      continue;
-    }
-    const prio = computeCandidatePriority(ws, to, usedGust, rawPoints);
-    const slot = baseOffset + count;
-    ws.candTo.fill(to, slot, slot + 1);
-    ws.candGust.fill(usedGust ? 1 : 0, slot, slot + 1);
-    ws.candPrio.fill(prio, slot, slot + 1);
-    count++;
+    if (out.length >= MAX_CANDS_PER_DEPTH) break;
+    if ((ws.durability.at(to) ?? 0) === 0) continue;
+    out.push({
+      to,
+      usedGust,
+      prio: computeCandidatePriority(ws, to, usedGust, rawPoints),
+    });
   }
-  return count;
 }
 
-function collectOrderedMoves(
-  ws: SolverWorkspace,
-  pos: number,
-  gustsLeft: number,
-  rawPoints: number,
-  depth: number,
-): number {
-  const baseOffset = depth * MAX_CANDS_PER_DEPTH;
-  const normalTargets = ws.graph.normalEdges.at(pos) ?? [];
-  let count = appendCandidateGroup(ws, normalTargets, false, rawPoints, baseOffset, 0);
-
+function getOrderedMoves(ws: SolverWorkspace, pos: number, gustsLeft: number, rawPoints: number): OrderedCandidate[] {
+  const out: OrderedCandidate[] = [];
+  appendCandidates(out, ws, ws.graph.normalEdges.at(pos) ?? [], false, rawPoints);
   if (gustsLeft > 0) {
-    const gustTargets = ws.graph.gustEdges.at(pos) ?? [];
-    count = appendCandidateGroup(ws, gustTargets, true, rawPoints, baseOffset, count);
+    appendCandidates(out, ws, ws.graph.gustEdges.at(pos) ?? [], true, rawPoints);
   }
-
-  sortOrderedMoves(ws, baseOffset, count);
-  return count;
+  out.sort((a, b) => b.prio - a.prio);
+  return out;
 }
 
 function decrementCurrentDurability(ws: SolverWorkspace, pos: number): number {
@@ -740,8 +588,7 @@ function decrementCurrentDurability(ws: SolverWorkspace, pos: number): number {
     ws.raftTwoMask &= ~(1 << rSlot);
   }
   if (nextDur === 0) {
-    ws.afloatLo &= ~(BIT_LO.at(pos) ?? 0);
-    ws.afloatHi &= ~(BIT_HI.at(pos) ?? 0);
+    ws.afloatMask &= ~(BIT_MASK.at(pos) ?? 0n);
   }
   return posDur;
 }
@@ -753,118 +600,71 @@ function restoreCurrentDurability(ws: SolverWorkspace, pos: number, prevDur: num
     ws.raftTwoMask |= 1 << rSlot;
   }
   if (prevDur > 0) {
-    ws.afloatLo |= BIT_LO.at(pos) ?? 0;
-    ws.afloatHi |= BIT_HI.at(pos) ?? 0;
+    ws.afloatMask |= BIT_MASK.at(pos) ?? 0n;
   }
 }
 
 function markCollected(ws: SolverWorkspace, idx: number): void {
   ws.collected.fill(1, idx, idx + 1);
-  ws.collectedLo |= BIT_LO.at(idx) ?? 0;
-  ws.collectedHi |= BIT_HI.at(idx) ?? 0;
+  ws.collectedMask |= BIT_MASK.at(idx) ?? 0n;
 }
 
 function unmarkCollected(ws: SolverWorkspace, idx: number): void {
   ws.collected.fill(0, idx, idx + 1);
-  ws.collectedLo &= ~(BIT_LO.at(idx) ?? 0);
-  ws.collectedHi &= ~(BIT_HI.at(idx) ?? 0);
+  ws.collectedMask &= ~(BIT_MASK.at(idx) ?? 0n);
 }
 
-function scoutEarlyBoard(
+interface ScoutLimits {
+  maxDepth: number;
+  maxBranch: number;
+  maxNodes: number;
+}
+
+function runScoutPass(
   ws: SolverWorkspace,
   pos: number,
   rawPoints: number,
   beaconsHit: number,
   gustsLeft: number,
   depth: number,
+  limits: ScoutLimits,
 ): void {
-  if (ws.nodesVisited >= MAX_SCOUT_NODES || depth >= 4) {
+  if (ws.nodesVisited >= limits.maxNodes || depth >= limits.maxDepth) {
     return;
   }
   ws.nodesVisited++;
 
   const posDur = decrementCurrentDurability(ws, pos);
-  const count = collectOrderedMoves(ws, pos, gustsLeft, rawPoints, depth);
-
-  if (count === 0) {
-    restoreCurrentDurability(ws, pos, posDur);
-    return;
-  }
-
+  const moves = getOrderedMoves(ws, pos, gustsLeft, rawPoints);
+  const limit = Math.min(limits.maxBranch, moves.length);
   const nextDepth = depth + 1;
-  const baseOffset = depth * MAX_CANDS_PER_DEPTH;
-  for (let i = 0; i < count && ws.nodesVisited < MAX_SCOUT_NODES; i++) {
-    const to = ws.candTo.at(baseOffset + i) ?? 0;
-    const usedGust = (ws.candGust.at(baseOffset + i) ?? 0) === 1;
-    ws.pathTo.fill(to, depth, depth + 1);
-    ws.pathGust.fill(usedGust ? 1 : 0, depth, depth + 1);
 
-    const firstVisit = (ws.collected.at(to) ?? 0) === 0;
-    const gainPts = firstVisit ? (ws.graph.points.at(to) ?? 0) : 0;
-    const gainBeacon = firstVisit && ws.graph.kinds.at(to) === KIND_BEACON ? 1 : 0;
+  for (let i = 0; i < limit && ws.nodesVisited < limits.maxNodes; i++) {
+    const cand = moves.at(i);
+    if (!cand) continue;
+    ws.pathTo.fill(cand.to, depth, depth + 1);
+    ws.pathGust.fill(cand.usedGust ? 1 : 0, depth, depth + 1);
 
-    if (ws.graph.kinds.at(to) === KIND_PIER) {
+    const firstVisit = (ws.collected.at(cand.to) ?? 0) === 0;
+    const gainPts = firstVisit ? (ws.graph.points.at(cand.to) ?? 0) : 0;
+    const gainBeacon = firstVisit && ws.graph.kinds.at(cand.to) === KIND_BEACON ? 1 : 0;
+
+    if (ws.graph.kinds.at(cand.to) === KIND_PIER) {
       recordEscape(ws, nextDepth, rawPoints + gainPts, beaconsHit + gainBeacon);
       continue;
     }
 
-    if (firstVisit) markCollected(ws, to);
-    scoutEarlyBoard(
+    if (firstVisit) markCollected(ws, cand.to);
+    runScoutPass(
       ws,
-      to,
+      cand.to,
       rawPoints + gainPts,
       beaconsHit + gainBeacon,
-      usedGust ? gustsLeft - 1 : gustsLeft,
+      cand.usedGust ? gustsLeft - 1 : gustsLeft,
       nextDepth,
+      limits,
     );
-    if (firstVisit) unmarkCollected(ws, to);
-  }
-
-  restoreCurrentDurability(ws, pos, posDur);
-}
-
-function greedyDeepScout(
-  ws: SolverWorkspace,
-  pos: number,
-  rawPoints: number,
-  beaconsHit: number,
-  gustsLeft: number,
-  depth: number,
-): void {
-  if (ws.nodesVisited >= MAX_GREEDY_NODES || depth >= 18) return;
-  ws.nodesVisited++;
-
-  const posDur = decrementCurrentDurability(ws, pos);
-  const count = collectOrderedMoves(ws, pos, gustsLeft, rawPoints, depth);
-  const limit = Math.min(2, count);
-  const nextDepth = depth + 1;
-  const baseOffset = depth * MAX_CANDS_PER_DEPTH;
-
-  for (let i = 0; i < limit && ws.nodesVisited < MAX_GREEDY_NODES; i++) {
-    const to = ws.candTo.at(baseOffset + i) ?? 0;
-    const usedGust = (ws.candGust.at(baseOffset + i) ?? 0) === 1;
-    ws.pathTo.fill(to, depth, depth + 1);
-    ws.pathGust.fill(usedGust ? 1 : 0, depth, depth + 1);
-
-    const firstVisit = (ws.collected.at(to) ?? 0) === 0;
-    const gainPts = firstVisit ? (ws.graph.points.at(to) ?? 0) : 0;
-    const gainBeacon = firstVisit && ws.graph.kinds.at(to) === KIND_BEACON ? 1 : 0;
-
-    if (ws.graph.kinds.at(to) === KIND_PIER) {
-      recordEscape(ws, nextDepth, rawPoints + gainPts, beaconsHit + gainBeacon);
-      continue;
-    }
-
-    if (firstVisit) markCollected(ws, to);
-    greedyDeepScout(
-      ws,
-      to,
-      rawPoints + gainPts,
-      beaconsHit + gainBeacon,
-      usedGust ? gustsLeft - 1 : gustsLeft,
-      nextDepth,
-    );
-    if (firstVisit) unmarkCollected(ws, to);
+    if (firstVisit) unmarkCollected(ws, cand.to);
   }
 
   restoreCurrentDurability(ws, pos, posDur);
@@ -872,18 +672,15 @@ function greedyDeepScout(
 
 function tryEarlyPierShortcut(
   ws: SolverWorkspace,
-  count: number,
+  moves: readonly OrderedCandidate[],
   depth: number,
   rawPoints: number,
   beaconsHit: number,
 ): boolean {
-  const baseOffset = depth * MAX_CANDS_PER_DEPTH;
-  for (let i = 0; i < count; i++) {
-    const to = ws.candTo.at(baseOffset + i) ?? 0;
-    if (ws.graph.kinds.at(to) !== KIND_PIER) continue;
-    const usedGust = (ws.candGust.at(baseOffset + i) ?? 0) === 1;
-    ws.pathTo.fill(to, depth, depth + 1);
-    ws.pathGust.fill(usedGust ? 1 : 0, depth, depth + 1);
+  for (const cand of moves) {
+    if (ws.graph.kinds.at(cand.to) !== KIND_PIER) continue;
+    ws.pathTo.fill(cand.to, depth, depth + 1);
+    ws.pathGust.fill(cand.usedGust ? 1 : 0, depth, depth + 1);
     recordEscape(ws, depth + 1, rawPoints, beaconsHit);
     return true;
   }
@@ -892,35 +689,31 @@ function tryEarlyPierShortcut(
 
 function exploreDfsCandidates(
   ws: SolverWorkspace,
-  count: number,
+  moves: readonly OrderedCandidate[],
   rawPoints: number,
   beaconsHit: number,
   gustsLeft: number,
   depth: number,
 ): void {
   const nextDepth = depth + 1;
-  const baseOffset = depth * MAX_CANDS_PER_DEPTH;
-  for (let i = 0; i < count; i++) {
+  for (const cand of moves) {
     if (ws.aborted) break;
-    const to = ws.candTo.at(baseOffset + i) ?? 0;
-    const usedGust = (ws.candGust.at(baseOffset + i) ?? 0) === 1;
+    ws.pathTo.fill(cand.to, depth, depth + 1);
+    ws.pathGust.fill(cand.usedGust ? 1 : 0, depth, depth + 1);
 
-    ws.pathTo.fill(to, depth, depth + 1);
-    ws.pathGust.fill(usedGust ? 1 : 0, depth, depth + 1);
+    const firstVisit = (ws.collected.at(cand.to) ?? 0) === 0;
+    const gainPts = firstVisit ? (ws.graph.points.at(cand.to) ?? 0) : 0;
+    const gainBeacon = firstVisit && ws.graph.kinds.at(cand.to) === KIND_BEACON ? 1 : 0;
 
-    const firstVisit = (ws.collected.at(to) ?? 0) === 0;
-    const gainPts = firstVisit ? (ws.graph.points.at(to) ?? 0) : 0;
-    const gainBeacon = firstVisit && ws.graph.kinds.at(to) === KIND_BEACON ? 1 : 0;
-
-    if (ws.graph.kinds.at(to) === KIND_PIER) {
+    if (ws.graph.kinds.at(cand.to) === KIND_PIER) {
       recordEscape(ws, nextDepth, rawPoints + gainPts, beaconsHit + gainBeacon);
       continue;
     }
 
-    if (firstVisit) markCollected(ws, to);
-    const nextGusts = usedGust ? gustsLeft - 1 : gustsLeft;
-    dfsStep(ws, to, rawPoints + gainPts, beaconsHit + gainBeacon, nextGusts, nextDepth);
-    if (firstVisit) unmarkCollected(ws, to);
+    if (firstVisit) markCollected(ws, cand.to);
+    const nextGusts = cand.usedGust ? gustsLeft - 1 : gustsLeft;
+    dfsStep(ws, cand.to, rawPoints + gainPts, beaconsHit + gainBeacon, nextGusts, nextDepth);
+    if (firstVisit) unmarkCollected(ws, cand.to);
   }
 }
 
@@ -946,9 +739,9 @@ function dfsStepNext(
   }
 
   const posDur = decrementCurrentDurability(ws, pos);
-  const count = collectOrderedMoves(ws, pos, gustsLeft, rawPoints, depth);
+  const moves = getOrderedMoves(ws, pos, gustsLeft, rawPoints);
 
-  if (count === 0) {
+  if (moves.length === 0) {
     restoreCurrentDurability(ws, pos, posDur);
     return;
   }
@@ -957,10 +750,10 @@ function dfsStepNext(
     viable.extraPoints === 0 &&
     viable.extraBeacons === 0 &&
     ws.escapeRouteCount >= 6 &&
-    tryEarlyPierShortcut(ws, count, depth, rawPoints, beaconsHit);
+    tryEarlyPierShortcut(ws, moves, depth, rawPoints, beaconsHit);
 
   if (!canSkipRest) {
-    exploreDfsCandidates(ws, count, rawPoints, beaconsHit, gustsLeft, depth);
+    exploreDfsCandidates(ws, moves, rawPoints, beaconsHit, gustsLeft, depth);
   }
 
   restoreCurrentDurability(ws, pos, posDur);
@@ -994,7 +787,7 @@ function dfsStep(
 }
 
 /**
- * Exact Scout + 32-bit Lo/Hi Viable-Subgraph Branch-and-Bound solver computing Reef Max and minHopsForMax.
+ * Exact Scout + 64-bit BigInt Viable-Subgraph Branch-and-Bound solver computing Reef Max and minHopsForMax.
  * Returns null if the search tree exceeds maxNodes or has no escape route.
  */
 export function solveBoard(
@@ -1004,15 +797,13 @@ export function solveBoard(
 ): BoardSolution | null {
   const durability = new Uint8Array(TOTAL_CELLS);
   const collected = new Uint8Array(TOTAL_CELLS);
-  let afloatLo = 0;
-  let afloatHi = 0;
+  let afloatMask = 0n;
 
   for (const cell of cells) {
     const i = cell.index;
     durability.fill(cell.maxDurability, i, i + 1);
     if (cell.maxDurability > 0) {
-      afloatLo |= BIT_LO.at(i) ?? 0;
-      afloatHi |= BIT_HI.at(i) ?? 0;
+      afloatMask |= BIT_MASK.at(i) ?? 0n;
     }
   }
   collected.fill(1, START_INDEX, START_INDEX + 1);
@@ -1030,19 +821,12 @@ export function solveBoard(
     graph,
     durability,
     collected,
-    afloatLo,
-    afloatHi,
-    collectedLo: BIT_LO.at(START_INDEX) ?? 0,
-    collectedHi: BIT_HI.at(START_INDEX) ?? 0,
+    afloatMask,
+    collectedMask: BIT_MASK.at(START_INDEX) ?? 0n,
     raftTwoMask,
-    visitedMaxGusts: new Map<number, number>(),
+    visitedMaxGusts: new Map<bigint, number>(),
     pathTo: new Int8Array(MAX_SEARCH_DEPTH),
     pathGust: new Uint8Array(MAX_SEARCH_DEPTH),
-    candTo: new Int8Array(MAX_SEARCH_DEPTH * MAX_CANDS_PER_DEPTH),
-    candGust: new Uint8Array(MAX_SEARCH_DEPTH * MAX_CANDS_PER_DEPTH),
-    candPrio: new Int16Array(MAX_SEARCH_DEPTH * MAX_CANDS_PER_DEPTH),
-    tmpLo: 0,
-    tmpHi: 0,
     nodesVisited: 0,
     maxNodes,
     aborted: false,
@@ -1054,9 +838,17 @@ export function solveBoard(
     escapeRouteCount: 0,
   };
 
-  scoutEarlyBoard(ws, START_INDEX, 0, 0, windGusts, 0);
+  runScoutPass(ws, START_INDEX, 0, 0, windGusts, 0, {
+    maxDepth: 4,
+    maxBranch: MAX_CANDS_PER_DEPTH,
+    maxNodes: MAX_SCOUT_NODES,
+  });
   ws.nodesVisited = 0;
-  greedyDeepScout(ws, START_INDEX, 0, 0, windGusts, 0);
+  runScoutPass(ws, START_INDEX, 0, 0, windGusts, 0, {
+    maxDepth: 18,
+    maxBranch: 2,
+    maxNodes: MAX_GREEDY_NODES,
+  });
   ws.nodesVisited = 0;
   dfsStep(ws, START_INDEX, 0, 0, windGusts, 0);
 

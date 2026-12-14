@@ -15,7 +15,18 @@ import {
 export const DEFAULT_ATOLL_URL = "https://rowan.fyi/made/atoll/";
 
 const BASE62_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-const VALID_CONDITION_IDS = new Set<string>(REEF_CONDITION_LIST.map((c) => c.id));
+const SCORE_FORMATTER = new Intl.NumberFormat("en-US");
+const GRAPHEME_SEGMENTER =
+  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter("en", { granularity: "grapheme" })
+    : null;
+
+/**
+ * Formats integer scores consistently using the module-level Intl.NumberFormat singleton.
+ */
+export function formatScore(value: number): string {
+  return SCORE_FORMATTER.format(value);
+}
 
 export interface ShareReceiptOptions {
   shareUrl?: string;
@@ -115,10 +126,9 @@ const FALLBACK_URL_GRAPHEME_RESERVE = 88;
  * Counts Unicode grapheme clusters (matching Bluesky's 300-grapheme post limit).
  */
 export function countGraphemes(text: string): number {
-  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
-    const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+  if (GRAPHEME_SEGMENTER) {
     let count = 0;
-    for (const seg of segmenter.segment(text)) {
+    for (const seg of GRAPHEME_SEGMENTER.segment(text)) {
       if (seg.segment.length > 0) count += 1;
     }
     return count;
@@ -127,8 +137,8 @@ export function countGraphemes(text: string): number {
 }
 
 function buildReceiptHeadline(headerPrefix: string, state: GameState): string {
-  const scoreStr = state.finalScore.toLocaleString("en-US");
-  const maxStr = state.board.solution.maxScore.toLocaleString("en-US");
+  const scoreStr = formatScore(state.finalScore);
+  const maxStr = formatScore(state.board.solution.maxScore);
   const pct = state.efficiencyPct;
 
   if (state.status === "stranded") {
@@ -167,14 +177,14 @@ function buildCompactTriesArc(attempts: readonly SavedDailyAttempt[] | undefined
   const parts = shown.map((a) => {
     const icon = a.status === "escaped" ? "🚤" : "🌊";
     const isBest = best !== undefined && a.tryNumber === best.tryNumber;
-    return `${icon}${a.finalScore.toLocaleString("en-US")}${isBest ? "★" : ""}`;
+    return `${icon}${formatScore(a.finalScore)}${isBest ? "★" : ""}`;
   });
   return `${prefix}${parts.join("→")}`;
 }
 
 function buildReceiptDetailLine(state: GameState, tryNumber: number, totalTries: number, arc: string): string {
   const reefName = state.board.condition.name;
-  const maxStr = state.board.solution.maxScore.toLocaleString("en-US");
+  const maxStr = formatScore(state.board.solution.maxScore);
   const hops = state.moves.length;
   const hopsLabel = hops === 1 ? "1 hop" : `${hops} hops`;
   const tryPhrase = formatTryPhrase(tryNumber, totalTries);
@@ -192,7 +202,7 @@ function buildReceiptDetailLine(state: GameState, tryNumber: number, totalTries:
 }
 
 function buildReceiptChallengeLine(state: GameState, totalTries: number): string {
-  const scoreStr = state.finalScore.toLocaleString("en-US");
+  const scoreStr = formatScore(state.finalScore);
   const hops = state.moves.length;
 
   if (state.status === "stranded") {
@@ -270,42 +280,16 @@ export function formatShareReceipt(state: GameState, options: ShareReceiptOption
   return assembleReceiptLines(headline, chosenDetail, chosenTrail, challenge, shareUrl);
 }
 
-function toBase64Url(input: string): string {
-  const bytes = new TextEncoder().encode(input);
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  let encoded = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_");
-  while (encoded.endsWith("=")) {
-    encoded = encoded.slice(0, -1);
-  }
-  return encoded;
-}
-
-function fromBase64Url(token: string): string | null {
-  if (!/^[A-Za-z0-9_-]+$/.test(token)) {
-    return null;
-  }
-  const padded = token.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((token.length + 3) % 4);
-  try {
-    const binary = atob(padded);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes.fill(binary.charCodeAt(i), i, i + 1);
-    }
-    const decoded = new TextDecoder().decode(bytes);
-    return toBase64Url(decoded) === token ? decoded : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
- * Encodes a completed run plus try metadata into a compact tamper-evident ghost token (`v5_` for daily, `v4` for practice).
+ * Encodes a completed run plus try metadata into a compact URL-safe tamper-evident ghost token (`v5_` / `v5p_` / `v5d_`).
  */
 export function encodeGhostRun(state: GameState, tryNumber = 1, totalTries = Math.max(1, tryNumber)): string {
   if (state.status === "playing" || state.moves.length === 0) {
+    return "";
+  }
+
+  const condIdx = REEF_CONDITION_LIST.findIndex((c) => c.id === state.board.condition.id);
+  if (condIdx < 0) {
     return "";
   }
 
@@ -319,21 +303,18 @@ export function encodeGhostRun(state: GameState, tryNumber = 1, totalTries = Mat
     encodedMoves += `${cellChar}${step.usedGust ? "1" : "0"}`;
   }
 
+  let body: string;
   if (state.board.mode === "daily" && /^\d{4}-\d{2}-\d{2}$/.test(state.board.seedKey)) {
-    const compactDate = state.board.seedKey.replace(/-/g, "");
-    const condIdx = REEF_CONDITION_LIST.findIndex((c) => c.id === state.board.condition.id);
-    if (condIdx >= 0) {
-      const body = `v5_${compactDate}_${condIdx}_${safeTry}_${safeTotal}_${encodedMoves}`;
-      const tag = (fnv1aHash(body) & 0xffff).toString(16).padStart(4, "0");
-      return `${body}_${tag}`;
-    }
+    const compactDate = state.board.seedKey.replaceAll("-", "");
+    body = `v5_${compactDate}_${condIdx}_${safeTry}_${safeTotal}_${encodedMoves}`;
+  } else {
+    const modePrefix = state.board.mode === "daily" ? "v5d" : "v5p";
+    const safeSeed = encodeURIComponent(state.board.seedKey).replaceAll("_", "%5F");
+    body = `${modePrefix}_${safeSeed}_${condIdx}_${safeTry}_${safeTotal}_${encodedMoves}`;
   }
 
-  const modeChar = state.board.mode === "daily" ? "D" : "P";
-  const safeSeed = state.board.seedKey.replace(/\|/g, "_");
-  const body = `v4|${modeChar}|${safeSeed}|${state.board.condition.id}|${safeTry}|${safeTotal}|${encodedMoves}`;
   const tag = (fnv1aHash(body) & 0xffff).toString(16).padStart(4, "0");
-  return toBase64Url(`${body}|${tag}`);
+  return `${body}_${tag}`;
 }
 
 function parseEncodedMoves(encoded: string): PlannedMove[] | null {
@@ -353,7 +334,7 @@ function parseEncodedMoves(encoded: string): PlannedMove[] | null {
 }
 
 function parseTryCounts(rawTry: string, rawTotal: string): { tryNumber: number; totalTries: number } | null {
-  if (!/^\d+$/.test(rawTry) || !/^\d+$/.test(rawTotal)) {
+  if (!/^\d{1,3}$/.test(rawTry) || !/^\d{1,3}$/.test(rawTotal)) {
     return null;
   }
   const tryNumber = Number(rawTry);
@@ -362,6 +343,24 @@ function parseTryCounts(rawTry: string, rawTotal: string): { tryNumber: number; 
     return null;
   }
   return { tryNumber, totalTries };
+}
+
+function parseTokenSeed(prefix: string, rawSeed: string): { mode: "daily" | "practice"; seedKey: string } | null {
+  if (prefix === "v5") {
+    const dateMatch = /^(\d{4})(\d{2})(\d{2})$/.exec(rawSeed);
+    if (!dateMatch) return null;
+    const seedKey = `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}`;
+    return parseUtcDateMs(seedKey) === null ? null : { mode: "daily", seedKey };
+  }
+  if ((prefix !== "v5p" && prefix !== "v5d") || !rawSeed) {
+    return null;
+  }
+  try {
+    const seedKey = decodeURIComponent(rawSeed);
+    return seedKey ? { mode: prefix === "v5d" ? "daily" : "practice", seedKey } : null;
+  } catch {
+    return null;
+  }
 }
 
 function replayAndVerifyGhostMoves(
@@ -425,66 +424,37 @@ function verifyDecodedGhostPayload(
   };
 }
 
-function decodeV5DailyGhostRun(token: string): GhostRun | null {
-  const match = /^v5_(\d{4})(\d{2})(\d{2})_([0-6])_(\d{1,3})_(\d{1,3})_([0-9A-Za-z]+)_([0-9a-f]{4})$/.exec(token);
-  if (!match) return null;
-
-  const [, yr, mo, dy, condIdxStr, rawTry, rawTotal, encodedMoves, tag] = match;
-  const seedKey = `${yr}-${mo}-${dy}`;
-  if (parseUtcDateMs(seedKey) === null) return null;
-
-  const counts = parseTryCounts(rawTry, rawTotal);
-  if (!counts) return null;
-
-  const conditionSpec = REEF_CONDITION_LIST.at(Number(condIdxStr));
-  if (!conditionSpec) return null;
-
-  const compactDate = `${yr}${mo}${dy}`;
-  const body = `v5_${compactDate}_${condIdxStr}_${rawTry}_${rawTotal}_${encodedMoves}`;
-  const expectedTag = (fnv1aHash(body) & 0xffff).toString(16).padStart(4, "0");
-  if (tag !== expectedTag) return null;
-
-  return verifyDecodedGhostPayload("daily", seedKey, conditionSpec.id, counts, encodedMoves);
-}
-
-function decodeV4GhostRun(token: string): GhostRun | null {
-  const decoded = fromBase64Url(token);
-  if (!decoded) return null;
-
-  const parts = decoded.split("|");
-  if (parts.length !== 8) return null;
-
-  const [version, modeChar, seedKey, rawConditionId, rawTry, rawTotal, encodedMoves, tag] = parts;
-  if (
-    version !== "v4" ||
-    (modeChar !== "D" && modeChar !== "P") ||
-    !seedKey ||
-    !VALID_CONDITION_IDS.has(rawConditionId)
-  ) {
+/**
+ * Decodes a v5 daily/practice ghost token, validates its integrity tag, and replays every hop through the engine.
+ */
+export function decodeAndVerifyGhostRun(token: string): GhostRun | null {
+  if (!/^[A-Za-z0-9_%~.'!()*-]+$/.test(token)) {
     return null;
   }
-  const conditionId = rawConditionId as ReefConditionId;
-  const counts = parseTryCounts(rawTry, rawTotal);
-  if (!counts) return null;
+  const parts = token.split("_");
+  if (parts.length !== 7) {
+    return null;
+  }
 
-  const body = `${version}|${modeChar}|${seedKey}|${conditionId}|${rawTry}|${rawTotal}|${encodedMoves}`;
+  const [prefix, rawSeed, condIdxStr, rawTry, rawTotal, encodedMoves, tag] = parts;
+  if (!/^[0-6]$/.test(condIdxStr) || !/^[0-9a-f]{4}$/.test(tag) || !/^[0-9A-Za-z]+$/.test(encodedMoves)) {
+    return null;
+  }
+
+  const seedInfo = parseTokenSeed(prefix, rawSeed);
+  const counts = parseTryCounts(rawTry, rawTotal);
+  const conditionSpec = REEF_CONDITION_LIST.at(Number(condIdxStr));
+  if (!seedInfo || !counts || !conditionSpec) {
+    return null;
+  }
+
+  const body = `${prefix}_${rawSeed}_${condIdxStr}_${rawTry}_${rawTotal}_${encodedMoves}`;
   const expectedTag = (fnv1aHash(body) & 0xffff).toString(16).padStart(4, "0");
   if (tag !== expectedTag) {
     return null;
   }
 
-  const mode = modeChar === "D" ? "daily" : "practice";
-  return verifyDecodedGhostPayload(mode, seedKey, conditionId, counts, encodedMoves);
-}
-
-/**
- * Decodes a v5 daily or legacy v4 ghost token, validates its integrity tag, and replays every hop through the engine.
- */
-export function decodeAndVerifyGhostRun(token: string): GhostRun | null {
-  if (token.startsWith("v5_")) {
-    return decodeV5DailyGhostRun(token);
-  }
-  return decodeV4GhostRun(token);
+  return verifyDecodedGhostPayload(seedInfo.mode, seedInfo.seedKey, conditionSpec.id, counts, encodedMoves);
 }
 
 /**

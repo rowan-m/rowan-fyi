@@ -72,6 +72,35 @@ export function hexLineRelation(
   return { onAxis: false, distance, direction: null };
 }
 
+export type GridArrowKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
+
+/**
+ * Resolves the neighboring hex tile index for keyboard arrow navigation without DOM layout reads.
+ */
+export function findAdjacentHexIndex(fromIndex: number, key: GridArrowKey): number | null {
+  const cur = HEX_COORDS.at(fromIndex);
+  if (!cur) return null;
+
+  if (key === "ArrowLeft" || key === "ArrowRight") {
+    const targetCol = key === "ArrowLeft" ? cur.col - 1 : cur.col + 1;
+    return HEX_COORDS.find((c) => c.row === cur.row && c.col === targetCol)?.index ?? null;
+  }
+
+  const targetRow = key === "ArrowUp" ? cur.row - 1 : cur.row + 1;
+  const curX = cur.q + cur.r * 0.5;
+  let bestIdx: number | null = null;
+  let bestDist = Infinity;
+  for (const cand of HEX_COORDS) {
+    if (cand.row !== targetRow) continue;
+    const dist = Math.abs(cand.q + cand.r * 0.5 - curX);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestIdx = cand.index;
+    }
+  }
+  return bestIdx;
+}
+
 export type CellKind = "start" | "pier" | "water" | "stone" | "pearl" | "gem" | "beacon" | "raft";
 
 export type ReefConditionId =

@@ -118,9 +118,8 @@ export function getScoutMovesFromTile(state: GameState, originIndex: number): Le
   if (originIndex === state.currentIndex) {
     return findMovesForCell(state.board.cells, state.durability, originIndex, state.gustArmed, state.gustsRemaining);
   }
-  const projectedDurability = [...state.durability];
-  const currentDur = projectedDurability.at(state.currentIndex) ?? 0;
-  projectedDurability.splice(state.currentIndex, 1, Math.max(0, currentDur - 1));
+  const currentDur = state.durability.at(state.currentIndex) ?? 0;
+  const projectedDurability = state.durability.with(state.currentIndex, Math.max(0, currentDur - 1));
   return findMovesForCell(state.board.cells, projectedDurability, originIndex, state.gustArmed, state.gustsRemaining);
 }
 
@@ -190,13 +189,11 @@ export function applyMove(state: GameState, targetIndex: number): GameState {
     return state;
   }
 
-  const nextDurability = [...state.durability];
-  const prevDurability = nextDurability.at(state.currentIndex) ?? 0;
-  nextDurability.splice(state.currentIndex, 1, Math.max(0, prevDurability - 1));
+  const prevDurability = state.durability.at(state.currentIndex) ?? 0;
+  const nextDurability = state.durability.with(state.currentIndex, Math.max(0, prevDurability - 1));
 
-  const nextCollected = [...state.collected];
-  const firstVisit = !(nextCollected.at(targetIndex) ?? false);
-  nextCollected.splice(targetIndex, 1, true);
+  const firstVisit = !(state.collected.at(targetIndex) ?? false);
+  const nextCollected = state.collected.with(targetIndex, true);
 
   const pointsEarned = firstVisit ? targetCell.points : 0;
   const beaconEarned = firstVisit && targetCell.kind === "beacon";
