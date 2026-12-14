@@ -1,241 +1,113 @@
 ---
 export const prerender = true;
 
+import type { ImageMetadata } from "astro";
+import { getImage } from "astro:assets";
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import previewImg from "./preview.webp";
 import { REEF_CONDITION_LIST } from "./_prng";
 
-import lagoon1xAvif from "./assets/lagoon-1x.avif?url";
-import lagoon1xWebp from "./assets/lagoon-1x.webp?url";
-import lagoon2xAvif from "./assets/lagoon-2x.avif?url";
-import lagoon2xWebp from "./assets/lagoon-2x.webp?url";
-
-import totemCrest1xAvif from "./assets/totem-crest-1x.avif?url";
-import totemCrest1xWebp from "./assets/totem-crest-1x.webp?url";
-import totemCrest2xAvif from "./assets/totem-crest-2x.avif?url";
-import totemCrest2xWebp from "./assets/totem-crest-2x.webp?url";
-
-import totemKey1xAvif from "./assets/totem-key-1x.avif?url";
-import totemKey1xWebp from "./assets/totem-key-1x.webp?url";
-import totemKey2xAvif from "./assets/totem-key-2x.avif?url";
-import totemKey2xWebp from "./assets/totem-key-2x.webp?url";
-
-import totemRules1xAvif from "./assets/totem-rules-1x.avif?url";
-import totemRules1xWebp from "./assets/totem-rules-1x.webp?url";
-import totemRules2xAvif from "./assets/totem-rules-2x.avif?url";
-import totemRules2xWebp from "./assets/totem-rules-2x.webp?url";
-
-import totemLog1xAvif from "./assets/totem-log-1x.avif?url";
-import totemLog1xWebp from "./assets/totem-log-1x.webp?url";
-import totemLog2xAvif from "./assets/totem-log-2x.avif?url";
-import totemLog2xWebp from "./assets/totem-log-2x.webp?url";
-
-import totemMode1xAvif from "./assets/totem-mode-1x.avif?url";
-import totemMode1xWebp from "./assets/totem-mode-1x.webp?url";
-import totemMode2xAvif from "./assets/totem-mode-2x.avif?url";
-import totemMode2xWebp from "./assets/totem-mode-2x.webp?url";
-
 import iconSvgUrl from "./assets/icon.svg?url";
-import iconPng32Url from "./assets/icon-32.png?url";
-import iconAppleUrl from "./assets/icon-180.png?url";
+import iconPngSrc from "./assets/icon.png";
+import lagoonSrc from "./assets/lagoon.webp";
 
-import start1xAvif from "./assets/sprite-start-1x.avif?url";
-import start1xWebp from "./assets/sprite-start-1x.webp?url";
-import start2xAvif from "./assets/sprite-start-2x.avif?url";
-import start2xWebp from "./assets/sprite-start-2x.webp?url";
+import totemCrestSrc from "./assets/totem-crest.webp";
+import totemKeySrc from "./assets/totem-key.webp";
+import totemRulesSrc from "./assets/totem-rules.webp";
+import totemLogSrc from "./assets/totem-log.webp";
+import totemModeSrc from "./assets/totem-mode.webp";
 
-import pier1xAvif from "./assets/sprite-pier-1x.avif?url";
-import pier1xWebp from "./assets/sprite-pier-1x.webp?url";
-import pier2xAvif from "./assets/sprite-pier-2x.avif?url";
-import pier2xWebp from "./assets/sprite-pier-2x.webp?url";
+import startSrc from "./assets/sprite-start.webp";
+import pierSrc from "./assets/sprite-pier.webp";
+import stone1Src from "./assets/sprite-stone-1.webp";
+import stone2Src from "./assets/sprite-stone-2.webp";
+import stone3Src from "./assets/sprite-stone-3.webp";
+import stone4Src from "./assets/sprite-stone-4.webp";
+import pearlSrc from "./assets/sprite-pearl.webp";
+import raftSrc from "./assets/sprite-raft.webp";
+import raftWornSrc from "./assets/sprite-raft-worn.webp";
+import beaconSrc from "./assets/sprite-beacon.webp";
+import gemSrc from "./assets/sprite-gem.webp";
 
-import stone11xAvif from "./assets/sprite-stone-1-1x.avif?url";
-import stone11xWebp from "./assets/sprite-stone-1-1x.webp?url";
-import stone12xAvif from "./assets/sprite-stone-1-2x.avif?url";
-import stone12xWebp from "./assets/sprite-stone-1-2x.webp?url";
+import boatESrc from "./assets/sprite-boat-e.webp";
+import boatNeSrc from "./assets/sprite-boat-ne.webp";
+import boatNwSrc from "./assets/sprite-boat-nw.webp";
+import boatWSrc from "./assets/sprite-boat-w.webp";
+import boatSwSrc from "./assets/sprite-boat-sw.webp";
+import boatSeSrc from "./assets/sprite-boat-se.webp";
 
-import stone21xAvif from "./assets/sprite-stone-2-1x.avif?url";
-import stone21xWebp from "./assets/sprite-stone-2-1x.webp?url";
-import stone22xAvif from "./assets/sprite-stone-2-2x.avif?url";
-import stone22xWebp from "./assets/sprite-stone-2-2x.webp?url";
-
-import stone31xAvif from "./assets/sprite-stone-3-1x.avif?url";
-import stone31xWebp from "./assets/sprite-stone-3-1x.webp?url";
-import stone32xAvif from "./assets/sprite-stone-3-2x.avif?url";
-import stone32xWebp from "./assets/sprite-stone-3-2x.webp?url";
-
-import stone41xAvif from "./assets/sprite-stone-4-1x.avif?url";
-import stone41xWebp from "./assets/sprite-stone-4-1x.webp?url";
-import stone42xAvif from "./assets/sprite-stone-4-2x.avif?url";
-import stone42xWebp from "./assets/sprite-stone-4-2x.webp?url";
-
-import pearl1xAvif from "./assets/sprite-pearl-1x.avif?url";
-import pearl1xWebp from "./assets/sprite-pearl-1x.webp?url";
-import pearl2xAvif from "./assets/sprite-pearl-2x.avif?url";
-import pearl2xWebp from "./assets/sprite-pearl-2x.webp?url";
-
-import raft1xAvif from "./assets/sprite-raft-1x.avif?url";
-import raft1xWebp from "./assets/sprite-raft-1x.webp?url";
-import raft2xAvif from "./assets/sprite-raft-2x.avif?url";
-import raft2xWebp from "./assets/sprite-raft-2x.webp?url";
-
-import raftWorn1xAvif from "./assets/sprite-raft-worn-1x.avif?url";
-import raftWorn1xWebp from "./assets/sprite-raft-worn-1x.webp?url";
-import raftWorn2xAvif from "./assets/sprite-raft-worn-2x.avif?url";
-import raftWorn2xWebp from "./assets/sprite-raft-worn-2x.webp?url";
-
-import beacon1xAvif from "./assets/sprite-beacon-1x.avif?url";
-import beacon1xWebp from "./assets/sprite-beacon-1x.webp?url";
-import beacon2xAvif from "./assets/sprite-beacon-2x.avif?url";
-import beacon2xWebp from "./assets/sprite-beacon-2x.webp?url";
-
-import gem1xAvif from "./assets/sprite-gem-1x.avif?url";
-import gem1xWebp from "./assets/sprite-gem-1x.webp?url";
-import gem2xAvif from "./assets/sprite-gem-2x.avif?url";
-import gem2xWebp from "./assets/sprite-gem-2x.webp?url";
-
-import boatE1xAvif from "./assets/sprite-boat-e-1x.avif?url";
-import boatE1xWebp from "./assets/sprite-boat-e-1x.webp?url";
-import boatE2xAvif from "./assets/sprite-boat-e-2x.avif?url";
-import boatE2xWebp from "./assets/sprite-boat-e-2x.webp?url";
-
-import boatNe1xAvif from "./assets/sprite-boat-ne-1x.avif?url";
-import boatNe1xWebp from "./assets/sprite-boat-ne-1x.webp?url";
-import boatNe2xAvif from "./assets/sprite-boat-ne-2x.avif?url";
-import boatNe2xWebp from "./assets/sprite-boat-ne-2x.webp?url";
-
-import boatNw1xAvif from "./assets/sprite-boat-nw-1x.avif?url";
-import boatNw1xWebp from "./assets/sprite-boat-nw-1x.webp?url";
-import boatNw2xAvif from "./assets/sprite-boat-nw-2x.avif?url";
-import boatNw2xWebp from "./assets/sprite-boat-nw-2x.webp?url";
-
-import boatW1xAvif from "./assets/sprite-boat-w-1x.avif?url";
-import boatW1xWebp from "./assets/sprite-boat-w-1x.webp?url";
-import boatW2xAvif from "./assets/sprite-boat-w-2x.avif?url";
-import boatW2xWebp from "./assets/sprite-boat-w-2x.webp?url";
-
-import boatSw1xAvif from "./assets/sprite-boat-sw-1x.avif?url";
-import boatSw1xWebp from "./assets/sprite-boat-sw-1x.webp?url";
-import boatSw2xAvif from "./assets/sprite-boat-sw-2x.avif?url";
-import boatSw2xWebp from "./assets/sprite-boat-sw-2x.webp?url";
-
-import boatSe1xAvif from "./assets/sprite-boat-se-1x.avif?url";
-import boatSe1xWebp from "./assets/sprite-boat-se-1x.webp?url";
-import boatSe2xAvif from "./assets/sprite-boat-se-2x.avif?url";
-import boatSe2xWebp from "./assets/sprite-boat-se-2x.webp?url";
-
-function buildBgRule(selector: string, w1: string, w2: string, a1: string, a2: string): string {
+async function buildSpriteRule(selector: string, src: ImageMetadata): Promise<string> {
+  const [avifImg, webpImg] = await Promise.all([getImage({ src, format: "avif" }), getImage({ src, format: "webp" })]);
   return `${selector} {
-  background-image: url("${w1}");
+  background-image: url("${webpImg.src}");
   background-image: image-set(
-    url("${a1}") type("image/avif") 1x,
-    url("${a2}") type("image/avif") 2x,
-    url("${w1}") type("image/webp") 1x,
-    url("${w2}") type("image/webp") 2x
+    url("${avifImg.src}") type("image/avif"),
+    url("${webpImg.src}") type("image/webp")
   );
 }`;
 }
 
-function buildDesktopHiResRule(selector: string, w2: string, a2: string): string {
-  return `  ${selector} {
-    background-image: url("${w2}");
+const spriteRulesInput: readonly [string, ImageMetadata][] = [
+  [".crest-art", totemCrestSrc],
+  ['.totem-art[data-totem="key"]', totemKeySrc],
+  ['.totem-art[data-totem="rules"]', totemRulesSrc],
+  ['.totem-art[data-totem="log"]', totemLogSrc],
+  ['.totem-art[data-totem="mode"]', totemModeSrc],
+  ['.reef-tile[data-kind="start"] .tile-sprite, .legend-sprite[data-kind="start"]', startSrc],
+  ['.reef-tile[data-kind="pier"] .tile-sprite, .legend-sprite[data-kind="pier"]', pierSrc],
+  ['.reef-tile[data-kind="stone"] .tile-sprite, .legend-sprite[data-kind="stone"]', stone2Src],
+  ['.reef-tile[data-kind="pearl"] .tile-sprite, .legend-sprite[data-kind="pearl"]', pearlSrc],
+  ['.reef-tile[data-kind="raft"] .tile-sprite, .legend-sprite[data-kind="raft"]', raftSrc],
+  ['.reef-tile[data-kind="beacon"] .tile-sprite, .legend-sprite[data-kind="beacon"]', beaconSrc],
+  ['.reef-tile[data-kind="gem"] .tile-sprite, .legend-sprite[data-kind="gem"]', gemSrc],
+  ['.reef-tile[data-kind="stone"][data-tier="1"] .tile-sprite', stone1Src],
+  ['.reef-tile[data-kind="stone"][data-tier="2"] .tile-sprite', stone2Src],
+  ['.reef-tile[data-kind="stone"][data-tier="3"] .tile-sprite', stone3Src],
+  ['.reef-tile[data-kind="stone"][data-tier="4"] .tile-sprite', stone4Src],
+  ['.reef-tile[data-kind="raft"]:is([data-durability="1"], [data-durability="0"]) .tile-sprite', raftWornSrc],
+  ['.player-boat[data-facing="E"] .player-boat-hull', boatESrc],
+  ['.player-boat[data-facing="NE"] .player-boat-hull', boatNeSrc],
+  ['.player-boat[data-facing="NW"] .player-boat-hull', boatNwSrc],
+  ['.player-boat[data-facing="W"] .player-boat-hull', boatWSrc],
+  ['.player-boat[data-facing="SW"] .player-boat-hull', boatSwSrc],
+  ['.player-boat[data-facing="SE"] .player-boat-hull', boatSeSrc],
+];
+
+const [iconPng32, iconApple, lagoon1xWebp, lagoon2xWebp, lagoon1xAvif, lagoon2xAvif, ...spriteCssRules] =
+  await Promise.all([
+    getImage({ src: iconPngSrc, width: 32, height: 32, format: "png" }),
+    getImage({ src: iconPngSrc, width: 180, height: 180, format: "png" }),
+    getImage({ src: lagoonSrc, width: 560, format: "webp" }),
+    getImage({ src: lagoonSrc, width: 1024, format: "webp" }),
+    getImage({ src: lagoonSrc, width: 560, format: "avif" }),
+    getImage({ src: lagoonSrc, width: 1024, format: "avif" }),
+    ...spriteRulesInput.map(([selector, src]) => buildSpriteRule(selector, src)),
+  ]);
+
+const iconPng32Url = iconPng32.src;
+const iconAppleUrl = iconApple.src;
+
+const lagoonRule = `.lagoon-aperture {
+  background-image: url("${lagoon1xWebp.src}");
+  background-image: image-set(
+    url("${lagoon1xAvif.src}") type("image/avif") 1x,
+    url("${lagoon2xAvif.src}") type("image/avif") 2x,
+    url("${lagoon1xWebp.src}") type("image/webp") 1x,
+    url("${lagoon2xWebp.src}") type("image/webp") 2x
+  );
+}`;
+
+const lagoonDesktopRule = `@media (min-width: 900px) {
+  .lagoon-aperture {
+    background-image: url("${lagoon2xWebp.src}");
     background-image: image-set(
-      url("${a2}") type("image/avif"),
-      url("${w2}") type("image/webp")
+      url("${lagoon2xAvif.src}") type("image/avif"),
+      url("${lagoon2xWebp.src}") type("image/webp")
     );
-  }`;
-}
+  }
+}`;
 
-const spriteDefs: readonly [string, string, string, string, string][] = [
-  ["start", start1xWebp, start2xWebp, start1xAvif, start2xAvif],
-  ["pier", pier1xWebp, pier2xWebp, pier1xAvif, pier2xAvif],
-  ["stone", stone21xWebp, stone22xWebp, stone21xAvif, stone22xAvif],
-  ["pearl", pearl1xWebp, pearl2xWebp, pearl1xAvif, pearl2xAvif],
-  ["raft", raft1xWebp, raft2xWebp, raft1xAvif, raft2xAvif],
-  ["beacon", beacon1xWebp, beacon2xWebp, beacon1xAvif, beacon2xAvif],
-  ["gem", gem1xWebp, gem2xWebp, gem1xAvif, gem2xAvif],
-];
-
-const totemDefs: readonly [string, string, string, string, string][] = [
-  ["key", totemKey1xWebp, totemKey2xWebp, totemKey1xAvif, totemKey2xAvif],
-  ["rules", totemRules1xWebp, totemRules2xWebp, totemRules1xAvif, totemRules2xAvif],
-  ["log", totemLog1xWebp, totemLog2xWebp, totemLog1xAvif, totemLog2xAvif],
-  ["mode", totemMode1xWebp, totemMode2xWebp, totemMode1xAvif, totemMode2xAvif],
-];
-
-const boatDefs: readonly [string, string, string, string, string][] = [
-  ["E", boatE1xWebp, boatE2xWebp, boatE1xAvif, boatE2xAvif],
-  ["NE", boatNe1xWebp, boatNe2xWebp, boatNe1xAvif, boatNe2xAvif],
-  ["NW", boatNw1xWebp, boatNw2xWebp, boatNw1xAvif, boatNw2xAvif],
-  ["W", boatW1xWebp, boatW2xWebp, boatW1xAvif, boatW2xAvif],
-  ["SW", boatSw1xWebp, boatSw2xWebp, boatSw1xAvif, boatSw2xAvif],
-  ["SE", boatSe1xWebp, boatSe2xWebp, boatSe1xAvif, boatSe2xAvif],
-];
-
-const assetCss = [
-  buildBgRule(".lagoon-aperture", lagoon1xWebp, lagoon2xWebp, lagoon1xAvif, lagoon2xAvif),
-  buildBgRule(".crest-art", totemCrest1xWebp, totemCrest2xWebp, totemCrest1xAvif, totemCrest2xAvif),
-  ...totemDefs.map(([id, w1, w2, a1, a2]) => buildBgRule(`.totem-art[data-totem="${id}"]`, w1, w2, a1, a2)),
-  ...spriteDefs.map(([kind, w1, w2, a1, a2]) =>
-    buildBgRule(`.reef-tile[data-kind="${kind}"] .tile-sprite, .legend-sprite[data-kind="${kind}"]`, w1, w2, a1, a2),
-  ),
-  buildBgRule(
-    '.reef-tile[data-kind="stone"][data-tier="1"] .tile-sprite',
-    stone11xWebp,
-    stone12xWebp,
-    stone11xAvif,
-    stone12xAvif,
-  ),
-  buildBgRule(
-    '.reef-tile[data-kind="stone"][data-tier="2"] .tile-sprite',
-    stone21xWebp,
-    stone22xWebp,
-    stone21xAvif,
-    stone22xAvif,
-  ),
-  buildBgRule(
-    '.reef-tile[data-kind="stone"][data-tier="3"] .tile-sprite',
-    stone31xWebp,
-    stone32xWebp,
-    stone31xAvif,
-    stone32xAvif,
-  ),
-  buildBgRule(
-    '.reef-tile[data-kind="stone"][data-tier="4"] .tile-sprite',
-    stone41xWebp,
-    stone42xWebp,
-    stone41xAvif,
-    stone42xAvif,
-  ),
-  buildBgRule(
-    '.reef-tile[data-kind="raft"]:is([data-durability="1"], [data-durability="0"]) .tile-sprite',
-    raftWorn1xWebp,
-    raftWorn2xWebp,
-    raftWorn1xAvif,
-    raftWorn2xAvif,
-  ),
-  ...boatDefs.map(([dir, w1, w2, a1, a2]) =>
-    buildBgRule(`.player-boat[data-facing="${dir}"] .player-boat-hull`, w1, w2, a1, a2),
-  ),
-  `@media (min-width: 900px) {`,
-  buildDesktopHiResRule(".lagoon-aperture", lagoon2xWebp, lagoon2xAvif),
-  ...spriteDefs.map(([kind, , w2, , a2]) =>
-    buildDesktopHiResRule(`.reef-tile[data-kind="${kind}"] .tile-sprite`, w2, a2),
-  ),
-  buildDesktopHiResRule('.reef-tile[data-kind="stone"][data-tier="1"] .tile-sprite', stone12xWebp, stone12xAvif),
-  buildDesktopHiResRule('.reef-tile[data-kind="stone"][data-tier="2"] .tile-sprite', stone22xWebp, stone22xAvif),
-  buildDesktopHiResRule('.reef-tile[data-kind="stone"][data-tier="3"] .tile-sprite', stone32xWebp, stone32xAvif),
-  buildDesktopHiResRule('.reef-tile[data-kind="stone"][data-tier="4"] .tile-sprite', stone42xWebp, stone42xAvif),
-  buildDesktopHiResRule(
-    '.reef-tile[data-kind="raft"]:is([data-durability="1"], [data-durability="0"]) .tile-sprite',
-    raftWorn2xWebp,
-    raftWorn2xAvif,
-  ),
-  ...boatDefs.map(([dir, , w2, , a2]) =>
-    buildDesktopHiResRule(`.player-boat[data-facing="${dir}"] .player-boat-hull`, w2, a2),
-  ),
-  `}`,
-].join("\n");
+const assetCss = [lagoonRule, ...spriteCssRules, lagoonDesktopRule].join("\n");
 
 const dialogAttrs = { closedby: "any" } as Record<string, string>;
 const rulesInvokerAttrs = { commandfor: "rules-dialog", command: "show-modal" } as Record<string, string>;
