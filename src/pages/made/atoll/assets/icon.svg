@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="ph-bezel" x1="12%" y1="4%" x2="88%" y2="96%">
+      <stop offset="0%" stop-color="#f7fdff" />
+      <stop offset="48%" stop-color="#58c7f7" />
+      <stop offset="100%" stop-color="#0b5896" />
+    </linearGradient>
+    <radialGradient id="ph-lagoon" cx="34%" cy="26%" r="76%">
+      <stop offset="0%" stop-color="#96fdff" />
+      <stop offset="40%" stop-color="#11c3e8" />
+      <stop offset="80%" stop-color="#056eb2" />
+      <stop offset="100%" stop-color="#033d70" />
+    </radialGradient>
+    <linearGradient id="ph-sheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.5" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="ph-hull" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#ffd94a" />
+      <stop offset="55%" stop-color="#f59b0c" />
+      <stop offset="100%" stop-color="#b55400" />
+    </linearGradient>
+    <linearGradient id="ph-deck" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff48f" />
+      <stop offset="100%" stop-color="#ffca28" />
+    </linearGradient>
+    <clipPath id="ph-hex-clip">
+      <path d="M 29.4 7.5 Q 32 6 34.6 7.5 L 51.9 17.5 Q 54.5 19 54.5 22 L 54.5 42 Q 54.5 45 51.9 46.5 L 34.6 56.5 Q 32 58 29.4 56.5 L 12.1 46.5 Q 9.5 45 9.5 42 L 9.5 22 Q 9.5 19 12.1 17.5 Z" />
+    </clipPath>
+  </defs>
+
+  <!-- Machined Point-Top Hexagonal Outer Bezel -->
+  <path
+    d="M 28.5 4 Q 32 2 35.5 4 L 54.5 15 Q 58 17 58 21 L 58 43 Q 58 47 54.5 49 L 35.5 60 Q 32 62 28.5 60 L 9.5 49 Q 6 47 6 43 L 6 21 Q 6 17 9.5 15 Z"
+    fill="url(#ph-bezel)"
+    stroke="#041e3a"
+    stroke-width="2.4"
+  />
+
+  <!-- Sunlit Turquoise Lagoon Hex Core -->
+  <path
+    d="M 29.4 7.5 Q 32 6 34.6 7.5 L 51.9 17.5 Q 54.5 19 54.5 22 L 54.5 42 Q 54.5 45 51.9 46.5 L 34.6 56.5 Q 32 58 29.4 56.5 L 12.1 46.5 Q 9.5 45 9.5 42 L 9.5 22 Q 9.5 19 12.1 17.5 Z"
+    fill="url(#ph-lagoon)"
+    stroke="#03284d"
+    stroke-width="1.4"
+  />
+
+  <g clip-path="url(#ph-hex-clip)">
+    <!-- Subtle Frutiger-Aero Upper Dome Specular Highlight -->
+    <path d="M 8 26 C 18 16 46 16 56 26 L 56 6 L 8 6 Z" fill="url(#ph-sheen)" />
+
+    <!-- Sweeping Cyan & White Splash Wake Arc -->
+    <path
+      d="M 12 45 C 10 34 19 25 34 27 C 23 30 18 37 22 44 C 25 49 36 49 47 43 C 38 53 19 54 12 45 Z"
+      fill="#82f7ff"
+      fill-opacity="0.72"
+    />
+    <path
+      d="M 14.5 46.5 C 13 36.5 21.5 28.5 36.5 29.5 C 26.5 32.2 22 38.5 25.5 44.5 C 28.5 48.8 38.5 47.8 48.5 42 C 40 51.5 21.5 53.5 14.5 46.5 Z"
+      fill="#ffffff"
+    />
+    <path d="M 38 38.5 Q 46.5 36.2 51 40.2 Q 44.8 41.6 38.8 40.4 Z" fill="#ffffff" />
+
+    <!-- Boat Drop Shadow on Water -->
+    <path
+      d="M 22 35 Q 27 41.5 38 38.8 Q 48 35.5 52.5 23.5 Q 39 19 23.5 28 Z"
+      fill="#022042"
+      fill-opacity="0.38"
+    />
+
+    <!-- Yellow Motor Skiff: Hull & Deck -->
+    <path
+      d="M 51.5 21.5 Q 38.5 17 22.5 26.2 L 21 33.2 Q 26.2 39.2 37.2 36.6 Q 47 33.8 51.5 21.5 Z"
+      fill="url(#ph-hull)"
+      stroke="#06203d"
+      stroke-width="1.8"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M 49.4 22.4 Q 38.2 18.8 24.2 26.8 Q 27.6 31.4 36.2 29.8 Q 44.6 27.8 49.4 22.4 Z"
+      fill="url(#ph-deck)"
+    />
+
+    <!-- White Wheelhouse Cabin & Wraparound Navy Windshield -->
+    <path
+      d="M 28.2 26.6 L 29.4 17.6 Q 34.6 15.2 39.6 16.8 L 43 22.6 Q 37.2 27.8 28.2 26.6 Z"
+      fill="#ffffff"
+      stroke="#06203d"
+      stroke-width="1.6"
+      stroke-linejoin="round"
+    />
+    <path d="M 28.6 26.2 L 29.7 18.1 L 34.4 19.6 L 33.6 26.8 Z" fill="#d9ecff" />
+    <path
+      d="M 35 19.4 L 39.3 17.6 L 42.1 22.2 L 35.4 25.1 Z"
+      fill="#082446"
+    />
+    <path d="M 36.2 19.8 L 38.8 18.6 L 39.6 20 L 36.5 21.4 Z" fill="#7ef4ff" fill-opacity="0.75" />
+
+    <!-- Starboard Coral Lifebuoy Ring -->
+    <circle cx="33.5" cy="33.2" r="2.4" fill="none" stroke="#ff6b1a" stroke-width="1.6" />
+  </g>
+</svg>
