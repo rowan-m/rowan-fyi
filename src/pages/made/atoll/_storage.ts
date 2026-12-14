@@ -1,4 +1,4 @@
-import { compareRuns } from "./_engine";
+import { compareRuns, computeEfficiencyPct, computeSalvagedScore } from "./_engine";
 import { getPreviousUtcDate } from "./_prng";
 import type { GameState, PlannedMove, SavedDailyAttempt, SavedDailyRun, StoredStats } from "./_types";
 
@@ -10,9 +10,7 @@ export function createEmptyStats(): StoredStats {
     played: 0,
     escaped: 0,
     currentStreak: 0,
-    maxStreak: 0,
     bestScore: 0,
-    bestEfficiency: 0,
     lastCompletedDate: null,
     dailyRuns: {},
   };
@@ -134,10 +132,7 @@ export function loadStats(explicitStorage?: Storage): StoredStats {
       played: typeof parsed.played === "number" && parsed.played >= 0 ? parsed.played : 0,
       escaped: typeof parsed.escaped === "number" && parsed.escaped >= 0 ? parsed.escaped : 0,
       currentStreak: typeof parsed.currentStreak === "number" && parsed.currentStreak >= 0 ? parsed.currentStreak : 0,
-      maxStreak: typeof parsed.maxStreak === "number" && parsed.maxStreak >= 0 ? parsed.maxStreak : 0,
       bestScore: typeof parsed.bestScore === "number" && parsed.bestScore >= 0 ? parsed.bestScore : 0,
-      bestEfficiency:
-        typeof parsed.bestEfficiency === "number" && parsed.bestEfficiency >= 0 ? parsed.bestEfficiency : 0,
       lastCompletedDate:
         typeof parsed.lastCompletedDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastCompletedDate)
           ? parsed.lastCompletedDate
@@ -243,7 +238,6 @@ function persistAttempt(
   let played = stats.played;
   let escaped = stats.escaped;
   let currentStreak = stats.currentStreak;
-  let maxStreak = stats.maxStreak;
   let lastCompletedDate = stats.lastCompletedDate;
 
   const priorAttempts = existing?.attempts ?? [];
@@ -258,7 +252,6 @@ function persistAttempt(
     } else {
       currentStreak = 1;
     }
-    maxStreak = Math.max(stats.maxStreak, currentStreak);
     lastCompletedDate = dateStr;
   } else {
     const alreadyEscaped = priorAttempts.some((a) => a.status === "escaped");
@@ -283,9 +276,7 @@ function persistAttempt(
     played,
     escaped,
     currentStreak,
-    maxStreak,
     bestScore: Math.max(stats.bestScore, attempt.finalScore),
-    bestEfficiency: Math.max(stats.bestEfficiency, attempt.efficiencyPct),
     lastCompletedDate,
     dailyRuns: Object.fromEntries(runsMap),
   };
@@ -311,8 +302,7 @@ export function abandonDailyTry(state: GameState, explicitStorage?: Storage): St
   if (state.board.mode !== "daily" || state.status !== "playing" || state.moves.length === 0) {
     return loadStats(explicitStorage);
   }
-  const salvagedScore = Math.floor(state.rawPoints * 0.5);
-  const maxScore = state.board.solution.maxScore;
-  const efficiencyPct = maxScore > 0 ? Math.min(100, Math.round((salvagedScore / maxScore) * 100)) : 0;
+  const salvagedScore = computeSalvagedScore(state.rawPoints);
+  const efficiencyPct = computeEfficiencyPct(salvagedScore, state.board.solution.maxScore, 0);
   return persistAttempt(state, "stranded", salvagedScore, efficiencyPct, explicitStorage);
 }

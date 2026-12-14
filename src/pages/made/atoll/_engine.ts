@@ -1,36 +1,29 @@
 import {
+  HEX_DIRECTIONS,
   START_INDEX,
   axialToIndex,
   type BoardCell,
   type DiveStatus,
   type GameState,
   type GeneratedBoard,
-  type HexDirection,
   type LegalMove,
   type PlannedMove,
   type RunMetrics,
 } from "./_types";
 
-export interface HexDirectionSpec {
-  label: HexDirection;
-  dq: number;
-  dr: number;
+export function computeSalvagedScore(rawPoints: number): number {
+  return Math.floor(rawPoints * 0.5);
 }
 
-export const HEX_DIRECTIONS: readonly HexDirectionSpec[] = [
-  { label: "E", dq: 1, dr: 0 },
-  { label: "W", dq: -1, dr: 0 },
-  { label: "NE", dq: 1, dr: -1 },
-  { label: "SW", dq: -1, dr: 1 },
-  { label: "NW", dq: 0, dr: -1 },
-  { label: "SE", dq: 0, dr: 1 },
-];
+export function computeEfficiencyPct(score: number, maxScore: number, zeroMaxFallback = 100): number {
+  return maxScore > 0 ? Math.min(100, Math.round((score / maxScore) * 100)) : zeroMaxFallback;
+}
 
 /**
  * Finds all legal straight-ray hops matching cell.jump (or cell.jump ± 1 when a Wind Gust is armed).
  * Exact hops leap cleanly over intermediate open water or sunk hexes.
  */
-export function findMovesForCell(
+function findMovesForCell(
   cells: readonly BoardCell[],
   durability: readonly number[],
   cellIndex: number,
@@ -57,7 +50,6 @@ export function findMovesForCell(
       }
       moves.push({
         to,
-        direction: dir.label,
         distance: dist,
         usedGust: dist !== cell.jump,
       });
@@ -169,7 +161,7 @@ function resolvePostMoveStatus(
     return {
       status: "stranded",
       gustArmed: false,
-      finalScore: Math.floor(rawPoints * 0.5),
+      finalScore: computeSalvagedScore(rawPoints),
     };
   }
 
@@ -234,8 +226,7 @@ export function applyMove(state: GameState, targetIndex: number): GameState {
     nextGustsRemaining,
   );
 
-  const maxScore = state.board.solution.maxScore;
-  const efficiencyPct = maxScore > 0 ? Math.min(100, Math.round((resolution.finalScore / maxScore) * 100)) : 100;
+  const efficiencyPct = computeEfficiencyPct(resolution.finalScore, state.board.solution.maxScore);
 
   return {
     board: state.board,
@@ -338,4 +329,18 @@ export function plannedMovesToSegments(
     prev = step.to;
     return seg;
   });
+}
+
+/**
+ * Replays planned move destinations onto a fresh board state.
+ */
+export function replayPlannedMoves(board: GeneratedBoard, moves: readonly PlannedMove[]): GameState {
+  let sim = createGameState(board);
+  for (const step of moves) {
+    if (step.usedGust && !sim.gustArmed) {
+      sim = toggleWindGust(sim);
+    }
+    sim = applyMove(sim, step.to);
+  }
+  return sim;
 }

@@ -61,7 +61,6 @@ const spriteRulesInput: readonly [string, ImageMetadata][] = [
   ['.reef-tile[data-kind="beacon"] .tile-sprite, .legend-sprite[data-kind="beacon"]', beaconSrc],
   ['.reef-tile[data-kind="gem"] .tile-sprite, .legend-sprite[data-kind="gem"]', gemSrc],
   ['.reef-tile[data-kind="stone"][data-tier="1"] .tile-sprite', stone1Src],
-  ['.reef-tile[data-kind="stone"][data-tier="2"] .tile-sprite', stone2Src],
   ['.reef-tile[data-kind="stone"][data-tier="3"] .tile-sprite', stone3Src],
   ['.reef-tile[data-kind="stone"][data-tier="4"] .tile-sprite', stone4Src],
   ['.reef-tile[data-kind="raft"]:is([data-durability="1"], [data-durability="0"]) .tile-sprite', raftWornSrc],
@@ -126,7 +125,6 @@ const ASTROLABE_TICKS = Array.from({ length: 72 }, (_, idx) => {
   const rOut = 403;
   const rIn = isMajor ? 386 : 393;
   return {
-    deg,
     isMajor,
     stroke,
     x1: (420 + rIn * Math.cos(rad)).toFixed(2),
@@ -187,7 +185,6 @@ const HEX_AXIS_BARBS = [0, 60, 120, 180, 240, 300].map((deg) => {
 
         /* 1995 Encarta / Oceans Atlantic Atlas Palette */
         --abyss-deep: #021026;
-        --ocean-chart: #04254f;
         --cobalt-face: #0b3366;
         --cobalt-hover: #114382;
         --cobalt-pressed: #061f42;
@@ -306,11 +303,6 @@ const HEX_AXIS_BARBS = [0, 60, 120, 180, 240, 300].map((deg) => {
         padding: max(0.35rem, env(safe-area-inset-top, 0px)) max(0.45rem, env(safe-area-inset-right, 0px))
           max(0.4rem, env(safe-area-inset-bottom, 0px)) max(0.45rem, env(safe-area-inset-left, 0px));
         overflow-wrap: break-word;
-      }
-
-      img {
-        max-inline-size: 100%;
-        block-size: auto;
       }
 
       a,
@@ -967,12 +959,10 @@ const HEX_AXIS_BARBS = [0, 60, 120, 180, 240, 300].map((deg) => {
       }
 
       .reef-tile[data-kind="pier"][data-scout-target="true"]::after {
-        clip-path: var(--hex-valid-ring-poly);
         background-color: #fef08a;
       }
 
       .reef-tile[data-scout-target="true"][data-scout-gust="true"]::after {
-        clip-path: var(--hex-valid-ring-poly);
         background-color: #fde047;
       }
 
@@ -2172,8 +2162,6 @@ const HEX_AXIS_BARBS = [0, 60, 120, 180, 240, 300].map((deg) => {
           font-size: 0.72rem;
         }
         .signal-strip {
-          position: relative;
-          z-index: 6;
           margin-block-start: 0.1rem;
         }
         .totem-nav {
@@ -2428,7 +2416,7 @@ const HEX_AXIS_BARBS = [0, 60, 120, 180, 240, 300].map((deg) => {
           <span id="ghost-banner-text"></span>
         </div>
 
-        <div id="tide-barometer" class="tide-barometer chiseled-plaque">
+        <div class="tide-barometer chiseled-plaque">
           <span id="dive-pill" class="tide-chip">Try #1</span>
           <span class="tide-sep" aria-hidden="true">·</span>
           <span id="sails-pill" class="tide-sails">0 Hops</span>
@@ -2532,7 +2520,7 @@ const HEX_AXIS_BARBS = [0, 60, 120, 180, 240, 300].map((deg) => {
           </button>
         </div>
 
-        <div id="signal-strip" class="signal-strip" data-tone="neutral" hidden>
+        <div id="signal-strip" class="signal-strip" hidden>
           <span id="signal-text"></span>
         </div>
 
@@ -2760,7 +2748,7 @@ const HEX_AXIS_BARBS = [0, 60, 120, 180, 240, 300].map((deg) => {
           ><code id="receipt-code"></code></pre>
         </div>
 
-        <fieldset id="attempts-section" class="atlas-groupbox">
+        <fieldset class="atlas-groupbox">
           <legend id="attempts-legend">Chart Attempts</legend>
           <p id="attempts-empty" class="attempts-empty">
             No completed or active hops on this chart yet — launch your first dive!

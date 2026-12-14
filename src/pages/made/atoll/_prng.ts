@@ -3,7 +3,7 @@ import type { ReefConditionId, ReefConditionSpec } from "./_types";
 const EPOCH_UTC_MS = Date.UTC(2026, 11, 1); // 2026-12-01 = #1
 const MS_PER_DAY = 86_400_000;
 
-export const REEF_CONDITIONS: Record<ReefConditionId, ReefConditionSpec> = {
+const REEF_CONDITIONS: Record<ReefConditionId, ReefConditionSpec> = {
   "calm-lagoon": {
     id: "calm-lagoon",
     name: "Calm Lagoon",
@@ -90,7 +90,7 @@ export const REEF_CONDITIONS: Record<ReefConditionId, ReefConditionSpec> = {
   },
 };
 
-export const WEEKLY_CONDITION_ORDER: ReefConditionId[] = [
+const WEEKLY_CONDITION_ORDER: ReefConditionId[] = [
   "king-tide", // 0 = Sun
   "calm-lagoon", // 1 = Mon
   "twin-beacons", // 2 = Tue
@@ -133,10 +133,6 @@ export function createMulberry32(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-export function randInt(rng: () => number, minInclusive: number, maxInclusive: number): number {
-  return minInclusive + Math.floor(rng() * (maxInclusive - minInclusive + 1));
 }
 
 export function shuffleInPlace<T>(rng: () => number, items: T[]): T[] {

@@ -1,12 +1,15 @@
 import {
   applyMove,
   compareRuns,
+  computeEfficiencyPct,
+  computeSalvagedScore,
   createGameState,
   formatHaulHeading,
   getLegalMoves,
   getRankTitle,
   getScoutMovesFromTile,
   plannedMovesToSegments,
+  replayPlannedMoves,
   toggleWindGust,
 } from "./_engine";
 import { generateDailyBoard, generatePracticeBoard } from "./_generator";
@@ -73,7 +76,6 @@ interface UiRefs {
   newPracticeBtn: HTMLButtonElement;
   ghostBanner: HTMLElement;
   ghostBannerText: HTMLElement;
-  tideBarometer: HTMLElement;
   divePill: HTMLElement;
   sailsPill: HTMLElement;
   tideSep2: HTMLElement;
@@ -156,7 +158,6 @@ function collectUiRefs(): UiRefs {
     newPracticeBtn: getReqEl<HTMLButtonElement>("new-practice-btn"),
     ghostBanner: getReqEl<HTMLElement>("ghost-banner"),
     ghostBannerText: getReqEl<HTMLElement>("ghost-banner-text"),
-    tideBarometer: getReqEl<HTMLElement>("tide-barometer"),
     divePill: getReqEl<HTMLElement>("dive-pill"),
     sailsPill: getReqEl<HTMLElement>("sails-pill"),
     tideSep2: getReqEl<HTMLElement>("tide-sep-2"),
@@ -433,17 +434,6 @@ function createCurvedPathD(from: number, to: number, lateralShift: number): stri
   return `M ${p1.x} ${p1.y} Q ${mx} ${my} ${p2.x} ${p2.y}`;
 }
 
-function replayMovesOntoBoard(board: GeneratedBoard, moves: readonly PlannedMove[]): GameState {
-  let sim = createGameState(board);
-  for (const step of moves) {
-    if (step.usedGust && !sim.gustArmed) {
-      sim = toggleWindGust(sim);
-    }
-    sim = applyMove(sim, step.to);
-  }
-  return sim;
-}
-
 function describeGhostComparison(player: RunMetrics, ghost: GhostRun): string {
   const diff = player.finalScore - ghost.finalScore;
   if (diff > 0) {
@@ -533,7 +523,6 @@ class AtollApp {
 
   public mount(): void {
     this.buildGridDom();
-    this.syncInputModality("mouse");
     this.bindEvents();
     this.syncConditionSelector();
     this.render();
@@ -544,12 +533,12 @@ class AtollApp {
     saved: SavedDailyRun | null,
   ): { state: GameState; activeTry: number; displayedTry: number } {
     if (saved && saved.activeMoves.length > 0) {
-      const resumed = replayMovesOntoBoard(board, saved.activeMoves);
+      const resumed = replayPlannedMoves(board, saved.activeMoves);
       const tryNum = saved.activeTryNumber ?? Math.max(1, saved.totalTries);
       return { state: resumed, activeTry: tryNum, displayedTry: tryNum };
     }
     if (saved?.best) {
-      const bestState = replayMovesOntoBoard(board, saved.best.moves);
+      const bestState = replayPlannedMoves(board, saved.best.moves);
       return { state: bestState, activeTry: saved.totalTries + 1, displayedTry: saved.best.tryNumber };
     }
     return { state: createGameState(board), activeTry: 1, displayedTry: 1 };
@@ -716,6 +705,10 @@ class AtollApp {
     this.ui.reefGrid.addEventListener("keydown", (e) => this.handleGridKeyDown(e));
   }
 
+  private isTodayDaily(): boolean {
+    return this.state.board.mode === "daily" && this.state.board.dateStr === this.todayUtc;
+  }
+
   private getActiveDailyRun(): SavedDailyRun | null {
     if (this.state.board.mode !== "daily") return null;
     if (this.state.board.dateStr === this.todayUtc) {
@@ -727,12 +720,12 @@ class AtollApp {
   private getCurrentChartBest(): SavedDailyAttempt | null {
     const daily = this.getActiveDailyRun();
     if (daily?.best) return daily.best;
-    return this.state.board.mode === "daily" && this.state.board.dateStr === this.todayUtc ? null : this.practiceBest;
+    return this.isTodayDaily() ? null : this.practiceBest;
   }
 
   private getCurrentTotalTries(): number {
     const daily = this.getActiveDailyRun();
-    if (this.state.board.mode === "daily" && this.state.board.dateStr === this.todayUtc) {
+    if (this.isTodayDaily()) {
       return daily?.totalTries ?? 0;
     }
     return daily?.totalTries ?? this.practiceTotalTries;
@@ -740,7 +733,7 @@ class AtollApp {
 
   private getCurrentAttempts(): readonly SavedDailyAttempt[] | undefined {
     const daily = this.getActiveDailyRun();
-    if (this.state.board.mode === "daily" && this.state.board.dateStr === this.todayUtc) {
+    if (this.isTodayDaily()) {
       return daily?.attempts;
     }
     return daily?.attempts ?? this.practiceAttempts;
@@ -758,34 +751,30 @@ class AtollApp {
     return null;
   }
 
-  private handleResetDive(): void {
-    if (this.state.status !== STATUS_PLAYING || this.state.moves.length === 0) return;
-    this.clearTransientEffects();
-    this.feedbackNote = null;
-
-    if (this.state.board.mode === "daily" && this.state.board.dateStr === this.todayUtc) {
-      abandonDailyTry(this.state);
-      this.dailyRun = getSavedDailyRun(this.todayUtc);
-    } else if (this.state.board.mode === "practice") {
-      this.practiceTotalTries += 1;
-      const salvagedScore = Math.floor(this.state.rawPoints * 0.5);
-      const maxScore = this.state.board.solution.maxScore;
-      const efficiencyPct = maxScore > 0 ? Math.min(100, Math.round((salvagedScore / maxScore) * 100)) : 0;
-      const abandonedAttempt: SavedDailyAttempt = {
-        moves: this.state.moves.map((step) => ({ to: step.to, usedGust: step.usedGust })),
-        finalScore: salvagedScore,
-        hops: this.state.moves.length,
-        tryNumber: this.practiceTotalTries,
-        efficiencyPct,
-        status: STATUS_STRANDED,
-      };
-      this.practiceAttempts.push(abandonedAttempt);
-      if (!this.practiceBest || isBetterAttempt(abandonedAttempt, this.practiceBest)) {
-        this.practiceBest = abandonedAttempt;
-      }
+  private recordSessionAttempt(
+    finalScore: number,
+    efficiencyPct: number,
+    status: "escaped" | "stranded",
+  ): { tryNum: number; improved: boolean } {
+    this.practiceTotalTries += 1;
+    const tryNum = this.practiceTotalTries;
+    const attempt: SavedDailyAttempt = {
+      moves: this.state.moves.map((step) => ({ to: step.to, usedGust: step.usedGust })),
+      finalScore,
+      hops: this.state.moves.length,
+      tryNumber: tryNum,
+      efficiencyPct,
+      status,
+    };
+    this.practiceAttempts.push(attempt);
+    const improved = !this.practiceBest || isBetterAttempt(attempt, this.practiceBest);
+    if (improved) {
+      this.practiceBest = attempt;
     }
+    return { tryNum, improved };
+  }
 
-    const nextTry = this.getCurrentTotalTries() + 1;
+  private resetTryState(nextTry: number): void {
     this.state = createGameState(this.state.board);
     this.activeTryNumber = nextTry;
     this.displayedTryNumber = nextTry;
@@ -794,6 +783,24 @@ class AtollApp {
     this.scoutOriginIndex = null;
     this.focusedIndex = START_INDEX;
     this.boatFacing = "SE";
+  }
+
+  private handleResetDive(): void {
+    if (this.state.status !== STATUS_PLAYING || this.state.moves.length === 0) return;
+    this.clearTransientEffects();
+    this.feedbackNote = null;
+
+    if (this.isTodayDaily()) {
+      abandonDailyTry(this.state);
+      this.dailyRun = getSavedDailyRun(this.todayUtc);
+    } else {
+      const salvagedScore = computeSalvagedScore(this.state.rawPoints);
+      const efficiencyPct = computeEfficiencyPct(salvagedScore, this.state.board.solution.maxScore, 0);
+      this.recordSessionAttempt(salvagedScore, efficiencyPct, STATUS_STRANDED);
+    }
+
+    const nextTry = this.getCurrentTotalTries() + 1;
+    this.resetTryState(nextTry);
     this.ui.announcer.textContent = `Run abandoned — starting Try #${nextTry}.`;
     this.render();
   }
@@ -802,14 +809,7 @@ class AtollApp {
     this.clearTransientEffects();
     this.feedbackNote = null;
     const nextTry = this.getCurrentTotalTries() + 1;
-    this.state = createGameState(this.state.board);
-    this.activeTryNumber = nextTry;
-    this.displayedTryNumber = nextTry;
-    this.newBestNotice = false;
-    this.mobileArmedHopIndex = null;
-    this.scoutOriginIndex = null;
-    this.focusedIndex = START_INDEX;
-    this.boatFacing = "SE";
+    this.resetTryState(nextTry);
     this.showPlayerRoute = true;
     this.showGhostRoute = false;
     this.ui.announcer.textContent = `Starting Try #${nextTry}.`;
@@ -915,25 +915,16 @@ class AtollApp {
     );
   }
 
-  private syncInputModality(pointerType: string): void {
-    const isCoarse = window.matchMedia("(pointer: coarse)").matches;
-    if (pointerType === "touch" || pointerType === "pen") {
-      this.ui.reefGrid.dataset.modality = "touch";
-      return;
-    }
-    this.ui.reefGrid.dataset.modality = isCoarse ? "touch" : "mouse";
+  private isCoarseOrTouch(pointerType: string): boolean {
+    return pointerType === "touch" || pointerType === "pen" || window.matchMedia("(pointer: coarse)").matches;
   }
 
   private isTouchSession(): boolean {
-    return (
-      this.lastPointerType === "touch" ||
-      this.lastPointerType === "pen" ||
-      window.matchMedia("(pointer: coarse)").matches
-    );
+    return this.isCoarseOrTouch(this.lastPointerType);
   }
 
   private isTouchPointerEvent(e: PointerEvent): boolean {
-    return e.pointerType === "touch" || e.pointerType === "pen" || window.matchMedia("(pointer: coarse)").matches;
+    return this.isCoarseOrTouch(e.pointerType);
   }
 
   private isTouchInput(e: MouseEvent): boolean {
@@ -996,7 +987,6 @@ class AtollApp {
 
   private handleGridPointerDown(e: PointerEvent): void {
     this.lastPointerType = e.pointerType || "mouse";
-    this.syncInputModality(this.lastPointerType);
     if (this.lastPointerType !== "touch" && this.lastPointerType !== "pen") return;
     if (this.state.status !== STATUS_PLAYING) return;
 
@@ -1010,7 +1000,6 @@ class AtollApp {
     if (e.pointerType === "mouse") {
       if (window.matchMedia("(pointer: coarse)").matches) return;
       this.lastPointerType = "mouse";
-      this.syncInputModality("mouse");
       if (this.mobileArmedHopIndex !== null) {
         this.mobileArmedHopIndex = null;
         this.renderTiles();
@@ -1206,11 +1195,10 @@ class AtollApp {
 
     cellEl.querySelector(".haul-pop")?.remove();
     let text = "";
-    let tone = "neutral";
+    let tone: "good" | "boost" | "alert" = "good";
 
     if (stateAfter.status === STATUS_ESCAPED) {
       text = "BANKED!";
-      tone = "good";
     } else if (stateAfter.status === STATUS_STRANDED) {
       text = "STRANDED";
       tone = "alert";
@@ -1219,7 +1207,9 @@ class AtollApp {
       tone = "boost";
     } else if (step && step.pointsEarned > 0) {
       text = `+${step.pointsEarned}`;
-      tone = step.pointsEarned >= 150 ? "boost" : "good";
+      if (step.pointsEarned >= 150) {
+        tone = "boost";
+      }
     }
 
     if (!text) return;
@@ -1274,7 +1264,7 @@ class AtollApp {
   }
 
   private finalizeFinishedAttempt(): void {
-    if (this.state.board.mode === "daily" && this.state.board.dateStr === this.todayUtc) {
+    if (this.isTodayDaily()) {
       const prevBest = this.dailyRun?.best ?? null;
       recordDailyCompletion(this.state);
       this.dailyRun = getSavedDailyRun(this.todayUtc);
@@ -1285,24 +1275,14 @@ class AtollApp {
       return;
     }
 
-    this.practiceTotalTries += 1;
-    const tryNum = this.practiceTotalTries;
-    const attempt: SavedDailyAttempt = {
-      moves: this.state.moves.map((step) => ({ to: step.to, usedGust: step.usedGust })),
-      finalScore: this.state.finalScore,
-      hops: this.state.moves.length,
-      tryNumber: tryNum,
-      efficiencyPct: this.state.efficiencyPct,
-      status: this.state.status === STATUS_ESCAPED ? STATUS_ESCAPED : STATUS_STRANDED,
-    };
-    this.practiceAttempts.push(attempt);
-    const improved = !this.practiceBest || isBetterAttempt(attempt, this.practiceBest);
-    if (improved) {
-      this.practiceBest = attempt;
-    }
+    const { tryNum, improved } = this.recordSessionAttempt(
+      this.state.finalScore,
+      this.state.efficiencyPct,
+      this.state.status === STATUS_ESCAPED ? STATUS_ESCAPED : STATUS_STRANDED,
+    );
     this.displayedTryNumber = tryNum;
     this.newBestNotice = improved;
-    this.activeTryNumber = this.practiceTotalTries + 1;
+    this.activeTryNumber = tryNum + 1;
   }
 
   private commitMove(targetIndex: number): void {
@@ -1330,7 +1310,7 @@ class AtollApp {
     this.announceMoveResult(targetIndex);
 
     if (this.state.status === STATUS_PLAYING) {
-      if (this.state.board.mode === "daily" && this.state.board.dateStr === this.todayUtc) {
+      if (this.isTodayDaily()) {
         const updated = recordDailyProgress(this.state);
         if (updated) {
           this.dailyRun = updated;
@@ -1600,7 +1580,7 @@ class AtollApp {
       this.ui.statMultiplier.hidden = true;
     }
 
-    const pct = maxScore > 0 ? Math.min(100, Math.round((this.state.finalScore / maxScore) * 100)) : 100;
+    const pct = computeEfficiencyPct(this.state.finalScore, maxScore);
     this.ui.haulProgressBar.value = pct;
     this.ui.haulProgressBar.setAttribute(
       "aria-valuetext",
@@ -1734,10 +1714,7 @@ class AtollApp {
     btn.dataset.jump = String(cell.jump);
     btn.dataset.durability = String(dur);
     btn.dataset.sunk = sunk ? ATTR_TRUE : ATTR_FALSE;
-    btn.dataset.visited = visited ? ATTR_TRUE : ATTR_FALSE;
     btn.dataset.current = isCurrent ? ATTR_TRUE : ATTR_FALSE;
-    btn.dataset.legal = legalMove !== undefined ? ATTR_TRUE : ATTR_FALSE;
-    btn.dataset.gustMove = legalMove?.usedGust ? ATTR_TRUE : ATTR_FALSE;
     btn.dataset.armedHop = isArmedHop ? ATTR_TRUE : ATTR_FALSE;
     btn.dataset.scoutOrigin = isScoutOrigin ? ATTR_TRUE : ATTR_FALSE;
     btn.dataset.scoutTarget = scoutMove !== undefined ? ATTR_TRUE : ATTR_FALSE;
@@ -1930,8 +1907,6 @@ class AtollApp {
     this.ui.postDiveBar.hidden = !finished;
     if (!finished) return;
 
-    this.ui.nextDiveBtn.hidden = false;
-    this.ui.nextDiveBtn.textContent = "Try Again";
     this.ui.togglePlayerRouteBtn.setAttribute(ATTR_ARIA_PRESSED, this.showPlayerRoute ? ATTR_TRUE : ATTR_FALSE);
 
     const ghostMatches = this.matchesActiveGhost();
@@ -1956,7 +1931,7 @@ class AtollApp {
 
     if (best) {
       return {
-        shareState: replayMovesOntoBoard(this.state.board, best.moves),
+        shareState: replayPlannedMoves(this.state.board, best.moves),
         tryNumber: best.tryNumber,
         totalTries: Math.max(best.tryNumber, totalTries),
         attempts,
@@ -2190,7 +2165,6 @@ class AtollApp {
     delete this.ui.shareStatus.dataset.tone;
     this.ui.resultsDiveSection.hidden = !hasCompletedRecord;
     this.ui.resultsNextBtn.hidden = this.state.status === STATUS_PLAYING && this.state.moves.length === 0;
-    this.ui.resultsNextBtn.textContent = "Try Again";
 
     if (hasCompletedRecord) {
       const { shareState, tryNumber, totalTries } = this.resolveShareTargetState();

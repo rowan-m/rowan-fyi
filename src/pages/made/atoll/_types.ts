@@ -1,9 +1,17 @@
-export const HEX_RADIUS = 3;
-export const ROW_LABELS = ["A", "B", "C", "D", "E", "F", "G"] as const;
+const HEX_RADIUS = 3;
 export const ROW_SIZES = [4, 5, 6, 7, 6, 5, 4] as const;
 export const TOTAL_CELLS = 37;
 export const START_INDEX = 18;
 export const PIER_INDICES = [0, 3, 33, 36] as const;
+
+export const HEX_DIRECTIONS: readonly { dq: number; dr: number }[] = [
+  { dq: 1, dr: 0 },
+  { dq: -1, dr: 0 },
+  { dq: 1, dr: -1 },
+  { dq: -1, dr: 1 },
+  { dq: 0, dr: -1 },
+  { dq: 0, dr: 1 },
+];
 
 export type HexDirection = "E" | "W" | "NE" | "SW" | "NW" | "SE";
 
@@ -13,7 +21,6 @@ export interface HexCoord {
   r: number;
   row: number;
   col: number;
-  coordLabel: string;
 }
 
 const AXIAL_KEY_TO_INDEX = new Map<string, number>();
@@ -21,14 +28,12 @@ const hexCoordsList: HexCoord[] = [];
 
 for (let r = -HEX_RADIUS; r <= HEX_RADIUS; r++) {
   const row = r + HEX_RADIUS;
-  const rowLabel = ROW_LABELS.at(row) ?? "?";
   const qMin = Math.max(-HEX_RADIUS, -HEX_RADIUS - r);
   const qMax = Math.min(HEX_RADIUS, HEX_RADIUS - r);
   let col = 0;
   for (let q = qMin; q <= qMax; q++, col++) {
     const index = hexCoordsList.length;
-    const coordLabel = `${rowLabel}${col + 1}`;
-    hexCoordsList.push({ index, q, r, row, col, coordLabel });
+    hexCoordsList.push({ index, q, r, row, col });
     AXIAL_KEY_TO_INDEX.set(`${q},${r}`, index);
   }
 }
@@ -91,7 +96,6 @@ export interface BoardCell {
   r: number;
   row: number;
   col: number;
-  coordLabel: string;
   kind: CellKind;
   jump: number;
   points: number;
@@ -114,7 +118,6 @@ export interface MoveStep {
 
 export interface LegalMove {
   to: number;
-  direction: HexDirection;
   distance: number;
   usedGust: boolean;
 }
@@ -126,7 +129,6 @@ export interface BoardSolution {
   minEscapeJumps: number;
   safeBailoutScore: number;
   escapeRouteCount: number;
-  strandedTrapCount: number;
 }
 
 export interface GeneratedBoard {
@@ -188,9 +190,7 @@ export interface StoredStats {
   played: number;
   escaped: number;
   currentStreak: number;
-  maxStreak: number;
   bestScore: number;
-  bestEfficiency: number;
   lastCompletedDate: string | null;
   dailyRuns: Record<string, SavedDailyRun>;
 }
@@ -205,7 +205,3 @@ export const CELL_POINTS: Record<CellKind, number> = {
   pearl: 60,
   gem: 150,
 };
-
-export function coordForIndex(index: number): string {
-  return HEX_COORDS.at(index)?.coordLabel ?? "?";
-}

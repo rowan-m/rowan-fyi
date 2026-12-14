@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   applyMove,
   compareRuns,
+  computeEfficiencyPct,
+  computeSalvagedScore,
   createGameState,
   formatHaulHeading,
   getLegalMoves,
   getRankTitle,
   getScoutMovesFromTile,
   plannedMovesToSegments,
+  replayPlannedMoves,
   toggleWindGust,
 } from "./_engine";
 import { generateDailyBoard, generatePracticeBoard, solveBoard } from "./_generator";
@@ -49,24 +52,11 @@ import {
   START_INDEX,
   TOTAL_CELLS,
   axialToIndex,
-  coordForIndex,
   hexLineRelation,
   type BoardCell,
   type GeneratedBoard,
   type MoveStep,
-  type PlannedMove,
 } from "./_types";
-
-function replayMoves(board: GeneratedBoard, moves: readonly PlannedMove[]) {
-  let state = createGameState(board);
-  for (const step of moves) {
-    if (step.usedGust && !state.gustArmed) {
-      state = toggleWindGust(state);
-    }
-    state = applyMove(state, step.to);
-  }
-  return state;
-}
 
 const SAMPLE_DATE = "2026-12-12";
 const FRIDAY_DATE = "2026-12-11";
@@ -93,7 +83,6 @@ function makeSyntheticBoard(
       r: coord.r,
       row: coord.row,
       col: coord.col,
-      coordLabel: coord.coordLabel,
       kind: defaultKind,
       jump: isPier ? 0 : 1,
       points: isPier || isStart ? 0 : CELL_POINTS.stone,
@@ -128,7 +117,6 @@ function makeSyntheticBoard(
       minEscapeJumps: 2,
       safeBailoutScore: 100,
       escapeRouteCount: 1,
-      strandedTrapCount: 0,
     },
   };
 }
@@ -159,17 +147,23 @@ describe("Atoll Hex Geometry & Axial Coordinates (_types.ts)", () => {
   it("models a 37-hex radius-3 lagoon with D4 center start and 4 corner piers", () => {
     expect(TOTAL_CELLS).toBe(37);
     expect(HEX_COORDS).toHaveLength(37);
-    expect(coordForIndex(START_INDEX)).toBe("D4");
-    expect(PIER_INDICES.map(coordForIndex)).toEqual(["A1", "A4", "G1", "G4"]);
+    expect(HEX_COORDS.at(START_INDEX)).toEqual({ index: 18, q: 0, r: 0, row: 3, col: 3 });
+    expect(PIER_INDICES.map((i) => [HEX_COORDS.at(i)?.row, HEX_COORDS.at(i)?.col])).toEqual([
+      [0, 0],
+      [0, 3],
+      [6, 0],
+      [6, 3],
+    ]);
 
     expect(axialToIndex(0, 0)).toBe(START_INDEX);
     expect(axialToIndex(3, 0)).toBe(21);
-    expect(coordForIndex(21)).toBe("D7");
+    expect(HEX_COORDS.at(21)).toMatchObject({ row: 3, col: 6 });
     expect(axialToIndex(4, 0)).toBeUndefined();
 
     expect(hexLineRelation(START_INDEX, 5)).toEqual({ onAxis: true, distance: 2, direction: "NW" });
     expect(hexLineRelation(START_INDEX, 2)).toEqual({ onAxis: false, distance: 3, direction: null });
     expect(hexLineRelation(START_INDEX, START_INDEX)).toEqual({ onAxis: false, distance: 0, direction: null });
+    expect(hexLineRelation(-1, 99)).toEqual({ onAxis: false, distance: 0, direction: null });
   });
 });
 
@@ -242,7 +236,7 @@ describe("Atoll Generator & Exact Solver (_generator.ts)", () => {
       expect(board.solution.escapeRouteCount).toBeGreaterThanOrEqual(2);
       expect(board.solution.optimalMoves).toHaveLength(board.solution.minHopsForMax);
 
-      const finalState = replayMoves(board, board.solution.optimalMoves);
+      const finalState = replayPlannedMoves(board, board.solution.optimalMoves);
       expect(finalState.status).toBe("escaped");
       expect(finalState.finalScore).toBe(board.solution.maxScore);
       expect(finalState.efficiencyPct).toBe(100);
@@ -258,7 +252,7 @@ describe("Atoll Generator & Exact Solver (_generator.ts)", () => {
     expect(practiceA.condition.windGusts).toBe(2);
     expect(practiceB.cells.filter((c) => c.kind === "raft")).toHaveLength(4);
 
-    const solvedState = replayMoves(practiceA, practiceA.solution.optimalMoves);
+    const solvedState = replayPlannedMoves(practiceA, practiceA.solution.optimalMoves);
     expect(solvedState.status).toBe("escaped");
     expect(solvedState.finalScore).toBe(practiceA.solution.maxScore);
   });
@@ -377,7 +371,7 @@ describe("Atoll Exact-Jump Game Engine (_engine.ts)", () => {
 describe("Atoll Social Share & v4 Ghost Verification (_share.ts)", () => {
   it("formats spoiler-free receipts and verifies round-tripped v4 Ghost-Run tokens", () => {
     const board = generateDailyBoard(FRIDAY_DATE);
-    const solved = replayMoves(board, board.solution.optimalMoves);
+    const solved = replayPlannedMoves(board, board.solution.optimalMoves);
     const shareUrl = buildGhostChallengeUrl("https://rowan.fyi/made/atoll/", solved, 2, 3);
     expect(shareUrl).toBeDefined();
 
@@ -438,7 +432,7 @@ describe("Atoll Social Share & v4 Ghost Verification (_share.ts)", () => {
 
   it("rejects tampered ghost tokens and impossible all-water boards", () => {
     const board = generateDailyBoard(SAMPLE_DATE);
-    const solved = replayMoves(board, board.solution.optimalMoves);
+    const solved = replayPlannedMoves(board, board.solution.optimalMoves);
     const token = encodeGhostRun(solved, 1, 1);
 
     const lastChar = token.at(-1) === "A" ? "B" : "A";
@@ -484,7 +478,7 @@ describe("Atoll Unlimited Multi-Try Storage (_storage.ts)", () => {
     expect(runAfterTry1?.best?.status).toBe("stranded");
 
     // Try 2: Escapes with optimal route (Try #2)
-    const optimalRun = replayMoves(dayBoard, dayBoard.solution.optimalMoves);
+    const optimalRun = replayPlannedMoves(dayBoard, dayBoard.solution.optimalMoves);
     const statsAfterTry2 = recordDailyCompletion(optimalRun, mock);
     expect(statsAfterTry2.played).toBe(1);
     expect(statsAfterTry2.escaped).toBe(1);
@@ -502,7 +496,7 @@ describe("Atoll Unlimited Multi-Try Storage (_storage.ts)", () => {
 
     // Next UTC day increments streak
     const day2Board = generateDailyBoard(SAMPLE_DATE);
-    const day2Run = replayMoves(day2Board, day2Board.solution.optimalMoves);
+    const day2Run = replayPlannedMoves(day2Board, day2Board.solution.optimalMoves);
     const statsDay2 = recordDailyCompletion(day2Run, mock);
     expect(statsDay2.played).toBe(2);
     expect(statsDay2.currentStreak).toBe(2);
@@ -529,10 +523,24 @@ describe("Atoll Unlimited Multi-Try Storage (_storage.ts)", () => {
     expect([...seenTiers].sort((a, b) => a - b)).toEqual([1, 2, 3, 4]);
   });
 
-  it("formats archival haul headings for playing, escaped, and stranded states", () => {
+  it("computes salvage/efficiency math and maps all rank title & haul heading tiers", () => {
     expect(formatHaulHeading("playing")).toBe("Haul");
     expect(formatHaulHeading("escaped")).toBe("Banked");
     expect(formatHaulHeading("stranded")).toBe("Salvaged");
+
+    expect(computeSalvagedScore(151)).toBe(75);
+    expect(computeEfficiencyPct(850, 1000)).toBe(85);
+    expect(computeEfficiencyPct(1200, 1000)).toBe(100);
+    expect(computeEfficiencyPct(50, 0)).toBe(100);
+    expect(computeEfficiencyPct(50, 0, 0)).toBe(0);
+
+    expect(getRankTitle("playing", 50).title).toBe("Sailing");
+    expect(getRankTitle("escaped", 100).title).toBe("Reef Sovereign");
+    expect(getRankTitle("escaped", 85).title).toBe("Master Navigator");
+    expect(getRankTitle("escaped", 65).title).toBe("Deep Diver");
+    expect(getRankTitle("escaped", 40).title).toBe("Reef Comber");
+    expect(getRankTitle("escaped", 15).title).toBe("Shore Wader");
+    expect(getRankTitle("stranded", 90).title).toBe("Stranded at Sea");
   });
 
   it("converts previous try moves into directed route segments for multi-try overlays", () => {
@@ -545,7 +553,7 @@ describe("Atoll Unlimited Multi-Try Storage (_storage.ts)", () => {
     abandonDailyTry(afterHop1, mock);
 
     // Completed Try #2 retains optimal route moves for Try #3 Prev Route toggle
-    const optimalRun = replayMoves(board, board.solution.optimalMoves);
+    const optimalRun = replayPlannedMoves(board, board.solution.optimalMoves);
     recordDailyCompletion(optimalRun, mock);
 
     const saved = getSavedDailyRun(SAMPLE_DATE, mock);
@@ -607,7 +615,7 @@ describe("Atoll Unlimited Multi-Try Storage (_storage.ts)", () => {
     ).toBe("https://preview-42.europe-west1.run.app/made/atoll/");
 
     const dailyBoard = generateDailyBoard(FRIDAY_DATE);
-    const dailySolved = replayMoves(dailyBoard, dailyBoard.solution.optimalMoves);
+    const dailySolved = replayPlannedMoves(dailyBoard, dailyBoard.solution.optimalMoves);
     const dailyToken = encodeGhostRun(dailySolved, 2, 4);
     expect(dailyToken.startsWith("v5_")).toBe(true);
 
@@ -624,7 +632,7 @@ describe("Atoll Unlimited Multi-Try Storage (_storage.ts)", () => {
 
     // Practice boards still produce verified v4 tokens
     const practiceBoard = generatePracticeBoard("practice-share-seed", "calm-lagoon");
-    const practiceSolved = replayMoves(practiceBoard, practiceBoard.solution.optimalMoves);
+    const practiceSolved = replayPlannedMoves(practiceBoard, practiceBoard.solution.optimalMoves);
     const practiceToken = encodeGhostRun(practiceSolved, 1, 1);
     expect(practiceToken.startsWith("v5_")).toBe(false);
     expect(decodeAndVerifyGhostRun(practiceToken)?.mode).toBe("practice");
@@ -654,7 +662,7 @@ describe("Atoll Unlimited Multi-Try Storage (_storage.ts)", () => {
     for (let day = 7; day <= 13; day++) {
       const utcDate = `2026-12-${String(day).padStart(2, "0")}`;
       const board = generateDailyBoard(utcDate);
-      const solved = replayMoves(board, board.solution.optimalMoves);
+      const solved = replayPlannedMoves(board, board.solution.optimalMoves);
       const url = buildGhostChallengeUrl(DEFAULT_ATOLL_URL, solved, 2, 4);
       const receipt = formatShareReceipt(solved, { shareUrl: url, tryNumber: 2, totalTries: 4 });
       expect(countGraphemes(receipt)).toBeLessThanOrEqual(BLUESKY_MAX_GRAPHEMES);
@@ -667,7 +675,7 @@ describe("Atoll Unlimited Multi-Try Storage (_storage.ts)", () => {
 
     // Practice mode with full v4 token URL stays within budget
     const practiceBoard = generatePracticeBoard("bluesky-practice-seed", "trade-winds");
-    const practiceSolved = replayMoves(practiceBoard, practiceBoard.solution.optimalMoves);
+    const practiceSolved = replayPlannedMoves(practiceBoard, practiceBoard.solution.optimalMoves);
     const practiceUrl = buildGhostChallengeUrl(DEFAULT_ATOLL_URL, practiceSolved, 1, 1);
     const practiceReceipt = formatShareReceipt(practiceSolved, { shareUrl: practiceUrl });
     expect(countGraphemes(practiceReceipt)).toBeLessThanOrEqual(BLUESKY_MAX_GRAPHEMES);
@@ -676,7 +684,7 @@ describe("Atoll Unlimited Multi-Try Storage (_storage.ts)", () => {
 
     // Escape score tiers: >= 80%, >= 45%, < 45%
     const daily = generateDailyBoard(FRIDAY_DATE);
-    const solvedDaily = replayMoves(daily, daily.solution.optimalMoves);
+    const solvedDaily = replayPlannedMoves(daily, daily.solution.optimalMoves);
     const highTier = formatShareReceipt({
       ...solvedDaily,
       finalScore: 850,

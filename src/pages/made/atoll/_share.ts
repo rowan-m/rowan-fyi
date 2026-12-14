@@ -1,6 +1,6 @@
 import { applyMove, compareRuns, createGameState, getLegalMoves, toggleWindGust } from "./_engine";
 import { generateDailyBoard, generatePracticeBoard } from "./_generator";
-import { fnv1aHash, parseUtcDateMs, REEF_CONDITION_LIST, REEF_CONDITIONS } from "./_prng";
+import { fnv1aHash, parseUtcDateMs, REEF_CONDITION_LIST } from "./_prng";
 import {
   TOTAL_CELLS,
   type BoardCell,
@@ -15,7 +15,7 @@ import {
 export const DEFAULT_ATOLL_URL = "https://rowan.fyi/made/atoll/";
 
 const BASE62_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-const VALID_CONDITION_IDS = new Set<string>(Object.keys(REEF_CONDITIONS));
+const VALID_CONDITION_IDS = new Set<string>(REEF_CONDITION_LIST.map((c) => c.id));
 
 export interface ShareReceiptOptions {
   shareUrl?: string;
@@ -367,7 +367,7 @@ function parseTryCounts(rawTry: string, rawTotal: string): { tryNumber: number; 
 function replayAndVerifyGhostMoves(
   board: ReturnType<typeof generateDailyBoard>,
   moves: readonly PlannedMove[],
-): GameState | null {
+): (GameState & { status: "escaped" | "stranded" }) | null {
   let sim = createGameState(board);
   for (const step of moves) {
     if (sim.status !== "playing") return null;
@@ -386,7 +386,43 @@ function replayAndVerifyGhostMoves(
     sim = nextSim;
   }
 
-  return sim.status === "escaped" || sim.status === "stranded" ? sim : null;
+  if (sim.status === "escaped" || sim.status === "stranded") {
+    return { ...sim, status: sim.status };
+  }
+  return null;
+}
+
+function verifyDecodedGhostPayload(
+  mode: "daily" | "practice",
+  seedKey: string,
+  conditionId: ReefConditionId,
+  counts: { tryNumber: number; totalTries: number },
+  encodedMoves: string,
+): GhostRun | null {
+  const moves = parseEncodedMoves(encodedMoves);
+  if (!moves) return null;
+
+  const board = mode === "daily" ? generateDailyBoard(seedKey) : generatePracticeBoard(seedKey, conditionId);
+  if (mode === "daily" && board.condition.id !== conditionId) {
+    return null;
+  }
+
+  const sim = replayAndVerifyGhostMoves(board, moves);
+  if (!sim) {
+    return null;
+  }
+
+  return {
+    mode,
+    seedKey,
+    conditionId,
+    moves,
+    finalScore: sim.finalScore,
+    hops: sim.moves.length,
+    tryNumber: counts.tryNumber,
+    totalTries: counts.totalTries,
+    status: sim.status,
+  };
 }
 
 function decodeV5DailyGhostRun(token: string): GhostRun | null {
@@ -408,28 +444,7 @@ function decodeV5DailyGhostRun(token: string): GhostRun | null {
   const expectedTag = (fnv1aHash(body) & 0xffff).toString(16).padStart(4, "0");
   if (tag !== expectedTag) return null;
 
-  const moves = parseEncodedMoves(encodedMoves);
-  if (!moves) return null;
-
-  const board = generateDailyBoard(seedKey);
-  if (board.condition.id !== conditionSpec.id) return null;
-
-  const sim = replayAndVerifyGhostMoves(board, moves);
-  if (!sim || (sim.status !== "escaped" && sim.status !== "stranded")) {
-    return null;
-  }
-
-  return {
-    mode: "daily",
-    seedKey,
-    conditionId: conditionSpec.id,
-    moves,
-    finalScore: sim.finalScore,
-    hops: sim.moves.length,
-    tryNumber: counts.tryNumber,
-    totalTries: counts.totalTries,
-    status: sim.status,
-  };
+  return verifyDecodedGhostPayload("daily", seedKey, conditionSpec.id, counts, encodedMoves);
 }
 
 function decodeV4GhostRun(token: string): GhostRun | null {
@@ -458,31 +473,8 @@ function decodeV4GhostRun(token: string): GhostRun | null {
     return null;
   }
 
-  const moves = parseEncodedMoves(encodedMoves);
-  if (!moves) return null;
-
   const mode = modeChar === "D" ? "daily" : "practice";
-  const board = mode === "daily" ? generateDailyBoard(seedKey) : generatePracticeBoard(seedKey, conditionId);
-  if (mode === "daily" && board.condition.id !== conditionId) {
-    return null;
-  }
-
-  const sim = replayAndVerifyGhostMoves(board, moves);
-  if (!sim || (sim.status !== "escaped" && sim.status !== "stranded")) {
-    return null;
-  }
-
-  return {
-    mode,
-    seedKey,
-    conditionId,
-    moves,
-    finalScore: sim.finalScore,
-    hops: sim.moves.length,
-    tryNumber: counts.tryNumber,
-    totalTries: counts.totalTries,
-    status: sim.status,
-  };
+  return verifyDecodedGhostPayload(mode, seedKey, conditionId, counts, encodedMoves);
 }
 
 /**

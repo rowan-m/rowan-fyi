@@ -1,4 +1,3 @@
-import { HEX_DIRECTIONS } from "./_engine";
 import {
   createMulberry32,
   fnv1aHash,
@@ -10,6 +9,7 @@ import {
 import {
   CELL_POINTS,
   HEX_COORDS,
+  HEX_DIRECTIONS,
   PIER_INDICES,
   START_INDEX,
   TOTAL_CELLS,
@@ -67,19 +67,13 @@ const RING3_JUMPS = [1, 2, 3, 3, 4] as const;
 
 function pointsForKind(kind: CellKind): number {
   switch (kind) {
-    case "stone":
-      return CELL_POINTS.stone;
-    case "raft":
-      return CELL_POINTS.raft;
     case "pearl":
       return CELL_POINTS.pearl;
     case "gem":
       return CELL_POINTS.gem;
     case "beacon":
       return CELL_POINTS.beacon;
-    case "start":
-    case "pier":
-    case "water":
+    default:
       return 0;
   }
 }
@@ -109,11 +103,8 @@ function pickFromPool<T>(rng: () => number, pool: readonly T[], fallback: T): T 
   return pool.at(Math.floor(rng() * pool.length)) ?? fallback;
 }
 
-function chooseJumpValue(rng: () => number, kind: CellKind, distFromCenter: number): number {
-  if (kind === "pier" || kind === "water") {
-    return 0;
-  }
-  if (kind === "start" || distFromCenter === 0) {
+function chooseJumpValue(rng: () => number, distFromCenter: number): number {
+  if (distFromCenter === 0) {
     return pickFromPool(rng, START_JUMPS, 2);
   }
   if (distFromCenter === 1) {
@@ -237,7 +228,6 @@ function buildCandidateCells(rng: () => number, condition: ReefConditionSpec): B
         r: coord.r,
         row: coord.row,
         col: coord.col,
-        coordLabel: coord.coordLabel,
         kind: "pier",
         jump: 0,
         points: 0,
@@ -251,9 +241,8 @@ function buildCandidateCells(rng: () => number, condition: ReefConditionSpec): B
         r: coord.r,
         row: coord.row,
         col: coord.col,
-        coordLabel: coord.coordLabel,
         kind: "start",
-        jump: chooseJumpValue(rng, "start", 0),
+        jump: chooseJumpValue(rng, 0),
         points: 0,
         maxDurability: 1,
       };
@@ -265,7 +254,6 @@ function buildCandidateCells(rng: () => number, condition: ReefConditionSpec): B
         r: coord.r,
         row: coord.row,
         col: coord.col,
-        coordLabel: coord.coordLabel,
         kind: "water",
         jump: 0,
         points: 0,
@@ -275,14 +263,13 @@ function buildCandidateCells(rng: () => number, condition: ReefConditionSpec): B
 
     const kind = kindByIndex.get(i) ?? "stone";
     const distFromCenter = hexDistanceFromCenter(coord.q, coord.r);
-    const jump = chooseJumpValue(rng, kind, distFromCenter);
+    const jump = chooseJumpValue(rng, distFromCenter);
     return {
       index: i,
       q: coord.q,
       r: coord.r,
       row: coord.row,
       col: coord.col,
-      coordLabel: coord.coordLabel,
       kind,
       jump,
       points: pointsForKind(kind),
@@ -335,7 +322,6 @@ interface SolverWorkspace {
   minEscapeJumps: number;
   safeBailoutScore: number;
   escapeRouteCount: number;
-  strandedTrapCount: number;
 }
 
 function populateEdgesForCell(
@@ -793,7 +779,6 @@ function scoutEarlyBoard(
   depth: number,
 ): void {
   if (ws.nodesVisited >= MAX_SCOUT_NODES || depth >= 4) {
-    if (depth >= 4 && rawPoints >= 80) ws.strandedTrapCount++;
     return;
   }
   ws.nodesVisited++;
@@ -802,7 +787,6 @@ function scoutEarlyBoard(
   const count = collectOrderedMoves(ws, pos, gustsLeft, rawPoints, depth);
 
   if (count === 0) {
-    if (rawPoints >= 80) ws.strandedTrapCount++;
     restoreCurrentDurability(ws, pos, posDur);
     return;
   }
@@ -950,7 +934,6 @@ function dfsStepNext(
 ): void {
   const viable = computeViableStats(ws, pos, gustsLeft);
   if (!viable.canReachPier) {
-    if (rawPoints >= 80) ws.strandedTrapCount++;
     return;
   }
 
@@ -966,7 +949,6 @@ function dfsStepNext(
   const count = collectOrderedMoves(ws, pos, gustsLeft, rawPoints, depth);
 
   if (count === 0) {
-    if (rawPoints >= 80) ws.strandedTrapCount++;
     restoreCurrentDurability(ws, pos, posDur);
     return;
   }
@@ -1070,7 +1052,6 @@ export function solveBoard(
     minEscapeJumps: Infinity,
     safeBailoutScore: 0,
     escapeRouteCount: 0,
-    strandedTrapCount: 0,
   };
 
   scoutEarlyBoard(ws, START_INDEX, 0, 0, windGusts, 0);
@@ -1090,7 +1071,6 @@ export function solveBoard(
     minEscapeJumps: ws.minEscapeJumps,
     safeBailoutScore: ws.safeBailoutScore,
     escapeRouteCount: ws.escapeRouteCount,
-    strandedTrapCount: ws.strandedTrapCount,
   };
 }
 
