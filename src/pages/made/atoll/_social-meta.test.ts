@@ -64,6 +64,31 @@ describe("Atoll social sharing card and metadata", () => {
     expect(extractMetaContent(html, "name", "twitter:title")).toBe("Atoll — Daily Hexagonal Lagoon Puzzle");
     expect(twitterImage).toBe(ogImage);
     expect(twitterAlt).toBe(ogAlt);
+    expect(html).toContain('rel="manifest" href="/made/atoll/manifest.json"');
+    expect(extractMetaContent(html, "name", "theme-color")).toBe("#021026");
     expect(html.match(/class="reef-tile"/g)).toHaveLength(37);
+  });
+
+  it("serves a valid installable web app manifest with 192px and 512px PNG icons", async () => {
+    const { GET } = await import("./manifest.json");
+    const response = await GET({} as Parameters<typeof GET>[0]);
+    expect(response.headers.get("Content-Type")).toContain("application/manifest+json");
+    const manifest = (await response.json()) as {
+      id: string;
+      name: string;
+      start_url: string;
+      scope: string;
+      display: string;
+      icons: { sizes: string; type: string; src: string }[];
+    };
+    expect(manifest).toMatchObject({
+      id: "/made/atoll/",
+      name: "Atoll",
+      start_url: "/made/atoll/",
+      scope: "/made/atoll/",
+      display: "standalone",
+    });
+    expect(manifest.icons.some((i) => i.sizes === "192x192" && i.type === "image/png" && i.src.length > 0)).toBe(true);
+    expect(manifest.icons.some((i) => i.sizes === "512x512" && i.type === "image/png" && i.src.length > 0)).toBe(true);
   });
 });
