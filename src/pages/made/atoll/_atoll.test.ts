@@ -179,8 +179,12 @@ describe("storage & sharing", () => {
 
   it("formats concise share receipts and condenses long trails", () => {
     const state = playTo([19, 20, 21, 3]);
-    const receipt = game.formatShareReceipt(state, 1, 1);
-    expect(game.shareTitle(state)).toBe(`Atoll #${game.getPuzzleNumber(DATE)}`);
+    const num = game.getPuzzleNumber(DATE);
+    const receipt = game.formatShareReceipt(state, 2, 3);
+    expect(game.shareTitle(state)).toBe(`Atoll No. ${num}`);
+    expect(receipt).toContain(`#Atoll No. ${num}`);
+    expect(receipt).toContain("(try 2/3)");
+    expect(receipt).not.toMatch(/#\d/);
     expect(receipt).toContain("💎─⚡─●─🚤");
     expect(receipt.endsWith(game.ATOLL_URL)).toBe(true);
     expect([...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(receipt)].length).toBeLessThan(300);
