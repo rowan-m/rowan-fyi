@@ -198,4 +198,10 @@ describe("storage & sharing", () => {
     expect(trail.split(" ")).toHaveLength(12);
     expect(trail.endsWith("🌊")).toBe(true);
   });
+
+  it("formats countdown to the next UTC daily reef and finds exact max scores on branchy boards", () => {
+    expect(game.formatTimeUntilNextUtcDay(new Date("2026-12-15T21:45:30Z"))).toBe("02:14:30");
+    expect(game.formatTimeUntilNextUtcDay(new Date("2026-12-15T23:59:59Z"))).toBe("00:00:01");
+    expect(game.generateDailyBoard("2026-12-19").solution.maxScore).toBe(630);
+  });
 });

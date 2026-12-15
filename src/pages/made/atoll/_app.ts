@@ -74,6 +74,7 @@ export function initAtoll(): void {
   let showWake = true;
   let lastPointer = "mouse";
   let resultsTimer = 0;
+  let countdownTimer = 0;
   let practiceCounter = 0;
 
   const playing = (): boolean => state.status === "playing";
@@ -86,6 +87,20 @@ export function initAtoll(): void {
       if (tile.tabIndex !== next) tile.tabIndex = next;
     }
   };
+
+  function spawnScorePop(index: number, pointsEarned: number, beaconEarned: boolean): void {
+    if ((pointsEarned <= 0 && !beaconEarned) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const pop = document.createElement("span");
+    pop.className = "score-pop";
+    pop.ariaHidden = "true";
+    pop.textContent = beaconEarned ? `+${pointsEarned} · ×2!` : `+${pointsEarned}`;
+    if (beaconEarned || pointsEarned >= 150) pop.dataset.tone = "gold";
+    const pos = tileCenter(index);
+    pop.style.left = `${(pos.x / 732) * 100}%`;
+    pop.style.top = `${(pos.y / 667) * 100}%`;
+    pop.addEventListener("animationend", () => pop.remove(), { once: true });
+    grid.parentElement?.append(pop);
+  }
 
   /* ---------- Session flow ---------- */
 
@@ -170,6 +185,8 @@ export function initAtoll(): void {
     armed = null;
     scout = playing() && !isTouch(lastPointer) ? target : null;
     setFocus(target);
+    const move = state.moves.at(-1);
+    if (move) spawnScorePop(target, move.pointsEarned, move.beaconEarned);
 
     if (playing()) {
       store.recordDailyProgress(state);
@@ -304,6 +321,8 @@ export function initAtoll(): void {
         if (target) btn.addEventListener("click", () => $<HTMLDialogElement>(target).showModal());
       }
     }
+
+    $<HTMLDialogElement>("results-dialog").addEventListener("close", () => window.clearInterval(countdownTimer));
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible" || state.board.mode !== "daily") return;
@@ -468,6 +487,19 @@ export function initAtoll(): void {
     const nextBtn = $("results-next-btn");
     nextBtn.hidden = playing() && state.moves.length === 0;
     nextBtn.textContent = playing() ? "New Try" : "Try Again";
+
+    window.clearInterval(countdownTimer);
+    const countdown = $("next-reef-countdown");
+    if (state.board.mode === "daily") {
+      const tick = () => {
+        countdown.textContent = `Next daily reef in ${game.formatTimeUntilNextUtcDay()}`;
+      };
+      tick();
+      countdown.hidden = false;
+      countdownTimer = window.setInterval(tick, 1000);
+    } else {
+      countdown.hidden = true;
+    }
 
     const dialog = $<HTMLDialogElement>("results-dialog");
     if (!dialog.open) dialog.showModal();

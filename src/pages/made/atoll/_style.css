@@ -1191,5 +1191,56 @@
         }
       }
     }
+
+    .score-pop {
+      animation: score-pop 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+  }
+
+  .score-pop {
+    position: absolute;
+    z-index: 6;
+    pointer-events: none;
+    translate: -50% -110%;
+    font-family: var(--font-serif);
+    font-weight: 900;
+    font-size: clamp(0.85rem, 2.6vw, 1.15rem);
+    letter-spacing: 0.03em;
+    color: var(--ivory);
+    text-shadow:
+      0 2px 6px rgba(1, 8, 22, 0.95),
+      0 0 10px rgba(145, 235, 255, 0.55);
+    white-space: nowrap;
+
+    &[data-tone="gold"] {
+      color: var(--gold-glow);
+      text-shadow:
+        0 2px 6px rgba(1, 8, 22, 0.95),
+        0 0 12px rgba(255, 226, 122, 0.7);
+    }
+  }
+
+  @keyframes score-pop {
+    0% {
+      opacity: 0;
+      transform: translateY(0.3rem) scale(0.85);
+    }
+    18% {
+      opacity: 1;
+      transform: translateY(-0.35rem) scale(1.08);
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(-2.1rem) scale(1);
+    }
+  }
+
+  .next-reef-countdown {
+    margin: 0;
+    text-align: center;
+    font-size: 0.82rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: #36455c;
   }
 }
