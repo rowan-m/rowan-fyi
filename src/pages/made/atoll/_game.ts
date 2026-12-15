@@ -8,30 +8,26 @@ export const START_INDEX = 18;
 export const PIER_INDICES = [0, 3, 33, 36] as const;
 export const ATOLL_URL = "https://rowan.fyi/made/atoll/";
 
-export const HEX_DIRECTIONS: readonly { dq: number; dr: number }[] = [
-  { dq: 1, dr: 0 },
-  { dq: -1, dr: 0 },
-  { dq: 1, dr: -1 },
-  { dq: -1, dr: 1 },
-  { dq: 0, dr: -1 },
-  { dq: 0, dr: 1 },
-];
+export const HEX_DIRECTIONS = [
+  [1, 0],
+  [-1, 0],
+  [1, -1],
+  [-1, 1],
+  [0, -1],
+  [0, 1],
+] as const;
 
 export type HexDirection = "E" | "W" | "NE" | "SW" | "NW" | "SE";
 export type GridArrowKey = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
 export type CellKind = "start" | "pier" | "water" | "stone" | "pearl" | "gem" | "beacon" | "raft";
 export type DiveStatus = "playing" | "escaped" | "stranded";
-export type Route = number[];
 
-export interface HexCoord {
+export interface BoardCell {
   index: number;
   q: number;
   r: number;
   row: number;
   col: number;
-}
-
-export interface BoardCell extends HexCoord {
   kind: CellKind;
   jump: number;
   points: number;
@@ -48,7 +44,7 @@ export interface MoveStep {
 export interface BoardSolution {
   maxScore: number;
   minHopsForMax: number;
-  optimalMoves: Route;
+  optimalMoves: number[];
   escapeRouteCount: number;
 }
 
@@ -74,21 +70,18 @@ export interface GameState {
   efficiencyPct: number;
 }
 
-export interface RunMetrics {
+export interface SavedDailyAttempt {
+  moves: number[];
   finalScore: number;
   hops: number;
   tryNumber: number;
-  status: "escaped" | "stranded";
-}
-
-export interface SavedDailyAttempt extends RunMetrics {
-  moves: Route;
   efficiencyPct: number;
+  status: "escaped" | "stranded";
 }
 
 export interface SavedDailyRun {
   attempts: SavedDailyAttempt[];
-  activeMoves: Route;
+  activeMoves: number[];
 }
 
 export interface StoredStats {
@@ -109,17 +102,13 @@ export const CELL_POINTS: ReadonlyMap<CellKind, number> = new Map<CellKind, numb
 /* ---------- Hex geometry ---------- */
 
 const HEX_KEY_MAP = new Map<string, number>();
-export const HEX_COORDS: readonly HexCoord[] = (() => {
-  const coords: HexCoord[] = [];
-  let index = 0;
-  for (let row = 0; row < ROW_SIZES.length; row++) {
+export const HEX_COORDS: readonly Pick<BoardCell, "index" | "q" | "r" | "row" | "col">[] = (() => {
+  const coords: Pick<BoardCell, "index" | "q" | "r" | "row" | "col">[] = [];
+  for (let row = 0, index = 0; row < ROW_SIZES.length; row++) {
     const r = row - 3;
-    const qMin = Math.max(-3, -3 - r);
-    const qMax = Math.min(3, 3 - r);
-    for (let col = 0, q = qMin; q <= qMax; q++, col++) {
+    for (let col = 0, q = Math.max(-3, -3 - r); q <= Math.min(3, 3 - r); q++, col++, index++) {
       HEX_KEY_MAP.set(`${q},${r}`, index);
       coords.push({ index, q, r, row, col });
-      index++;
     }
   }
   return coords;
@@ -215,8 +204,8 @@ function findMovesForCell(cells: readonly BoardCell[], durability: readonly numb
   const cell = cells.at(index);
   if (!cell || cell.jump <= 0) return [];
   const moves: number[] = [];
-  for (const dir of HEX_DIRECTIONS) {
-    const to = axialToIndex(cell.q + dir.dq * cell.jump, cell.r + dir.dr * cell.jump);
+  for (const [dq, dr] of HEX_DIRECTIONS) {
+    const to = axialToIndex(cell.q + dq * cell.jump, cell.r + dr * cell.jump);
     if (to !== undefined && (durability.at(to) ?? 0) > 0) moves.push(to);
   }
   return moves;
@@ -240,9 +229,8 @@ export function createGameState(board: GeneratedBoard): GameState {
   };
 }
 
-export function getLegalMoves(state: GameState): number[] {
-  return state.status === "playing" ? findMovesForCell(state.board.cells, state.durability, state.currentIndex) : [];
-}
+export const getLegalMoves = (state: GameState): number[] =>
+  state.status === "playing" ? findMovesForCell(state.board.cells, state.durability, state.currentIndex) : [];
 
 export function getScoutMovesFromTile(state: GameState, originIndex: number): number[] {
   if (state.status !== "playing") return [];
@@ -281,7 +269,10 @@ export function applyMove(state: GameState, targetIndex: number): GameState {
   };
 }
 
-export function compareRuns(a: RunMetrics, b: RunMetrics): number {
+export function compareRuns(
+  a: Pick<SavedDailyAttempt, "finalScore" | "hops" | "tryNumber" | "status">,
+  b: Pick<SavedDailyAttempt, "finalScore" | "hops" | "tryNumber" | "status">,
+): number {
   if (a.finalScore !== b.finalScore) return a.finalScore - b.finalScore;
   if (a.status !== b.status) return a.status === "escaped" ? 1 : -1;
   if (a.hops !== b.hops) return b.hops - a.hops;
@@ -313,12 +304,12 @@ export function getRankTitle(status: DiveStatus, efficiencyPct: number): { title
   return { title, summary };
 }
 
-export function routeToSegments(route: Route): { from: number; to: number }[] {
+export function routeToSegments(route: number[]): { from: number; to: number }[] {
   const froms = [START_INDEX, ...route];
   return route.map((to, i) => ({ from: froms.at(i) ?? START_INDEX, to }));
 }
 
-export const replayRoute = (board: GeneratedBoard, route: Route): GameState =>
+export const replayRoute = (board: GeneratedBoard, route: number[]): GameState =>
   route.reduce(applyMove, createGameState(board));
 
 /* ---------- Board generator & DFS solver ---------- */
@@ -349,7 +340,7 @@ function buildCandidateCells(rng: () => number): BoardCell[] {
   for (const anchor of [START_INDEX, ...PIER_INDICES]) {
     const c = HEX_COORDS.at(anchor);
     if (!c) continue;
-    const adj = HEX_DIRECTIONS.map((d) => axialToIndex(c.q + d.dq, c.r + d.dr)).filter(
+    const adj = HEX_DIRECTIONS.map(([dq, dr]) => axialToIndex(c.q + dq, c.r + dr)).filter(
       (i): i is number => i !== undefined && i !== START_INDEX && !PIER_SET.has(i),
     );
     const keep = adj.at(Math.floor(rng() * adj.length));
@@ -360,11 +351,14 @@ function buildCandidateCells(rng: () => number): BoardCell[] {
     for (const i of pool.splice(0, count)) kinds.fill(kind, i, i + 1);
   };
 
-  const waterPool = shuffleInPlace(
-    rng,
-    HEX_COORDS.map((c) => c.index).filter((i) => !protectedTiles.has(i)),
+  place(
+    shuffleInPlace(
+      rng,
+      HEX_COORDS.map((c) => c.index).filter((i) => !protectedTiles.has(i)),
+    ),
+    "water",
+    6,
   );
-  place(waterPool, "water", 6);
 
   const landPool = shuffleInPlace(
     rng,
@@ -390,8 +384,8 @@ export function solveBoard(cells: readonly BoardCell[], maxNodes = 25_000): Boar
   const edges = cells.map((cell) => {
     if (cell.jump <= 0) return [];
     const list: number[] = [];
-    for (const d of HEX_DIRECTIONS) {
-      const to = axialToIndex(cell.q + d.dq * cell.jump, cell.r + d.dr * cell.jump);
+    for (const [dq, dr] of HEX_DIRECTIONS) {
+      const to = axialToIndex(cell.q + dq * cell.jump, cell.r + dr * cell.jump);
       if (to !== undefined && (cells.at(to)?.maxDurability ?? 0) > 0) list.push(to);
     }
     return list;
@@ -405,7 +399,7 @@ export function solveBoard(cells: readonly BoardCell[], maxNodes = 25_000): Boar
   let nodes = 0;
   let bestScore = -1;
   let minHops = Infinity;
-  let optimalMoves: Route = [];
+  let optimalMoves: number[] = [];
   let escapeRouteCount = 0;
 
   const moveRank = (to: number, raw: number): number => {
@@ -475,10 +469,8 @@ function generateFromSeed(seedKey: string): Pick<GeneratedBoard, "cells" | "solu
     const cells = buildCandidateCells(createMulberry32(fnv1aHash(`${seedKey}#v5#${attempt}`)));
     const sol = solveBoard(cells, 12_000);
     if (!sol) continue;
-    const good = sol.maxScore >= 500 && sol.minHopsForMax >= 5 && sol.escapeRouteCount >= 3;
-    if (good) {
-      const full = solveBoard(cells, 25_000) ?? sol;
-      return { cells, solution: full };
+    if (sol.maxScore >= 500 && sol.minHopsForMax >= 5 && sol.escapeRouteCount >= 3) {
+      return { cells, solution: solveBoard(cells, 25_000) ?? sol };
     }
     if (!fallback || sol.maxScore > fallback.solution.maxScore) fallback = { cells, solution: sol };
   }
@@ -493,25 +485,21 @@ function generateFromSeed(seedKey: string): Pick<GeneratedBoard, "cells" | "solu
   return { cells, solution };
 }
 
-export function generateDailyBoard(dateStr: string): GeneratedBoard {
-  return {
-    seedKey: dateStr,
-    mode: "daily",
-    puzzleNumber: getPuzzleNumber(dateStr),
-    dateStr,
-    ...generateFromSeed(dateStr),
-  };
-}
+export const generateDailyBoard = (dateStr: string): GeneratedBoard => ({
+  seedKey: dateStr,
+  mode: "daily",
+  puzzleNumber: getPuzzleNumber(dateStr),
+  dateStr,
+  ...generateFromSeed(dateStr),
+});
 
-export function generatePracticeBoard(seedKey: string): GeneratedBoard {
-  return {
-    seedKey,
-    mode: "practice",
-    puzzleNumber: null,
-    dateStr: formatUtcDate(),
-    ...generateFromSeed(`practice:${seedKey}`),
-  };
-}
+export const generatePracticeBoard = (seedKey: string): GeneratedBoard => ({
+  seedKey,
+  mode: "practice",
+  puzzleNumber: null,
+  dateStr: formatUtcDate(),
+  ...generateFromSeed(`practice:${seedKey}`),
+});
 
 /* ---------- Share receipt ---------- */
 
@@ -526,7 +514,7 @@ const TRAIL_SYMBOLS = new Map<CellKind | undefined, string>([
   ["beacon", "⚡"],
 ]);
 
-export function formatAttemptTrail(cells: readonly BoardCell[], route: Route, status: DiveStatus): string {
+export function formatAttemptTrail(cells: readonly BoardCell[], route: number[], status: DiveStatus): string {
   const parts = route.map((to) => TRAIL_SYMBOLS.get(cells.at(to)?.kind) ?? "●");
   if (status === "stranded") parts.push("🌊");
   if (parts.length > 12) parts.splice(8, parts.length - 11, "…");

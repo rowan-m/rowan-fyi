@@ -15,26 +15,12 @@ const MIN_PREVIEW_BYTES = 40_000;
 const MAX_PREVIEW_BYTES = 250_000;
 
 function extractMetaContent(html: string, attrName: "property" | "name", key: string): string | null {
-  const targetAttr = `${attrName}="${key}"`;
-  let cursor = html.indexOf(targetAttr);
-  while (cursor !== -1) {
-    const tagStart = html.lastIndexOf("<meta", cursor);
-    const tagEnd = html.indexOf(">", cursor);
-    if (tagStart !== -1 && tagEnd !== -1) {
-      const tag = html.slice(tagStart, tagEnd + 1);
-      const contentPrefix = 'content="';
-      const contentStart = tag.indexOf(contentPrefix);
-      if (contentStart !== -1) {
-        const valueStart = contentStart + contentPrefix.length;
-        const valueEnd = tag.indexOf('"', valueStart);
-        if (valueEnd !== -1) {
-          return tag.slice(valueStart, valueEnd);
-        }
-      }
-    }
-    cursor = html.indexOf(targetAttr, cursor + targetAttr.length);
-  }
-  return null;
+  const needle = `${attrName}="${key}"`;
+  const tag = html
+    .split("<meta")
+    .find((part) => part.includes(needle))
+    ?.split(">")[0];
+  return tag?.split('content="')[1]?.split('"')[0] ?? null;
 }
 
 describe("Atoll social sharing card and metadata", () => {

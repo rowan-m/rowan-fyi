@@ -1,42 +1,16 @@
-import {
-  applyMove,
-  compareRuns,
-  computeSalvagedScore,
-  createGameState,
-  findAdjacentHexIndex,
-  formatScore,
-  formatShareReceipt,
-  formatUtcDate,
-  generateDailyBoard,
-  generatePracticeBoard,
-  getLegalMoves,
-  getRankTitle,
-  getScoutMovesFromTile,
-  HEX_COORDS,
-  hexDirection,
-  replayRoute,
-  routeToSegments,
-  shareTitle,
-  START_INDEX,
-  type BoardCell,
-  type CellKind,
-  type DiveStatus,
-  type GameState,
-  type GeneratedBoard,
-  type GridArrowKey,
-  type HexDirection,
-  type SavedDailyAttempt,
-  type SavedDailyRun,
+import * as game from "./_game";
+import type {
+  BoardCell,
+  CellKind,
+  DiveStatus,
+  GameState,
+  GeneratedBoard,
+  GridArrowKey,
+  HexDirection,
+  SavedDailyAttempt,
+  SavedDailyRun,
 } from "./_game";
-import {
-  abandonDailyTry,
-  bestAttempt,
-  createAttempt,
-  getSavedDailyRun,
-  loadStats,
-  recordDailyCompletion,
-  recordDailyProgress,
-} from "./_storage";
+import * as store from "./_storage";
 
 const $ = <T extends Element = HTMLElement>(id: string): T => document.getElementById(id) as unknown as T;
 const plural = (n: number, unit: string): string => `${n} ${unit}${n === 1 ? "" : "s"}`;
@@ -61,7 +35,7 @@ const HAUL_HEADINGS = new Map<DiveStatus, string>([
 ]);
 
 function tileCenter(index: number): { x: number; y: number } {
-  const { q, r } = HEX_COORDS.at(index) ?? { q: 0, r: 0 };
+  const { q, r } = game.HEX_COORDS.at(index) ?? { q: 0, r: 0 };
   return { x: 366 + 100 * (q + r * 0.5), y: 333.5 + 86.60254 * r };
 }
 
@@ -70,9 +44,7 @@ function curvedPath(from: number, to: number, shift: number): string {
   const b = tileCenter(to);
   const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
   const bend = 14 + shift;
-  const mx = (a.x + b.x) / 2 - ((b.y - a.y) / len) * bend;
-  const my = (a.y + b.y) / 2 + ((b.x - a.x) / len) * bend;
-  return `M ${a.x} ${a.y} Q ${mx} ${my} ${b.x} ${b.y}`;
+  return `M ${a.x} ${a.y} Q ${(a.x + b.x) / 2 - ((b.y - a.y) / len) * bend} ${(a.y + b.y) / 2 + ((b.x - a.x) / len) * bend} ${b.x} ${b.y}`;
 }
 
 export function initAtoll(): void {
@@ -102,10 +74,9 @@ export function initAtoll(): void {
   const announce = (msg: string): void => {
     $("game-announcer").textContent = msg;
   };
-
-  function setFocus(index: number): void {
+  const setFocus = (index: number): void => {
     for (const [i, tile] of tiles.entries()) tile.tabIndex = i === index ? 0 : -1;
-  }
+  };
 
   /* ---------- Session flow ---------- */
 
@@ -115,64 +86,62 @@ export function initAtoll(): void {
     const active = saved?.activeMoves ?? [];
     const latest = attempts.at(-1);
     if (active.length > 0) {
-      state = replayRoute(board, active);
+      state = game.replayRoute(board, active);
       shownTry = attempts.length + 1;
     } else if (latest) {
-      state = replayRoute(board, latest.moves);
+      state = game.replayRoute(board, latest.moves);
       shownTry = latest.tryNumber;
     } else {
-      state = createGameState(board);
+      state = game.createGameState(board);
       shownTry = 1;
     }
     const last = state.moves.at(-1);
-    facing = (last && hexDirection(last.from, last.to)) || "SE";
-    newBest = false;
+    facing = (last && game.hexDirection(last.from, last.to)) || "SE";
+    newBest = showPrev = false;
+    showWake = true;
     note = "";
     scout = armed = null;
-    showPrev = false;
-    showWake = true;
     setFocus(state.currentIndex);
     render();
   }
 
   const loadDaily = (): void => {
-    const today = formatUtcDate();
-    loadChart(generateDailyBoard(today), getSavedDailyRun(today));
+    const today = game.formatUtcDate();
+    loadChart(game.generateDailyBoard(today), store.getSavedDailyRun(today));
   };
 
   const loadPractice = (): void => {
     practiceCounter++;
-    loadChart(generatePracticeBoard(`${Date.now()}-${practiceCounter}`), null);
+    loadChart(game.generatePracticeBoard(`${Date.now()}-${practiceCounter}`), null);
     announce("New practice chart ready.");
   };
 
   function recordAttempt(abandoned: boolean): void {
-    const prevBest = bestAttempt(attempts);
+    const prevBest = store.bestAttempt(attempts);
     if (state.board.mode === "daily") {
-      if (abandoned) abandonDailyTry(state);
-      else recordDailyCompletion(state);
-      attempts = getSavedDailyRun(state.board.dateStr)?.attempts ?? attempts;
+      if (abandoned) store.abandonDailyTry(state);
+      else store.recordDailyCompletion(state);
+      attempts = store.getSavedDailyRun(state.board.dateStr)?.attempts ?? attempts;
     } else {
       const status = abandoned || state.status === "stranded" ? "stranded" : "escaped";
-      const score = abandoned ? computeSalvagedScore(state.rawPoints) : state.finalScore;
-      attempts = [...attempts, createAttempt(state, status, score, attempts.length + 1)];
+      const score = abandoned ? game.computeSalvagedScore(state.rawPoints) : state.finalScore;
+      attempts = [...attempts, store.createAttempt(state, status, score, attempts.length + 1)];
     }
     const latest = attempts.at(-1);
     shownTry = latest?.tryNumber ?? attempts.length;
-    newBest = Boolean(latest && (!prevBest || compareRuns(latest, prevBest) > 0));
+    newBest = Boolean(latest && (!prevBest || game.compareRuns(latest, prevBest) > 0));
   }
 
   function startNewTry(prefix = ""): void {
     window.clearTimeout(resultsTimer);
-    state = createGameState(state.board);
+    state = game.createGameState(state.board);
     shownTry = attempts.length + 1;
-    newBest = false;
+    newBest = showPrev = false;
+    showWake = true;
     facing = "SE";
     note = "";
     scout = armed = null;
-    showPrev = false;
-    showWake = true;
-    setFocus(START_INDEX);
+    setFocus(game.START_INDEX);
     announce(`${prefix}Try #${shownTry} ready from the start buoy.`);
     render();
   }
@@ -184,9 +153,9 @@ export function initAtoll(): void {
   }
 
   function commitMove(target: number): void {
-    const next = applyMove(state, target);
+    const next = game.applyMove(state, target);
     if (next === state) return;
-    facing = hexDirection(state.currentIndex, target) ?? facing;
+    facing = game.hexDirection(state.currentIndex, target) ?? facing;
     state = next;
     note = "";
     armed = null;
@@ -194,7 +163,7 @@ export function initAtoll(): void {
     setFocus(target);
 
     if (playing()) {
-      recordDailyProgress(state);
+      store.recordDailyProgress(state);
       announce(`Sailed to row ${(state.board.cells.at(target)?.row ?? 0) + 1}. Haul ${state.finalScore}.`);
     } else {
       recordAttempt(false);
@@ -221,7 +190,7 @@ export function initAtoll(): void {
     setFocus(index);
     if (!playing()) return;
 
-    const legal = getLegalMoves(state).includes(index);
+    const legal = game.getLegalMoves(state).includes(index);
     const touchInput = e.detail !== 0 && isTouch(lastPointer);
 
     if (legal && (!touchInput || armed === index)) {
@@ -248,7 +217,7 @@ export function initAtoll(): void {
   function onGridKeyDown(e: KeyboardEvent): void {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !e.key.startsWith("Arrow")) return;
     const from = tileIndexOf(e.target);
-    const next = from === null ? null : findAdjacentHexIndex(from, e.key as GridArrowKey);
+    const next = from === null ? null : game.findAdjacentHexIndex(from, e.key as GridArrowKey);
     if (next === null) return;
     e.preventDefault();
     setFocus(next);
@@ -259,52 +228,56 @@ export function initAtoll(): void {
   function bindEvents(): void {
     grid.addEventListener("click", onGridClick);
     grid.addEventListener("keydown", onGridKeyDown);
-    grid.addEventListener("pointerdown", (e) => {
-      lastPointer = e.pointerType;
-    });
+    grid.addEventListener("pointerdown", (e) => (lastPointer = e.pointerType));
     grid.addEventListener("pointerover", (e) => {
       if (isTouch(e.pointerType) || !playing()) return;
-      const index = tileIndexOf(e.target);
-      setScout(index !== null && canScout(index) ? index : null);
+      const i = tileIndexOf(e.target);
+      setScout(i !== null && canScout(i) ? i : null);
     });
-    grid.addEventListener("pointerleave", (e) => {
-      if (!isTouch(e.pointerType)) setScout(null);
-    });
+    grid.addEventListener("pointerleave", (e) => !isTouch(e.pointerType) && setScout(null));
     grid.addEventListener("focusin", (e) => {
-      const index = tileIndexOf(e.target);
-      if (playing() && index !== null && canScout(index) && (e.target as Element).matches(":focus-visible")) {
-        setScout(index);
-      }
+      const i = tileIndexOf(e.target);
+      if (playing() && i !== null && canScout(i) && (e.target as Element).matches(":focus-visible")) setScout(i);
     });
     grid.addEventListener("focusout", (e) => {
       if (!grid.contains(e.relatedTarget as Node | null) && !grid.matches(":hover")) setScout(null);
     });
-    document.addEventListener("pointerdown", (e) => {
-      if (!grid.contains(e.target as Node)) setScout(null, null);
-    });
+    document.addEventListener("pointerdown", (e) => !grid.contains(e.target as Node) && setScout(null, null));
 
-    $("mode-toggle-btn").addEventListener("click", () => (state.board.mode === "daily" ? loadPractice() : loadDaily()));
-    $("new-practice-btn").addEventListener("click", loadPractice);
-    $("try-practice-btn").addEventListener("click", loadPractice);
-    $("reset-dive-btn").addEventListener("click", abandonTry);
-    $("next-dive-btn").addEventListener("click", () => startNewTry());
-    $("stats-btn").addEventListener("click", openResults);
-    $("open-results-btn").addEventListener("click", openResults);
-    $("results-next-btn").addEventListener("click", () => {
-      $<HTMLDialogElement>("results-dialog").close();
-      if (playing() && state.moves.length > 0) abandonTry();
-      else startNewTry();
-    });
-    $("prev-route-btn").addEventListener("click", () => {
-      showPrev = !showPrev;
-      announce(showPrev ? "Showing previous route." : "Hid previous route.");
-      render();
-    });
-    $("toggle-player-route").addEventListener("click", () => {
-      showWake = !showWake;
-      render();
-    });
-    $("receipt-share-btn").addEventListener("click", () => void shareReceipt());
+    const clicks: [string, () => void][] = [
+      ["mode-toggle-btn", () => (state.board.mode === "daily" ? loadPractice() : loadDaily())],
+      ["new-practice-btn", loadPractice],
+      ["try-practice-btn", loadPractice],
+      ["reset-dive-btn", abandonTry],
+      ["next-dive-btn", () => startNewTry()],
+      ["stats-btn", openResults],
+      ["open-results-btn", openResults],
+      [
+        "results-next-btn",
+        () => {
+          $<HTMLDialogElement>("results-dialog").close();
+          if (playing() && state.moves.length > 0) abandonTry();
+          else startNewTry();
+        },
+      ],
+      [
+        "prev-route-btn",
+        () => {
+          showPrev = !showPrev;
+          announce(showPrev ? "Showing previous route." : "Hid previous route.");
+          render();
+        },
+      ],
+      [
+        "toggle-player-route",
+        () => {
+          showWake = !showWake;
+          render();
+        },
+      ],
+      ["receipt-share-btn", () => void shareReceipt()],
+    ];
+    for (const [id, fn] of clicks) $(id).addEventListener("click", fn);
 
     // Fallbacks for browsers without dialog[closedby] or invoker commands.
     if (!("closedBy" in HTMLDialogElement.prototype)) {
@@ -312,8 +285,7 @@ export function initAtoll(): void {
         dialog.addEventListener("click", (e) => {
           if (e.target !== dialog) return;
           const r = dialog.getBoundingClientRect();
-          const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-          if (!inside) dialog.close();
+          if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
         });
       }
     }
@@ -341,8 +313,8 @@ export function initAtoll(): void {
   }
 
   function renderTiles(): void {
-    const legal = new Set(getLegalMoves(state));
-    const scouted = new Set(playing() && scout !== null ? getScoutMovesFromTile(state, scout) : []);
+    const legal = new Set(game.getLegalMoves(state));
+    const scouted = new Set(playing() && scout !== null ? game.getScoutMovesFromTile(state, scout) : []);
     for (const cell of state.board.cells) {
       const tile = tileAt(cell.index);
       const durability = state.durability.at(cell.index) ?? 0;
@@ -380,14 +352,14 @@ export function initAtoll(): void {
     const hops = plural(state.moves.length, "hop");
     if (state.status === "stranded") return `Stranded in ${hops} — 50% salvaged by rescue launch`;
     if (state.status === "playing") return note;
-    const { title } = getRankTitle("escaped", state.efficiencyPct);
+    const { title } = game.getRankTitle("escaped", state.efficiencyPct);
     return `${title} — ${state.efficiencyPct}% in ${hops}${newBest ? " · New Best!" : ""}`;
   }
 
   function render(): void {
     const { board, status, moves, finalScore, efficiencyPct, beaconsHit } = state;
     const isDaily = board.mode === "daily";
-    const best = bestAttempt(attempts);
+    const best = store.bestAttempt(attempts);
     const prev = playing() ? attempts.at(-1) : undefined;
 
     $("mode-badge").textContent = isDaily ? `No. ${board.puzzleNumber}` : "Practice";
@@ -396,8 +368,8 @@ export function initAtoll(): void {
     $("new-practice-btn").hidden = isDaily;
 
     $("stat-score-label").textContent = HAUL_HEADINGS.get(status) ?? "";
-    $("stat-score-value").textContent = formatScore(finalScore);
-    $("haul-target-note").textContent = `/ ${formatScore(board.solution.maxScore)} MAX`;
+    $("stat-score-value").textContent = game.formatScore(finalScore);
+    $("haul-target-note").textContent = `/ ${game.formatScore(board.solution.maxScore)} MAX`;
     $("stat-multiplier").hidden = beaconsHit === 0;
     $("stat-multiplier").textContent = `×${1 + beaconsHit}`;
     const progress = $<HTMLProgressElement>("haul-progress-bar");
@@ -407,7 +379,7 @@ export function initAtoll(): void {
     $("dive-pill").textContent = `Try #${playing() ? attempts.length + 1 : shownTry}`;
     $("sails-pill").textContent = plural(moves.length, "Hop");
     const tide = $("tide-pill");
-    tide.textContent = best ? `Best ${formatScore(best.finalScore)} · ${best.hops}h (#${best.tryNumber})` : "";
+    tide.textContent = best ? `Best ${game.formatScore(best.finalScore)} · ${best.hops}h (#${best.tryNumber})` : "";
     if (!playing() && newBest) tide.textContent = "New Best!";
     tide.dataset.urgent = String(!playing() && newBest);
     tide.hidden = !tide.textContent;
@@ -428,7 +400,7 @@ export function initAtoll(): void {
     strip.textContent = signal;
 
     renderTiles();
-    drawRoute("route-layer-prev", prev && showPrev ? routeToSegments(prev.moves) : [], -9);
+    drawRoute("route-layer-prev", prev && showPrev ? game.routeToSegments(prev.moves) : [], -9);
     drawRoute("route-layer-player", showWake ? moves : [], 0);
     Object.assign($("player-boat").dataset, { facing, status });
     const pos = tileCenter(state.currentIndex);
@@ -439,22 +411,22 @@ export function initAtoll(): void {
 
   function openResults(): void {
     window.clearTimeout(resultsTimer);
-    const stats = loadStats();
-    const best = bestAttempt(attempts);
+    const stats = store.loadStats();
+    const best = store.bestAttempt(attempts);
     $("results-dive-section").hidden = !best;
 
     if (best) {
-      const header = playing() ? replayRoute(state.board, best.moves) : state;
-      const rank = getRankTitle(header.status, header.efficiencyPct);
+      const header = playing() ? game.replayRoute(state.board, best.moves) : state;
+      const rank = game.getRankTitle(header.status, header.efficiencyPct);
       $("results-title").textContent = rank.title;
       $("results-subtitle").textContent = rank.summary;
-      const bestLine = `${formatScore(best.finalScore)} pts (${best.efficiencyPct}%)`;
+      const bestLine = `${game.formatScore(best.finalScore)} pts (${best.efficiencyPct}%)`;
       const bestTag = newBest ? " · New Best!" : "";
       $("results-score-num").textContent =
         !playing() && shownTry !== best.tryNumber
-          ? `Try #${shownTry}: ${formatScore(state.finalScore)} pts · Best: ${bestLine}`
+          ? `Try #${shownTry}: ${game.formatScore(state.finalScore)} pts · Best: ${bestLine}`
           : `${bestLine} · ${plural(best.hops, "hop")} · Try #${best.tryNumber}/${attempts.length}${bestTag}`;
-      $("results-max-num").textContent = `Reef Max: ${formatScore(state.board.solution.maxScore)} pts`;
+      $("results-max-num").textContent = `Reef Max: ${game.formatScore(state.board.solution.maxScore)} pts`;
       $<HTMLProgressElement>("results-efficiency-bar").value = header.efficiencyPct;
     } else {
       $("results-title").textContent = "Captain’s Logbook";
@@ -463,7 +435,7 @@ export function initAtoll(): void {
     $("stats-played").textContent = String(stats.played);
     $("stats-escaped").textContent = stats.played > 0 ? `${Math.round((stats.escaped / stats.played) * 100)}%` : "0%";
     $("stats-streak").textContent = String(stats.currentStreak);
-    $("stats-best").textContent = formatScore(stats.bestScore);
+    $("stats-best").textContent = game.formatScore(stats.bestScore);
     $("share-status").textContent = "";
 
     const nextBtn = $("results-next-btn");
@@ -475,14 +447,14 @@ export function initAtoll(): void {
   }
 
   async function shareReceipt(): Promise<void> {
-    const best = bestAttempt(attempts);
+    const best = store.bestAttempt(attempts);
     if (!best) return;
-    const target = replayRoute(state.board, best.moves);
-    const text = formatShareReceipt(target, best.tryNumber, attempts.length);
+    const target = game.replayRoute(state.board, best.moves);
+    const text = game.formatShareReceipt(target, best.tryNumber, attempts.length);
     const status = $("share-status");
     try {
       if (typeof navigator.share === "function") {
-        await navigator.share({ title: shareTitle(target), text });
+        await navigator.share({ title: game.shareTitle(target), text });
         status.textContent = "Shared!";
         return;
       }

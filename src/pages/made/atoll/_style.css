@@ -12,27 +12,17 @@
     --font-serif: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
     --font-sans: "Optima", "Gill Sans", "Trebuchet MS", system-ui, sans-serif;
 
-    /* 1995 Encarta atlas palette */
-    --abyss-deep: #021026;
-    --cobalt-face: #0b3366;
+    /* 1995 Encarta atlas + vellum folio palette */
     --bevel-out: #7ec8ff #010814 #010814 #7ec8ff;
     --bevel-in: #010814 #7ec8ff #7ec8ff #010814;
     --brass-mid: #c99b3b;
-    --cathode-bg: #021324;
     --ivory: #f8f1dd;
     --sea-cyan: #91ebff;
     --gold-glow: #ffe27a;
-    --focus-ring: #ffe64d;
-
-    /* Vellum folios */
     --vellum: #f4efe2;
     --vellum-well: #eae1cb;
-    --vellum-rule: #b8aa8a;
     --ink: #071b36;
-    --ink-muted: #234268;
-
     --hex-poly: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
-    --drop: 4px 4px 0 rgba(1, 8, 22, 0.72);
     accent-color: var(--brass-mid);
   }
 
@@ -49,7 +39,7 @@
   }
 
   html {
-    background: var(--abyss-deep);
+    background: #021026;
     color: var(--ivory);
     font-family: var(--font-sans);
     line-height: 1.4;
@@ -90,8 +80,17 @@
     color: inherit;
   }
 
+  progress {
+    appearance: none;
+    border: 0;
+
+    &::-webkit-progress-bar {
+      background: transparent;
+    }
+  }
+
   :where(a, button, [tabindex="0"]):focus-visible {
-    outline: 3px solid var(--focus-ring);
+    outline: 3px solid #ffe64d;
     outline-offset: 2px;
   }
 
@@ -133,11 +132,17 @@
     border-color: var(--bevel-out);
     box-shadow:
       inset 0 0 0 1px rgba(212, 168, 71, 0.58),
-      var(--drop);
+      4px 4px 0 rgba(1, 8, 22, 0.72);
   }
 
   :is(.crest-well, .totem-pedestal, .lagoon-aperture) picture {
     display: contents;
+  }
+
+  :is(.astrolabe-bezel, .lagoon-bg-img, .route-overlay, .boat-carrier) {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
   }
 
   header {
@@ -182,7 +187,7 @@
     position: relative;
     inline-size: clamp(1.95rem, 1.5rem + 1.6vw, 3.1rem);
     aspect-ratio: 1;
-    background: var(--cathode-bg);
+    background: #021324;
     border: 2px solid;
     border-color: var(--bevel-in);
   }
@@ -209,7 +214,7 @@
 
   .cathode-well {
     padding: 0.2rem clamp(0.42rem, 1vw, 0.7rem);
-    background: var(--cathode-bg);
+    background: #021324;
     border: 2px solid;
     border-color: #010814 #3f8ec4 #3f8ec4 #010814;
     display: flex;
@@ -263,7 +268,7 @@
     padding: 0.3rem 0.7rem;
     border: 2px solid;
     border-color: var(--bevel-out);
-    background: var(--cobalt-face);
+    background: #0b3366;
     color: var(--ivory);
     font-weight: 700;
     font-size: 0.8rem;
@@ -314,14 +319,12 @@
     padding-block: 0.75rem 2.15rem;
   }
 
-  #new-practice-btn {
+  :is(#new-practice-btn, .tide-barometer, .helm-bar, .post-dive-bar, .signal-strip) {
     position: relative;
     z-index: 6;
   }
 
   .tide-barometer {
-    position: relative;
-    z-index: 6;
     margin-block-end: -1.3rem;
     display: inline-flex;
     flex-wrap: wrap;
@@ -364,9 +367,6 @@
   }
 
   .astrolabe-bezel {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
     z-index: 3;
   }
 
@@ -375,8 +375,6 @@
     inset: 4.65%;
     inline-size: 90.7%;
     block-size: 90.7%;
-    appearance: none;
-    border: 0;
     border-radius: 50%;
     pointer-events: none;
     z-index: 2;
@@ -388,7 +386,6 @@
     );
     mask-image: radial-gradient(farthest-side, transparent calc(100% - 2.2% - 0.5px), #000 calc(100% - 2.2%));
 
-    &::-webkit-progress-bar,
     &::-webkit-progress-value {
       background: none;
     }
@@ -412,12 +409,9 @@
   }
 
   .lagoon-bg-img {
-    position: absolute;
-    inset: 0;
     inline-size: 100%;
     block-size: 100%;
     object-fit: cover;
-    pointer-events: none;
   }
 
   .board-canvas {
@@ -478,7 +472,7 @@
       position: absolute;
       inset: 0;
       clip-path: var(--hex-poly);
-      background: var(--focus-ring);
+      background: #ffe64d;
       z-index: 0;
     }
   }
@@ -537,13 +531,15 @@
       --ring: rgba(251, 191, 36, 0.7);
     }
 
-    &[data-scout-origin="true"] {
+    &:is([data-scout-origin="true"], [data-scout-target="true"], [data-armed-hop="true"], [data-current="true"]) {
       --ring-w: 4.2%;
+    }
+
+    &[data-scout-origin="true"] {
       --ring: rgba(255, 248, 214, 0.92);
     }
 
     &[data-scout-target="true"] {
-      --ring-w: 4.2%;
       --ring: #4dffb5;
 
       &[data-kind="pier"] {
@@ -561,12 +557,10 @@
     }
 
     &[data-armed-hop="true"] {
-      --ring-w: 4.2%;
       --ring: #67f7d4;
     }
 
     &[data-current="true"] {
-      --ring-w: 4.2%;
       --ring: #fde047;
     }
 
@@ -677,10 +671,7 @@
 
   /* SVG route layers */
   .route-overlay {
-    position: absolute;
-    inset: 0;
     z-index: 3;
-    pointer-events: none;
     overflow: visible;
   }
 
@@ -712,9 +703,6 @@
 
   /* Boat */
   .boat-carrier {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
     z-index: 5;
     will-change: transform;
   }
@@ -756,8 +744,6 @@
   /* Helm and post-run controls */
   .helm-bar,
   .post-dive-bar {
-    position: relative;
-    z-index: 6;
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
@@ -773,8 +759,6 @@
   }
 
   .signal-strip {
-    position: relative;
-    z-index: 6;
     margin: 0;
     max-inline-size: min(92vw, 540px);
     padding: 0.3rem 0.8rem;
@@ -784,7 +768,7 @@
     font-size: 0.84rem;
     font-weight: 800;
     text-align: center;
-    box-shadow: var(--drop);
+    box-shadow: 4px 4px 0 rgba(1, 8, 22, 0.72);
     clip-path: polygon(0.55rem 0%, calc(100% - 0.55rem) 0%, 100% 50%, calc(100% - 0.55rem) 100%, 0.55rem 100%, 0% 50%);
 
     &[data-tone="alert"] {
@@ -798,12 +782,16 @@
     }
   }
 
-  /* Corner totems */
-  nav {
+  /* Corner totems & footer */
+  nav,
+  footer {
     grid-area: 3 / 1;
-    z-index: 3;
     align-self: end;
     display: flex;
+  }
+
+  nav {
+    z-index: 3;
     align-items: flex-end;
     gap: 1.15rem;
     pointer-events: none;
@@ -857,11 +845,8 @@
   }
 
   footer {
-    grid-area: 3 / 1;
     z-index: 2;
     justify-self: center;
-    align-self: end;
-    display: flex;
     gap: 0.7rem;
     padding: 0.15rem 0.6rem 0.4rem;
     font-size: 0.7rem;
@@ -939,7 +924,7 @@
   .guide-list li,
   .efficiency-card,
   .atlas-groupbox {
-    border: 1.5px solid var(--vellum-rule);
+    border: 1.5px solid #b8aa8a;
     background: var(--vellum-well);
     min-inline-size: 0;
   }
@@ -983,7 +968,7 @@
     small {
       font-size: 0.74rem;
       font-weight: 700;
-      color: var(--ink-muted);
+      color: #234268;
     }
   }
 
@@ -1018,14 +1003,8 @@
   progress.folio-progress {
     inline-size: 100%;
     block-size: 0.65rem;
-    appearance: none;
-    border: 0;
     background: rgba(7, 27, 54, 0.16);
     --fill: linear-gradient(90deg, #0b4c94 0%, var(--brass-mid) 100%);
-
-    &::-webkit-progress-bar {
-      background: transparent;
-    }
 
     &::-webkit-progress-value {
       background: var(--fill);
@@ -1071,7 +1050,7 @@
     dt {
       font-size: 0.74rem;
       font-weight: 700;
-      color: var(--ink-muted);
+      color: #234268;
     }
 
     dd {
@@ -1089,7 +1068,7 @@
     margin-inline: calc(-1 * var(--folio-pad));
     padding: 0.55rem var(--folio-pad) 0.7rem;
     background: var(--vellum);
-    border-top: 1.5px solid var(--vellum-rule);
+    border-top: 1.5px solid #b8aa8a;
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
