@@ -23,6 +23,21 @@ const setText = (el: Element, value: string): void => {
   if (el.textContent !== value) el.textContent = value;
 };
 
+const SPECIAL_KINDS = new Set<CellKind>(["pearl", "gem", "beacon"]);
+
+export function hapticPatternForMove(status: DiveStatus, kind?: CellKind): number | number[] {
+  if (status === "escaped") return [18, 40, 28];
+  if (status === "stranded") return [35, 30, 35];
+  if (kind && SPECIAL_KINDS.has(kind)) return 18;
+  return 10;
+}
+
+const haptic = (pattern: number | number[]): void => {
+  if (typeof navigator.vibrate === "function" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    navigator.vibrate(pattern);
+  }
+};
+
 const KIND_LABELS = new Map<CellKind, string>([
   ["start", "start buoy"],
   ["pier", "exit pier"],
@@ -170,6 +185,7 @@ export function initAtoll(): void {
     armed = null;
     scout = playing() && !isTouch(lastPointer) ? target : null;
     setFocus(target);
+    haptic(hapticPatternForMove(state.status, state.board.cells.at(target)?.kind));
 
     if (playing()) {
       store.recordDailyProgress(state);
@@ -207,6 +223,7 @@ export function initAtoll(): void {
     } else if (legal) {
       armed = scout = index;
       note = "";
+      haptic(8);
       announce("Valid hop — showing moves from here. Tap again to sail.");
       render();
     } else if (touchInput && canScout(index)) {
@@ -304,6 +321,15 @@ export function initAtoll(): void {
         if (target) btn.addEventListener("click", () => $<HTMLDialogElement>(target).showModal());
       }
     }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible" || state.board.mode !== "daily") return;
+      if (game.formatUtcDate() === state.board.dateStr) return;
+      const resultsDialog = $<HTMLDialogElement>("results-dialog");
+      if (resultsDialog.open) resultsDialog.close();
+      loadDaily();
+      announce("A new daily reef has arrived!");
+    });
   }
 
   /* ---------- Rendering ---------- */

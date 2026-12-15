@@ -1,9 +1,17 @@
 ---
+interface Props {
+  viewportFit?: "cover";
+}
+
+const { viewportFit } = Astro.props;
 const isNotFoundPage = Astro.url.pathname === "/404" || Astro.url.pathname === "/404/";
+const viewportContent = viewportFit
+  ? `width=device-width, initial-scale=1, viewport-fit=${viewportFit}`
+  : "width=device-width, initial-scale=1";
 ---
 
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content={viewportContent} />
 {!isNotFoundPage && <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />}
 <link rel="me" href="https://bsky.app/profile/rowan.fyi" />
 <link rel="me" href="https://mastodon.social/@rowan_m" />
