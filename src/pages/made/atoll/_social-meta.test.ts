@@ -69,7 +69,7 @@ describe("Atoll social sharing card and metadata", () => {
     expect(html.match(/class="reef-tile"/g)).toHaveLength(37);
   });
 
-  it("serves a valid installable web app manifest with 192px and 512px PNG icons", async () => {
+  it("serves a valid installable web app manifest with separate any and maskable PNG icons", async () => {
     const { GET } = await import("./manifest.json");
     const response = await GET({} as Parameters<typeof GET>[0]);
     expect(response.headers.get("Content-Type")).toContain("application/manifest+json");
@@ -79,7 +79,7 @@ describe("Atoll social sharing card and metadata", () => {
       start_url: string;
       scope: string;
       display: string;
-      icons: { sizes: string; type: string; src: string }[];
+      icons: { sizes: string; type: string; src: string; purpose: string }[];
     };
     expect(manifest).toMatchObject({
       id: "/made/atoll/",
@@ -88,7 +88,12 @@ describe("Atoll social sharing card and metadata", () => {
       scope: "/made/atoll/",
       display: "standalone",
     });
-    expect(manifest.icons.some((i) => i.sizes === "192x192" && i.type === "image/png" && i.src.length > 0)).toBe(true);
-    expect(manifest.icons.some((i) => i.sizes === "512x512" && i.type === "image/png" && i.src.length > 0)).toBe(true);
+    for (const purpose of ["any", "maskable"]) {
+      for (const sizes of ["192x192", "512x512"]) {
+        expect(
+          manifest.icons.some((i) => i.sizes === sizes && i.type === "image/png" && i.purpose === purpose && i.src),
+        ).toBe(true);
+      }
+    }
   });
 });

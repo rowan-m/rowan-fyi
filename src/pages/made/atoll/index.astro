@@ -7,6 +7,7 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import FolioDialog from "./_FolioDialog.astro";
 import { ROW_SIZES, START_INDEX } from "./_game";
 import LogbookDialog from "./_LogbookDialog.astro";
+import iconMaskableSrc from "./assets/icon-maskable.png";
 import iconPngSrc from "./assets/icon.png";
 import iconSvgUrl from "./assets/icon.svg?url";
 import previewImg from "./preview.jpg";
@@ -50,7 +51,7 @@ const dynamicSpriteRules: readonly [string, string][] = [
 
 const [iconPng32, iconApple, ...spriteCssRules] = await Promise.all([
   getImage({ src: iconPngSrc, width: 32, height: 32, format: "png" }),
-  getImage({ src: iconPngSrc, width: 180, height: 180, format: "png" }),
+  getImage({ src: iconMaskableSrc, width: 180, height: 180, format: "png" }),
   ...dynamicSpriteRules.map(([selector, name]) => buildSpriteRule(selector, name)),
 ]);
 

@@ -1,14 +1,17 @@
 import type { APIRoute } from "astro";
 import { getImage } from "astro:assets";
+import iconMaskableSrc from "./assets/icon-maskable.png";
 import iconPngSrc from "./assets/icon.png";
 import previewImg from "./preview.jpg";
 
 export const prerender = true;
 
 export const GET: APIRoute = async () => {
-  const [icon192, icon512] = await Promise.all([
+  const [icon192, icon512, maskable192, maskable512] = await Promise.all([
     getImage({ src: iconPngSrc, width: 192, height: 192, format: "png" }),
     getImage({ src: iconPngSrc, width: 512, height: 512, format: "png" }),
+    getImage({ src: iconMaskableSrc, width: 192, height: 192, format: "png" }),
+    getImage({ src: iconMaskableSrc, width: 512, height: 512, format: "png" }),
   ]);
 
   const manifest = {
@@ -29,6 +32,8 @@ export const GET: APIRoute = async () => {
     icons: [
       { src: icon192.src, sizes: "192x192", type: "image/png", purpose: "any" },
       { src: icon512.src, sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: maskable192.src, sizes: "192x192", type: "image/png", purpose: "maskable" },
+      { src: maskable512.src, sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
     screenshots: [
       {
