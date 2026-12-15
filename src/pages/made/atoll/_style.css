@@ -965,10 +965,6 @@
     text-shadow: 1px 1px 0 var(--bevel-lo);
   }
 
-  #guide-btn {
-    anchor-name: --guide-btn;
-  }
-
   .atlas-colophon {
     grid-area: 3 / 1;
     z-index: 2;
@@ -988,9 +984,12 @@
     }
   }
 
-  /* Vellum folios (popover + dialogs) */
-  #guide-popover,
+  /* Centered vellum folio modals (Reef Key, Rules, Logbook) */
   dialog {
+    --folio-pad: clamp(0.65rem, 2vw, 0.95rem);
+    margin: auto;
+    inline-size: min(92vw, 540px);
+    max-block-size: min(88dvh, 760px);
     padding: 0;
     border: 3px solid #062145;
     outline: 2px solid var(--brass-mid);
@@ -999,34 +998,14 @@
     color: var(--ink);
     box-shadow: 0 24px 52px rgba(1, 8, 22, 0.8);
     overflow: auto;
-    overscroll-behavior: contain;
-  }
 
-  #guide-popover {
-    position: fixed;
-    margin: 0;
-    inset: auto auto 4.8rem 50%;
-    translate: -50%;
-    inline-size: min(92vw, 396px);
-    max-block-size: 78dvh;
-  }
-
-  @supports (position-area: block-start span-inline-end) {
-    #guide-popover {
-      position-anchor: --guide-btn;
-      position-area: block-start span-inline-end;
-      position-try-fallbacks: flip-block, flip-inline;
-      inset: auto;
-      translate: none;
-      margin-block-end: 0.65rem;
+    &:modal {
+      overscroll-behavior: contain;
     }
-  }
-
-  dialog {
-    inline-size: min(92vw, 540px);
-    max-block-size: min(88dvh, 760px);
 
     &::backdrop {
+      overflow: hidden;
+      overscroll-behavior: contain;
       background: rgba(1, 10, 26, 0.7);
       backdrop-filter: blur(4px);
     }
@@ -1055,23 +1034,16 @@
   }
 
   .dialog-x {
-    display: inline-grid;
-    place-items: center;
     min-inline-size: max(var(--target-size), 2rem);
     min-block-size: max(var(--target-size), 2rem);
     padding: 0;
-    border: 2px solid;
-    border-color: var(--brass-hi) var(--brass-lo) var(--brass-lo) var(--brass-hi);
-    background: linear-gradient(160deg, #e7bf62 0%, #b88729 100%);
-    color: #140b00;
-    font-weight: 800;
-    cursor: pointer;
+    box-shadow: none;
   }
 
   .guide-list {
     list-style: none;
     margin: 0;
-    padding: 0.75rem;
+    padding: 0;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.45rem;
@@ -1125,7 +1097,7 @@
   }
 
   .dialog-body {
-    padding: clamp(0.65rem, 2vw, 0.8rem) clamp(0.65rem, 2vw, 0.95rem) 0;
+    padding: clamp(0.65rem, 2vw, 0.8rem) var(--folio-pad) 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 0.6rem;
@@ -1367,8 +1339,8 @@
     position: sticky;
     bottom: 0;
     z-index: 4;
-    margin-inline: calc(-1 * clamp(0.65rem, 2vw, 0.95rem));
-    padding: 0.55rem clamp(0.65rem, 2vw, 0.95rem) 0.7rem;
+    margin-inline: calc(-1 * var(--folio-pad));
+    padding: 0.55rem var(--folio-pad) 0.7rem;
     background: var(--vellum);
     border-top: 1.5px solid var(--vellum-rule);
     display: flex;
@@ -1509,7 +1481,6 @@
       animation: boat-idle-bob 2.4s ease-in-out infinite;
     }
 
-    #guide-popover,
     dialog {
       opacity: 0;
       scale: 0.97;
@@ -1517,7 +1488,7 @@
       transition-duration: 0.2s;
       transition-behavior: allow-discrete;
 
-      &:is(:popover-open, [open]) {
+      &[open] {
         opacity: 1;
         scale: 1;
 

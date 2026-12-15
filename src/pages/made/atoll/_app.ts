@@ -419,11 +419,19 @@ export function initAtoll(): void {
     // Fallbacks for browsers without dialog[closedby] or invoker commands.
     if (!("closedBy" in HTMLDialogElement.prototype)) {
       for (const dialog of document.querySelectorAll("dialog")) {
-        dialog.addEventListener("click", (e) => e.target === dialog && dialog.close());
+        dialog.addEventListener("click", (e) => {
+          if (e.target !== dialog) return;
+          const r = dialog.getBoundingClientRect();
+          const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+          if (!inside) dialog.close();
+        });
       }
     }
-    if (!("command" in HTMLButtonElement.prototype)) {
-      $("rules-btn").addEventListener("click", () => $<HTMLDialogElement>("rules-dialog").showModal());
+    if (!("commandForElement" in HTMLButtonElement.prototype)) {
+      for (const btn of document.querySelectorAll<HTMLButtonElement>('[command="show-modal"]')) {
+        const target = btn.getAttribute("commandfor");
+        if (target) btn.addEventListener("click", () => $<HTMLDialogElement>(target).showModal());
+      }
     }
   }
 

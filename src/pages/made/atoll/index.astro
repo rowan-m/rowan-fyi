@@ -5,7 +5,7 @@ import type { ImageMetadata } from "astro";
 import { getImage, Picture } from "astro:assets";
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import LogbookDialog from "./_LogbookDialog.astro";
-import ReefKeyPopover from "./_ReefKeyPopover.astro";
+import ReefKeyDialog from "./_ReefKeyDialog.astro";
 import RulesDialog from "./_RulesDialog.astro";
 import { ROW_SIZES, START_INDEX } from "./_types";
 import previewImg from "./preview.jpg";
@@ -78,7 +78,7 @@ const [iconPng32, iconApple, ...spriteCssRules] = await Promise.all([
 ]);
 
 const assetCss = spriteCssRules.join("\n");
-const rulesInvokerAttrs = { commandfor: "rules-dialog", command: "show-modal" } as Record<string, string>;
+const modalInvoker = (id: string) => ({ commandfor: id, command: "show-modal" }) as Record<string, string>;
 
 let tileCursor = 0;
 const PRE_RENDERED_ROWS = ROW_SIZES.map((rowSize) => Array.from({ length: rowSize }, () => tileCursor++));
@@ -329,13 +329,7 @@ const socialImageAlt =
       </main>
 
       <nav class="totem-nav" aria-label="Expedition tools">
-        <button
-          id="guide-btn"
-          type="button"
-          class="totem-btn"
-          popovertarget="guide-popover"
-          popovertargetaction="toggle"
-        >
+        <button id="guide-btn" type="button" class="totem-btn" {...modalInvoker("guide-dialog")}>
           <span class="totem-pedestal" aria-hidden="true">
             <Picture
               src={totemKeySrc}
@@ -350,7 +344,7 @@ const socialImageAlt =
           <span class="totem-label">Reef Key</span>
         </button>
 
-        <button id="rules-btn" type="button" class="totem-btn" {...rulesInvokerAttrs}>
+        <button id="rules-btn" type="button" class="totem-btn" {...modalInvoker("rules-dialog")}>
           <span class="totem-pedestal" aria-hidden="true">
             <Picture
               src={totemRulesSrc}
@@ -405,7 +399,7 @@ const socialImageAlt =
       </footer>
     </div>
 
-    <ReefKeyPopover />
+    <ReefKeyDialog />
     <RulesDialog />
     <LogbookDialog />
 

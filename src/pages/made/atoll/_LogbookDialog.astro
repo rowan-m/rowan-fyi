@@ -1,143 +1,137 @@
 ---
-const dialogAttrs = { closedby: "any" } as Record<string, string>;
+import FolioDialog from "./_FolioDialog.astro";
 ---
 
-<dialog id="results-dialog" aria-labelledby="results-title" {...dialogAttrs}>
-  <div class="folio-head">
-    <h2 id="results-title">Captain’s Logbook</h2>
-    <button type="submit" form="results-close-form" class="dialog-x" aria-label="Close logbook">✕</button>
-  </div>
-  <div class="dialog-body">
-    <div id="results-dive-section">
-      <p id="results-subtitle" class="results-summary"></p>
+<FolioDialog id="results-dialog" title="Captain’s Logbook" titleId="results-title" closeLabel="Close logbook">
+  <div id="results-dive-section">
+    <p id="results-subtitle" class="results-summary"></p>
 
-      <div class="efficiency-card">
-        <div class="efficiency-nums">
-          <strong id="results-score-num">0 pts</strong>
-          <span id="results-max-num">Reef Max: 0 pts</span>
-        </div>
-        <progress
-          id="results-efficiency-bar"
-          class="folio-progress"
-          max="100"
-          value="0"
-          aria-label="Reef Max efficiency"
-        ></progress>
+    <div class="efficiency-card">
+      <div class="efficiency-nums">
+        <strong id="results-score-num">0 pts</strong>
+        <span id="results-max-num">Reef Max: 0 pts</span>
       </div>
-
-      <div class="receipt-head">
-        <span class="receipt-label">Shareable Receipt</span>
-        <div class="receipt-head-actions">
-          <span id="share-status" class="share-status" role="status" aria-live="polite"></span>
-          <button id="receipt-copy-btn" type="button" class="arch-btn receipt-action-btn">Copy</button>
-          <button id="receipt-share-btn" type="button" class="arch-btn arch-btn--brass receipt-action-btn" autofocus>
-            Share
-          </button>
-        </div>
-      </div>
-      <pre
-        id="receipt-preview"
-        class="receipt-preview"
-        role="region"
-        aria-label="Shareable dive receipt"
-        tabindex="0"
-      ><code id="receipt-code"></code></pre>
+      <progress
+        id="results-efficiency-bar"
+        class="folio-progress"
+        max="100"
+        value="0"
+        aria-label="Reef Max efficiency"
+      ></progress>
     </div>
 
-    <fieldset class="atlas-groupbox">
-      <legend id="attempts-legend">Chart Attempts</legend>
-      <p id="attempts-empty" class="attempts-empty">
-        No completed or active hops on this chart yet — launch your first dive!
-      </p>
-      <div
-        id="attempts-table-wrap"
-        class="attempts-table-wrap"
-        role="region"
-        aria-labelledby="attempts-legend"
-        tabindex="0"
-        hidden
-      >
-        <table class="attempts-table">
-          <thead>
-            <tr>
-              <th scope="col">Try</th>
-              <th scope="col">Score</th>
-              <th scope="col">Hops</th>
-              <th scope="col">Route</th>
-            </tr>
-          </thead>
-          <tbody id="attempts-tbody"></tbody>
-        </table>
+    <div class="receipt-head">
+      <span class="receipt-label">Shareable Receipt</span>
+      <div class="receipt-head-actions">
+        <span id="share-status" class="share-status" role="status" aria-live="polite"></span>
+        <button id="receipt-copy-btn" type="button" class="arch-btn receipt-action-btn">Copy</button>
+        <button id="receipt-share-btn" type="button" class="arch-btn arch-btn--brass receipt-action-btn" autofocus>
+          Share
+        </button>
       </div>
-      <template id="attempt-row-tpl">
-        <tr>
-          <th scope="row" class="attempt-try-cell">
-            <span data-field="try-num"></span>
-            <span class="attempt-best-badge" data-field="best-badge" hidden>Best</span>
-          </th>
-          <td class="attempt-score-cell">
-            <span data-field="score"></span>
-            <span class="attempt-pct" data-field="pct"></span>
-          </td>
-          <td class="attempt-hops-cell" data-field="hops"></td>
-          <td class="attempt-route-cell">
-            <span class="attempt-outcome" data-field="outcome"></span>
-            <span class="attempt-trail" data-field="trail"></span>
-          </td>
-        </tr>
-      </template>
-    </fieldset>
-
-    <details id="past-days-details" class="atlas-groupbox" hidden>
-      <summary id="past-days-summary">Past Daily Reefs</summary>
-      <div class="attempts-table-wrap" role="region" aria-labelledby="past-days-summary" tabindex="0">
-        <table class="attempts-table">
-          <thead>
-            <tr>
-              <th scope="col">Reef</th>
-              <th scope="col">Best</th>
-              <th scope="col">Hops</th>
-              <th scope="col">Tries</th>
-            </tr>
-          </thead>
-          <tbody id="past-days-tbody"></tbody>
-        </table>
-      </div>
-      <template id="past-day-row-tpl">
-        <tr>
-          <th scope="row" class="attempt-try-cell" data-field="reef"></th>
-          <td class="attempt-score-cell" data-field="best"></td>
-          <td class="attempt-hops-cell" data-field="hops"></td>
-          <td data-field="tries"></td>
-        </tr>
-      </template>
-    </details>
-
-    <fieldset class="atlas-groupbox">
-      <legend>Daily Expedition Record</legend>
-      <dl class="stats-grid">
-        <div class="stat-box">
-          <dt>Played</dt>
-          <dd id="stats-played">0</dd>
-        </div>
-        <div class="stat-box">
-          <dt>Escaped</dt>
-          <dd id="stats-escaped">0%</dd>
-        </div>
-        <div class="stat-box">
-          <dt>Streak</dt>
-          <dd id="stats-streak">0</dd>
-        </div>
-        <div class="stat-box">
-          <dt>Best</dt>
-          <dd id="stats-best">0</dd>
-        </div>
-      </dl>
-    </fieldset>
-
-    <form id="results-close-form" method="dialog" class="dialog-actions">
-      <button type="submit" class="arch-btn">Inspect Chart</button>
-      <button id="results-next-btn" type="button" class="arch-btn arch-btn--brass" hidden>Try Again</button>
-    </form>
+    </div>
+    <pre
+      id="receipt-preview"
+      class="receipt-preview"
+      role="region"
+      aria-label="Shareable dive receipt"
+      tabindex="0"
+    ><code id="receipt-code"></code></pre>
   </div>
-</dialog>
+
+  <fieldset class="atlas-groupbox">
+    <legend id="attempts-legend">Chart Attempts</legend>
+    <p id="attempts-empty" class="attempts-empty">
+      No completed or active hops on this chart yet — launch your first dive!
+    </p>
+    <div
+      id="attempts-table-wrap"
+      class="attempts-table-wrap"
+      role="region"
+      aria-labelledby="attempts-legend"
+      tabindex="0"
+      hidden
+    >
+      <table class="attempts-table">
+        <thead>
+          <tr>
+            <th scope="col">Try</th>
+            <th scope="col">Score</th>
+            <th scope="col">Hops</th>
+            <th scope="col">Route</th>
+          </tr>
+        </thead>
+        <tbody id="attempts-tbody"></tbody>
+      </table>
+    </div>
+    <template id="attempt-row-tpl">
+      <tr>
+        <th scope="row" class="attempt-try-cell">
+          <span data-field="try-num"></span>
+          <span class="attempt-best-badge" data-field="best-badge" hidden>Best</span>
+        </th>
+        <td class="attempt-score-cell">
+          <span data-field="score"></span>
+          <span class="attempt-pct" data-field="pct"></span>
+        </td>
+        <td class="attempt-hops-cell" data-field="hops"></td>
+        <td class="attempt-route-cell">
+          <span class="attempt-outcome" data-field="outcome"></span>
+          <span class="attempt-trail" data-field="trail"></span>
+        </td>
+      </tr>
+    </template>
+  </fieldset>
+
+  <details id="past-days-details" class="atlas-groupbox" hidden>
+    <summary id="past-days-summary">Past Daily Reefs</summary>
+    <div class="attempts-table-wrap" role="region" aria-labelledby="past-days-summary" tabindex="0">
+      <table class="attempts-table">
+        <thead>
+          <tr>
+            <th scope="col">Reef</th>
+            <th scope="col">Best</th>
+            <th scope="col">Hops</th>
+            <th scope="col">Tries</th>
+          </tr>
+        </thead>
+        <tbody id="past-days-tbody"></tbody>
+      </table>
+    </div>
+    <template id="past-day-row-tpl">
+      <tr>
+        <th scope="row" class="attempt-try-cell" data-field="reef"></th>
+        <td class="attempt-score-cell" data-field="best"></td>
+        <td class="attempt-hops-cell" data-field="hops"></td>
+        <td data-field="tries"></td>
+      </tr>
+    </template>
+  </details>
+
+  <fieldset class="atlas-groupbox">
+    <legend>Daily Expedition Record</legend>
+    <dl class="stats-grid">
+      <div class="stat-box">
+        <dt>Played</dt>
+        <dd id="stats-played">0</dd>
+      </div>
+      <div class="stat-box">
+        <dt>Escaped</dt>
+        <dd id="stats-escaped">0%</dd>
+      </div>
+      <div class="stat-box">
+        <dt>Streak</dt>
+        <dd id="stats-streak">0</dd>
+      </div>
+      <div class="stat-box">
+        <dt>Best</dt>
+        <dd id="stats-best">0</dd>
+      </div>
+    </dl>
+  </fieldset>
+
+  <Fragment slot="actions">
+    <button type="submit" class="arch-btn">Inspect Chart</button>
+    <button id="results-next-btn" type="button" class="arch-btn arch-btn--brass" hidden>Try Again</button>
+  </Fragment>
+</FolioDialog>

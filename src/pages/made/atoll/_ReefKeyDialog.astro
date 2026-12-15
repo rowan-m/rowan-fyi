@@ -1,5 +1,6 @@
 ---
 import { Picture } from "astro:assets";
+import FolioDialog from "./_FolioDialog.astro";
 import beaconSrc from "./assets/sprite-beacon.webp";
 import gemSrc from "./assets/sprite-gem.webp";
 import pearlSrc from "./assets/sprite-pearl.webp";
@@ -19,20 +20,7 @@ const LEGEND_ITEMS = [
 ] as const;
 ---
 
-<div id="guide-popover" popover="auto" aria-labelledby="guide-title">
-  <div class="folio-head">
-    <h2 id="guide-title">Reef Key</h2>
-    <button
-      id="guide-close-btn"
-      type="button"
-      class="dialog-x"
-      popovertarget="guide-popover"
-      popovertargetaction="hide"
-      aria-label="Close reef key"
-    >
-      ✕
-    </button>
-  </div>
+<FolioDialog id="guide-dialog" title="Reef Key" closeLabel="Close reef key">
   <ul class="guide-list" role="list">
     {LEGEND_ITEMS.map((item) => <li class={item.wide ? "guide-item guide-item--pier" : "guide-item"}>
       <Picture
@@ -53,4 +41,4 @@ const LEGEND_ITEMS = [
       </span>
     </li>)}
   </ul>
-</div>
+</FolioDialog>
