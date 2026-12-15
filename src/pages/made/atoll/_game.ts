@@ -193,6 +193,15 @@ export const getPreviousUtcDate = (dateStr: string): string =>
 export const getPuzzleNumber = (dateStr: string): number =>
   Math.max(1, Math.round((Date.parse(`${dateStr}T00:00:00Z`) - EPOCH_MS) / DAY_MS) + 1);
 
+export function formatTimeUntilNextUtcDay(now: Date = new Date()): string {
+  const ms = Math.max(0, Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) - now.getTime());
+  const totalSec = Math.floor(ms / 1000);
+  const h = String(Math.floor(totalSec / 3600)).padStart(2, "0");
+  const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, "0");
+  const s = String(totalSec % 60).padStart(2, "0");
+  return `${h}:${m}:${s}`;
+}
+
 /* ---------- Game engine ---------- */
 
 export const computeSalvagedScore = (rawPoints: number): number => Math.floor(rawPoints * 0.5);
@@ -470,13 +479,13 @@ function generateFromSeed(seedKey: string): Pick<GeneratedBoard, "cells" | "solu
     const sol = solveBoard(cells, 12_000);
     if (!sol) continue;
     if (sol.maxScore >= 500 && sol.minHopsForMax >= 5 && sol.escapeRouteCount >= 3) {
-      return { cells, solution: solveBoard(cells, 25_000) ?? sol };
+      return { cells, solution: solveBoard(cells, 250_000) ?? sol };
     }
     if (!fallback || sol.maxScore > fallback.solution.maxScore) fallback = { cells, solution: sol };
   }
   if (fallback) return fallback;
   const cells = buildCandidateCells(createMulberry32(fnv1aHash(`${seedKey}#fallback`)));
-  const solution = solveBoard(cells, 25_000) ?? {
+  const solution = solveBoard(cells, 250_000) ?? {
     maxScore: 0,
     minHopsForMax: 0,
     optimalMoves: [],
