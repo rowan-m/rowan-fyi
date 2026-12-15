@@ -476,7 +476,7 @@ export function initAtoll(): void {
     const best = store.bestAttempt(attempts);
     if (!best) return;
     const target = game.replayRoute(state.board, best.moves);
-    const text = game.formatShareReceipt(target, best.tryNumber, attempts.length);
+    const text = game.formatShareReceipt(target, attempts.length);
     const status = $("share-status");
     try {
       if (typeof navigator.share === "function") {
