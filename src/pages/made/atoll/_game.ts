@@ -280,24 +280,24 @@ export function compareRuns(
 }
 
 const RANKS: readonly [number, string, string][] = [
-  [100, "Reef Sovereign", "100% Reef Max matched! Can you shave a hop or match it in fewer tries?"],
-  [85, "Master Navigator", "Sharply plotted — try another run to close the final gap to Reef Max."],
-  [65, "Deep Diver", "Strong haul banked cleanly. Probe deeper treasure pockets on your next try!"],
-  [40, "Reef Comber", "Safe harbor! Chain chests and the Tide Beacon before docking to chase Reef Max."],
-  [0, "Shore Wader", "Early dock! Venture farther across the lagoon before heading to a corner Pier."],
+  [100, "Reef Sovereign", "Maximum score matched! Try another route to finish in fewer hops."],
+  [85, "Master Navigator", "Great route — you’re close to the maximum score."],
+  [65, "Deep Diver", "Solid haul. Try another route to reach more treasure."],
+  [40, "Reef Comber", "Safely docked. Look for chests and the Tide Beacon before heading to a pier."],
+  [0, "Shore Wader", "Docked early. Explore further across the lagoon before exiting."],
 ];
 
 export function getRankTitle(status: DiveStatus, efficiencyPct: number): { title: string; summary: string } {
   if (status === "stranded") {
     return {
       title: "Stranded at Sea",
-      summary: "No valid hops left — the rescue launch salvaged half your raw haul. Try another line!",
+      summary: "No valid moves left — you salvaged half your points. Try another route!",
     };
   }
   if (status === "playing") {
     return {
       title: "Sailing",
-      summary: "Hop the exact tile number along any of the 6 compass rays and dock at a corner Pier.",
+      summary: "Jump the exact tile number in any straight direction and dock at a corner pier.",
     };
   }
   const [, title, summary] = RANKS.find(([min]) => efficiencyPct >= min) ?? (RANKS.at(-1) as (typeof RANKS)[number]);
