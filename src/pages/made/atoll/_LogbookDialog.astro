@@ -10,7 +10,7 @@ const RECORD_STATS = [
 ---
 
 <FolioDialog id="results-dialog" title="Captain’s Logbook" titleId="results-title" closeLabel="Close logbook">
-  <div id="results-dive-section">
+  <div id="results-dive-section" hidden>
     <p id="results-subtitle" class="results-summary"></p>
 
     <div class="efficiency-card">
@@ -27,91 +27,11 @@ const RECORD_STATS = [
       ></progress>
     </div>
 
-    <div class="receipt-head">
-      <span class="receipt-label">Shareable Receipt</span>
-      <div class="receipt-head-actions">
-        <span id="share-status" class="share-status" role="status" aria-live="polite"></span>
-        <button id="receipt-copy-btn" type="button" class="arch-btn">Copy</button>
-        <button id="receipt-share-btn" type="button" class="arch-btn arch-btn--brass" autofocus>Share</button>
-      </div>
+    <div class="share-row">
+      <button id="receipt-share-btn" type="button" class="arch-btn arch-btn--brass" autofocus>Share Result</button>
+      <span id="share-status" class="share-status" role="status" aria-live="polite"></span>
     </div>
-    <pre
-      id="receipt-preview"
-      class="receipt-preview"
-      role="region"
-      aria-label="Shareable dive receipt"
-      tabindex="0"
-    ><code id="receipt-code"></code></pre>
   </div>
-
-  <fieldset class="atlas-groupbox">
-    <legend id="attempts-legend">Chart Attempts</legend>
-    <p id="attempts-empty" class="attempts-empty">
-      No completed or active hops on this chart yet — launch your first dive!
-    </p>
-    <div
-      id="attempts-table-wrap"
-      class="attempts-table-wrap"
-      role="region"
-      aria-labelledby="attempts-legend"
-      tabindex="0"
-      hidden
-    >
-      <table class="attempts-table">
-        <thead>
-          <tr>
-            <th scope="col">Try</th>
-            <th scope="col">Score</th>
-            <th scope="col">Hops</th>
-            <th scope="col">Route</th>
-          </tr>
-        </thead>
-        <tbody id="attempts-tbody"></tbody>
-      </table>
-    </div>
-    <template id="attempt-row-tpl">
-      <tr>
-        <th scope="row">
-          <span data-field="try-num"></span>
-          <span class="attempt-best-badge" data-field="best-badge" hidden>Best</span>
-        </th>
-        <td>
-          <span data-field="score"></span>
-          <span class="attempt-pct" data-field="pct"></span>
-        </td>
-        <td data-field="hops"></td>
-        <td>
-          <span class="attempt-outcome" data-field="outcome"></span>
-          <span class="attempt-trail" data-field="trail"></span>
-        </td>
-      </tr>
-    </template>
-  </fieldset>
-
-  <details id="past-days-details" class="atlas-groupbox" hidden>
-    <summary id="past-days-summary">Past Daily Reefs</summary>
-    <div class="attempts-table-wrap" role="region" aria-labelledby="past-days-summary" tabindex="0">
-      <table class="attempts-table">
-        <thead>
-          <tr>
-            <th scope="col">Reef</th>
-            <th scope="col">Best</th>
-            <th scope="col">Hops</th>
-            <th scope="col">Tries</th>
-          </tr>
-        </thead>
-        <tbody id="past-days-tbody"></tbody>
-      </table>
-    </div>
-    <template id="past-day-row-tpl">
-      <tr>
-        <th scope="row" data-field="reef"></th>
-        <td data-field="best"></td>
-        <td data-field="hops"></td>
-        <td data-field="tries"></td>
-      </tr>
-    </template>
-  </details>
 
   <fieldset class="atlas-groupbox">
     <legend>Daily Expedition Record</legend>

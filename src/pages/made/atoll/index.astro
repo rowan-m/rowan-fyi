@@ -4,77 +4,55 @@ export const prerender = true;
 import type { ImageMetadata } from "astro";
 import { getImage, Picture } from "astro:assets";
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import { ROW_SIZES, START_INDEX } from "./_game";
 import LogbookDialog from "./_LogbookDialog.astro";
 import ReefKeyDialog from "./_ReefKeyDialog.astro";
 import RulesDialog from "./_RulesDialog.astro";
-import { ROW_SIZES, START_INDEX } from "./_types";
+import iconPngSrc from "./assets/icon.png";
+import iconSvgUrl from "./assets/icon.svg?url";
 import previewImg from "./preview.jpg";
 import "./_style.css";
 
-import iconPngSrc from "./assets/icon.png";
-import iconSvgUrl from "./assets/icon.svg?url";
-import lagoonSrc from "./assets/lagoon.webp";
+const webpAssets = new Map(
+  Object.entries(import.meta.glob<{ default: ImageMetadata }>("./assets/*.webp", { eager: true })).map(
+    ([path, mod]) => [path.slice("./assets/".length, -".webp".length), mod.default],
+  ),
+);
+const asset = (name: string): ImageMetadata => webpAssets.get(name) as ImageMetadata;
 
-import totemCrestSrc from "./assets/totem-crest.webp";
-import totemKeySrc from "./assets/totem-key.webp";
-import totemLogSrc from "./assets/totem-log.webp";
-import totemModeSrc from "./assets/totem-mode.webp";
-import totemRulesSrc from "./assets/totem-rules.webp";
-
-import beaconSrc from "./assets/sprite-beacon.webp";
-import gemSrc from "./assets/sprite-gem.webp";
-import pearlSrc from "./assets/sprite-pearl.webp";
-import pierSrc from "./assets/sprite-pier.webp";
-import raftWornSrc from "./assets/sprite-raft-worn.webp";
-import raftSrc from "./assets/sprite-raft.webp";
-import startSrc from "./assets/sprite-start.webp";
-import stone1Src from "./assets/sprite-stone-1.webp";
-import stone2Src from "./assets/sprite-stone-2.webp";
-import stone3Src from "./assets/sprite-stone-3.webp";
-import stone4Src from "./assets/sprite-stone-4.webp";
-
-import boatESrc from "./assets/sprite-boat-e.webp";
-import boatNeSrc from "./assets/sprite-boat-ne.webp";
-import boatNwSrc from "./assets/sprite-boat-nw.webp";
-import boatSeSrc from "./assets/sprite-boat-se.webp";
-import boatSwSrc from "./assets/sprite-boat-sw.webp";
-import boatWSrc from "./assets/sprite-boat-w.webp";
-
-async function buildSpriteRule(selector: string, src: ImageMetadata): Promise<string> {
+async function buildSpriteRule(selector: string, name: string): Promise<string> {
+  const src = asset(name);
   const [avifImg, webpImg] = await Promise.all([getImage({ src, format: "avif" }), getImage({ src, format: "webp" })]);
   return `${selector} {
   background-image: url("${webpImg.src}");
-  background-image: image-set(
-    url("${avifImg.src}") type("image/avif"),
-    url("${webpImg.src}") type("image/webp")
-  );
+  background-image: image-set(url("${avifImg.src}") type("image/avif"), url("${webpImg.src}") type("image/webp"));
 }`;
 }
 
-const dynamicSpriteRules: readonly [string, ImageMetadata][] = [
-  ['.reef-tile[data-kind="start"] .tile-sprite', startSrc],
-  ['.reef-tile[data-kind="pier"] .tile-sprite', pierSrc],
-  ['.reef-tile[data-kind="stone"] .tile-sprite', stone2Src],
-  ['.reef-tile[data-kind="pearl"] .tile-sprite', pearlSrc],
-  ['.reef-tile[data-kind="raft"] .tile-sprite', raftSrc],
-  ['.reef-tile[data-kind="beacon"] .tile-sprite', beaconSrc],
-  ['.reef-tile[data-kind="gem"] .tile-sprite', gemSrc],
-  ['.reef-tile[data-kind="stone"][data-tier="1"] .tile-sprite', stone1Src],
-  ['.reef-tile[data-kind="stone"][data-tier="3"] .tile-sprite', stone3Src],
-  ['.reef-tile[data-kind="stone"][data-tier="4"] .tile-sprite', stone4Src],
-  ['.reef-tile[data-kind="raft"]:is([data-durability="1"], [data-durability="0"]) .tile-sprite', raftWornSrc],
-  ['.player-boat[data-facing="E"]::after', boatESrc],
-  ['.player-boat[data-facing="NE"]::after', boatNeSrc],
-  ['.player-boat[data-facing="NW"]::after', boatNwSrc],
-  ['.player-boat[data-facing="W"]::after', boatWSrc],
-  ['.player-boat[data-facing="SW"]::after', boatSwSrc],
-  ['.player-boat[data-facing="SE"]::after', boatSeSrc],
+const dynamicSpriteRules: readonly [string, string][] = [
+  ['.reef-tile[data-kind="start"] .tile-sprite', "sprite-start"],
+  ['.reef-tile[data-kind="pier"] .tile-sprite', "sprite-pier"],
+  ['.reef-tile[data-kind="stone"] .tile-sprite', "sprite-stone-2"],
+  ['.reef-tile[data-kind="pearl"] .tile-sprite', "sprite-pearl"],
+  ['.reef-tile[data-kind="raft"] .tile-sprite', "sprite-raft"],
+  ['.reef-tile[data-kind="beacon"] .tile-sprite', "sprite-beacon"],
+  ['.reef-tile[data-kind="gem"] .tile-sprite', "sprite-gem"],
+  ['.reef-tile[data-kind="stone"][data-tier="1"] .tile-sprite', "sprite-stone-1"],
+  ['.reef-tile[data-kind="stone"][data-tier="3"] .tile-sprite', "sprite-stone-3"],
+  ['.reef-tile[data-kind="stone"][data-tier="4"] .tile-sprite', "sprite-stone-4"],
+  ['.reef-tile[data-kind="raft"]:is([data-durability="1"], [data-durability="0"]) .tile-sprite', "sprite-raft-worn"],
+  ['.player-boat[data-facing="E"]::after', "sprite-boat-e"],
+  ['.player-boat[data-facing="NE"]::after', "sprite-boat-ne"],
+  ['.player-boat[data-facing="NW"]::after', "sprite-boat-nw"],
+  ['.player-boat[data-facing="W"]::after', "sprite-boat-w"],
+  ['.player-boat[data-facing="SW"]::after', "sprite-boat-sw"],
+  ['.player-boat[data-facing="SE"]::after', "sprite-boat-se"],
 ];
 
 const [iconPng32, iconApple, ...spriteCssRules] = await Promise.all([
   getImage({ src: iconPngSrc, width: 32, height: 32, format: "png" }),
   getImage({ src: iconPngSrc, width: 180, height: 180, format: "png" }),
-  ...dynamicSpriteRules.map(([selector, src]) => buildSpriteRule(selector, src)),
+  ...dynamicSpriteRules.map(([selector, name]) => buildSpriteRule(selector, name)),
 ]);
 
 const assetCss = spriteCssRules.join("\n");
@@ -87,12 +65,12 @@ const TOTEMS: readonly {
   labelId?: string;
   attrs?: Record<string, string>;
 }[] = [
-  { id: "guide-btn", src: totemKeySrc, label: "Reef Key", attrs: modalInvoker("guide-dialog") },
-  { id: "rules-btn", src: totemRulesSrc, label: "Rules", attrs: modalInvoker("rules-dialog") },
-  { id: "stats-btn", src: totemLogSrc, label: "Logbook" },
+  { id: "guide-btn", src: asset("totem-key"), label: "Reef Key", attrs: modalInvoker("guide-dialog") },
+  { id: "rules-btn", src: asset("totem-rules"), label: "Rules", attrs: modalInvoker("rules-dialog") },
+  { id: "stats-btn", src: asset("totem-log"), label: "Logbook" },
   {
     id: "mode-toggle-btn",
-    src: totemModeSrc,
+    src: asset("totem-mode"),
     label: "Practice",
     labelId: "mode-toggle-label",
     attrs: { "aria-label": "Switch to Practice Reefs" },
@@ -102,42 +80,10 @@ const TOTEMS: readonly {
 let tileCursor = 0;
 const PRE_RENDERED_ROWS = ROW_SIZES.map((rowSize) => Array.from({ length: rowSize }, () => tileCursor++));
 
-const ASTROLABE_TICKS = Array.from({ length: 72 }, (_, idx) => {
-  const deg = idx * 5;
-  const rad = (deg * Math.PI) / 180;
-  const isMajor = deg % 30 === 0;
-  const isHexAxis = deg % 60 === 0;
-  let stroke = "#64b8f0";
-  if (isHexAxis) {
-    stroke = "#ffeaa6";
-  } else if (isMajor) {
-    stroke = "#d4a847";
-  }
-  const rOut = 403;
-  const rIn = isMajor ? 386 : 393;
-  return {
-    isMajor,
-    stroke,
-    x1: (420 + rIn * Math.cos(rad)).toFixed(2),
-    y1: (420 + rIn * Math.sin(rad)).toFixed(2),
-    x2: (420 + rOut * Math.cos(rad)).toFixed(2),
-    y2: (420 + rOut * Math.sin(rad)).toFixed(2),
-  };
-});
-
 const HEX_AXIS_BARBS = [0, 60, 120, 180, 240, 300].map((deg) => {
-  const rad = (deg * Math.PI) / 180;
-  const sideA = ((deg - 3.6) * Math.PI) / 180;
-  const sideB = ((deg + 3.6) * Math.PI) / 180;
-  const pOuterX = (420 + 414 * Math.cos(rad)).toFixed(2);
-  const pOuterY = (420 + 414 * Math.sin(rad)).toFixed(2);
-  const pInnerX = (420 + 357 * Math.cos(rad)).toFixed(2);
-  const pInnerY = (420 + 357 * Math.sin(rad)).toFixed(2);
-  const sAx = (420 + 388 * Math.cos(sideA)).toFixed(2);
-  const sAy = (420 + 388 * Math.sin(sideA)).toFixed(2);
-  const sBx = (420 + 388 * Math.cos(sideB)).toFixed(2);
-  const sBy = (420 + 388 * Math.sin(sideB)).toFixed(2);
-  return `${pOuterX},${pOuterY} ${sAx},${sAy} ${pInnerX},${pInnerY} ${sBx},${sBy}`;
+  const pt = (r: number, d: number) =>
+    `${(420 + r * Math.cos((d * Math.PI) / 180)).toFixed(1)},${(420 + r * Math.sin((d * Math.PI) / 180)).toFixed(1)}`;
+  return `${pt(414, deg)} ${pt(388, deg - 3.6)} ${pt(357, deg)} ${pt(388, deg + 3.6)}`;
 });
 
 const socialImageAlt =
@@ -164,7 +110,7 @@ const socialImageAlt =
       <div class="title-cartouche chiseled-plaque">
         <span class="crest-well" aria-hidden="true">
           <Picture
-            src={totemCrestSrc}
+            src={asset("totem-crest")}
             formats={["avif"]}
             fallbackFormat="webp"
             widths={[88, 176]}
@@ -203,44 +149,19 @@ const socialImageAlt =
           <defs>
             <linearGradient id="brass-bezel-grad" x1="10%" y1="8%" x2="90%" y2="92%">
               <stop offset="0%" stop-color="#fff0b3"></stop>
-              <stop offset="28%" stop-color="#c99b3b"></stop>
+              <stop offset="30%" stop-color="#c99b3b"></stop>
               <stop offset="56%" stop-color="#ffe79e"></stop>
-              <stop offset="82%" stop-color="#9e721d"></stop>
               <stop offset="100%" stop-color="#5c3e08"></stop>
             </linearGradient>
-            <linearGradient id="brass-inner-grad" x1="88%" y1="12%" x2="12%" y2="88%">
-              <stop offset="0%" stop-color="#ffeaa6"></stop>
-              <stop offset="48%" stop-color="#b58627"></stop>
-              <stop offset="100%" stop-color="#614209"></stop>
-            </linearGradient>
           </defs>
-
           <circle cx="420" cy="420" r="411" fill="none" stroke="url(#brass-bezel-grad)" stroke-width="14"></circle>
           <circle cx="420" cy="420" r="418" fill="none" stroke="#020b1a" stroke-width="2"></circle>
           <circle cx="420" cy="420" r="395" fill="none" stroke="#06224a" stroke-width="18"></circle>
-
-          <g>
-            {ASTROLABE_TICKS.map((tick) => (
-              <line
-                x1={tick.x1}
-                y1={tick.y1}
-                x2={tick.x2}
-                y2={tick.y2}
-                stroke={tick.stroke}
-                stroke-opacity={tick.isMajor ? "0.9" : "0.52"}
-                stroke-width={tick.isMajor ? "2.4" : "1.2"}
-              />
-            ))}
-          </g>
-
-          <circle cx="420" cy="420" r="360" fill="none" stroke="url(#brass-inner-grad)" stroke-width="9"></circle>
+          <circle cx="420" cy="420" r="360" fill="none" stroke="url(#brass-bezel-grad)" stroke-width="9"></circle>
           <circle cx="420" cy="420" r="355" fill="none" stroke="#020d1f" stroke-width="2"></circle>
-
-          <g>
-            {HEX_AXIS_BARBS.map((barb) => (
-              <polygon points={barb} fill="url(#brass-bezel-grad)" stroke="#020d1f" stroke-width="1.8" />
-            ))}
-          </g>
+          {HEX_AXIS_BARBS.map((barb) => (
+            <polygon points={barb} fill="url(#brass-bezel-grad)" stroke="#020d1f" stroke-width="1.8" />
+          ))}
         </svg>
 
         <progress
@@ -253,7 +174,7 @@ const socialImageAlt =
 
         <div class="lagoon-aperture">
           <Picture
-            src={lagoonSrc}
+            src={asset("lagoon")}
             formats={["avif"]}
             fallbackFormat="webp"
             widths={[560, 1024]}
@@ -285,12 +206,10 @@ const socialImageAlt =
               <g id="route-layer-prev" hidden>
                 <path class="route-casing"></path>
                 <path class="route-stroke"></path>
-                <g class="route-markers"></g>
               </g>
               <g id="route-layer-player" hidden>
                 <path class="route-casing"></path>
                 <path class="route-stroke"></path>
-                <g class="route-markers"></g>
               </g>
             </svg>
 

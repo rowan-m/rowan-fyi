@@ -1,10 +1,16 @@
-import { compareRuns, computeEfficiencyPct, computeSalvagedScore } from "./_engine";
-import { getPreviousUtcDate } from "./_prng";
-import type { GameState, SavedDailyAttempt, SavedDailyRun, StoredStats } from "./_types";
+import {
+  compareRuns,
+  computeEfficiencyPct,
+  computeSalvagedScore,
+  getPreviousUtcDate,
+  type GameState,
+  type SavedDailyAttempt,
+  type SavedDailyRun,
+  type StoredStats,
+} from "./_game";
 
-/** Bump VERSION whenever the stored shape changes; mismatched data is simply discarded. */
 const STORAGE_KEY = "atoll:stats";
-const VERSION = 5;
+const VERSION = 6;
 const MAX_STORED_DAYS = 60;
 
 export const createEmptyStats = (): StoredStats => ({
@@ -31,7 +37,7 @@ function saveStats(stats: StoredStats, storage?: Storage): StoredStats {
   try {
     (storage ?? localStorage).setItem(STORAGE_KEY, JSON.stringify({ v: VERSION, ...stats }));
   } catch {
-    // Storage may be full or unavailable (private browsing); the game still works for this session.
+    // Storage may be full or unavailable (private browsing).
   }
   return stats;
 }
@@ -39,9 +45,8 @@ function saveStats(stats: StoredStats, storage?: Storage): StoredStats {
 export const bestAttempt = (attempts: readonly SavedDailyAttempt[]): SavedDailyAttempt | null =>
   attempts.reduce<SavedDailyAttempt | null>((best, a) => (!best || compareRuns(a, best) > 0 ? a : best), null);
 
-export function getSavedDailyRun(dateStr: string, storage?: Storage): SavedDailyRun | null {
-  return new Map(Object.entries(loadStats(storage).dailyRuns)).get(dateStr) ?? null;
-}
+export const getSavedDailyRun = (dateStr: string, storage?: Storage): SavedDailyRun | null =>
+  new Map(Object.entries(loadStats(storage).dailyRuns)).get(dateStr) ?? null;
 
 function withRun(stats: StoredStats, dateStr: string, run: SavedDailyRun): StoredStats {
   const runs = Object.entries({ ...stats.dailyRuns, [dateStr]: run })
@@ -50,9 +55,6 @@ function withRun(stats: StoredStats, dateStr: string, run: SavedDailyRun): Store
   return { ...stats, dailyRuns: Object.fromEntries(runs) };
 }
 
-/**
- * Persists the in-progress daily route after each hop so a reload resumes the same try.
- */
 export function recordDailyProgress(state: GameState, storage?: Storage): void {
   if (state.board.mode !== "daily" || state.status !== "playing" || state.moves.length === 0) return;
   const stats = loadStats(storage);
@@ -99,17 +101,11 @@ function persistAttempt(state: GameState, status: SavedDailyAttempt["status"], f
   return saveStats(withRun(next, dateStr, { attempts: [...prior, attempt], activeMoves: [] }), storage);
 }
 
-/**
- * Records a finished daily attempt (escaped or stranded).
- */
 export function recordDailyCompletion(state: GameState, storage?: Storage): StoredStats {
   if (state.board.mode !== "daily" || state.status === "playing" || state.moves.length === 0) return loadStats(storage);
   return persistAttempt(state, state.status, state.finalScore, storage);
 }
 
-/**
- * Finalizes an abandoned mid-try run (>= 1 hop) as stranded with the 50% salvage.
- */
 export function abandonDailyTry(state: GameState, storage?: Storage): StoredStats {
   if (state.board.mode !== "daily" || state.status !== "playing" || state.moves.length === 0) return loadStats(storage);
   return persistAttempt(state, "stranded", computeSalvagedScore(state.rawPoints), storage);
