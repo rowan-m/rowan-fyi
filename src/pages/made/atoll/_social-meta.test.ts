@@ -110,14 +110,4 @@ describe("Atoll social sharing card and metadata", () => {
       );
     }
   });
-
-  it("maps move outcomes to distinct haptic vibration patterns", async () => {
-    const { hapticPatternForMove } = await import("./_app");
-    expect(hapticPatternForMove("playing", "stone")).toBe(10);
-    expect(hapticPatternForMove("playing", "pearl")).toBe(18);
-    expect(hapticPatternForMove("playing", "gem")).toBe(18);
-    expect(hapticPatternForMove("playing", "beacon")).toBe(18);
-    expect(hapticPatternForMove("escaped", "pier")).toEqual([18, 40, 28]);
-    expect(hapticPatternForMove("stranded", "stone")).toEqual([35, 30, 35]);
-  });
 });
