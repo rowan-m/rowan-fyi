@@ -361,9 +361,10 @@
     position: relative;
     inline-size: min(1040px, calc(100dvh - 7.5rem), 82dvw);
     aspect-ratio: 1;
+    border-radius: 50%;
     display: grid;
     place-items: center;
-    filter: drop-shadow(0 18px 34px rgba(1, 7, 18, 0.82));
+    box-shadow: 0 18px 34px rgba(1, 7, 18, 0.82);
   }
 
   .astrolabe-bezel {
@@ -402,6 +403,7 @@
     aspect-ratio: 1;
     border-radius: 50%;
     overflow: hidden;
+    contain: layout style paint;
     display: grid;
     place-items: center;
     background: #0369a1;
@@ -446,25 +448,24 @@
     position: relative;
     inline-size: calc(100% / 7);
     aspect-ratio: 0.8660254;
+    contain: layout style;
     display: grid;
     place-items: center;
     pointer-events: none;
-    --glow: transparent;
-    filter: drop-shadow(0 0 7px var(--glow));
 
     &:has(.reef-tile:not([data-sunk="true"])) {
       z-index: 1;
-      filter: drop-shadow(0 1.5px 2px rgba(0, 16, 42, 0.45)) drop-shadow(0 0 7px var(--glow));
+      filter: drop-shadow(0 1.5px 2px rgba(0, 16, 42, 0.45));
     }
 
     &:has([data-current="true"]) {
       z-index: 3;
-      --glow: rgba(253, 224, 71, 0.72);
+      filter: drop-shadow(0 0 7px rgba(253, 224, 71, 0.72));
     }
 
     &:has(:is([data-armed-hop="true"], [data-scout-target="true"])) {
       z-index: 4;
-      --glow: rgba(77, 255, 181, 0.92);
+      filter: drop-shadow(0 0 7px rgba(77, 255, 181, 0.92));
     }
 
     &:has(.reef-tile:focus-visible)::after {
@@ -728,6 +729,7 @@
       inset: 0;
       background: center / contain no-repeat;
       filter: drop-shadow(0 4px 5px rgba(0, 14, 38, 0.72));
+      will-change: translate;
     }
 
     &[data-status="stranded"]::after {

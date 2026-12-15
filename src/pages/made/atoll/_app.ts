@@ -16,6 +16,12 @@ const $ = <T extends Element = HTMLElement>(id: string): T => document.getElemen
 const plural = (n: number, unit: string): string => `${n} ${unit}${n === 1 ? "" : "s"}`;
 const isTouch = (pointerType: string): boolean =>
   pointerType === "touch" || pointerType === "pen" || matchMedia("(pointer: coarse)").matches;
+const setAttr = (el: Element, name: string, value: string): void => {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+};
+const setText = (el: Element, value: string): void => {
+  if (el.textContent !== value) el.textContent = value;
+};
 
 const KIND_LABELS = new Map<CellKind, string>([
   ["start", "start buoy"],
@@ -75,7 +81,10 @@ export function initAtoll(): void {
     $("game-announcer").textContent = msg;
   };
   const setFocus = (index: number): void => {
-    for (const [i, tile] of tiles.entries()) tile.tabIndex = i === index ? 0 : -1;
+    for (const [i, tile] of tiles.entries()) {
+      const next = i === index ? 0 : -1;
+      if (tile.tabIndex !== next) tile.tabIndex = next;
+    }
   };
 
   /* ---------- Session flow ---------- */
@@ -181,7 +190,7 @@ export function initAtoll(): void {
     if (next === scout && nextArmed === armed) return;
     scout = next;
     armed = nextArmed;
-    renderTiles();
+    renderScout();
   }
 
   function onGridClick(e: MouseEvent): void {
@@ -312,40 +321,48 @@ export function initAtoll(): void {
     return parts.join(", ");
   }
 
-  function renderTiles(): void {
+  function renderScout(): void {
     const legal = new Set(game.getLegalMoves(state));
     const scouted = new Set(playing() && scout !== null ? game.getScoutMovesFromTile(state, scout) : []);
+    for (const cell of state.board.cells) {
+      const tile = tileAt(cell.index);
+      const isArmed = armed === cell.index && legal.has(cell.index);
+      setAttr(tile, "data-armed-hop", String(isArmed));
+      setAttr(tile, "data-scout-origin", String(playing() && scout === cell.index));
+      setAttr(tile, "data-scout-target", String(scouted.has(cell.index)));
+      const pill = tile.nextElementSibling as HTMLElement;
+      if (pill.hidden !== !isArmed) pill.hidden = !isArmed;
+      if (isArmed) setText(pill, cell.kind === "pier" ? "DOCK ✓" : "HOP ✓");
+    }
+  }
+
+  function renderTiles(): void {
+    const legal = new Set(game.getLegalMoves(state));
     for (const cell of state.board.cells) {
       const tile = tileAt(cell.index);
       const durability = state.durability.at(cell.index) ?? 0;
       const current = cell.index === state.currentIndex;
       const sunk = cell.kind === "water" || (durability <= 0 && !current);
-      const isArmed = armed === cell.index && legal.has(cell.index);
-      Object.assign(tile.dataset, {
-        kind: cell.kind,
-        tier: String(Math.min(4, cell.jump)),
-        durability: String(durability),
-        sunk: String(sunk),
-        current: String(current),
-        armedHop: String(isArmed),
-        scoutOrigin: String(playing() && scout === cell.index),
-        scoutTarget: String(scouted.has(cell.index)),
-      });
-      tile.ariaLabel = tileLabel(cell, durability, current, legal.has(cell.index));
+      setAttr(tile, "data-kind", cell.kind);
+      setAttr(tile, "data-tier", String(Math.min(4, cell.jump)));
+      setAttr(tile, "data-durability", String(durability));
+      setAttr(tile, "data-sunk", String(sunk));
+      setAttr(tile, "data-current", String(current));
+      setAttr(tile, "aria-label", tileLabel(cell, durability, current, legal.has(cell.index)));
       let jumpText = cell.kind === "pier" ? "EXIT" : String(cell.jump);
       if (sunk) jumpText = "";
-      (tile.querySelector(".tile-jump") as HTMLElement).textContent = jumpText;
-      const pill = tile.nextElementSibling as HTMLElement;
-      pill.hidden = !isArmed;
-      pill.textContent = cell.kind === "pier" ? "DOCK ✓" : "HOP ✓";
+      setText(tile.querySelector(".tile-jump") as HTMLElement, jumpText);
     }
+    renderScout();
   }
 
   function drawRoute(layerId: string, segments: { from: number; to: number }[], shift: number): void {
     const layer = $<SVGGElement>(layerId);
-    layer.toggleAttribute("hidden", segments.length === 0);
+    const hide = segments.length === 0;
+    if (layer.hasAttribute("hidden") !== hide) layer.toggleAttribute("hidden", hide);
+    if (hide) return;
     const d = segments.map((s) => curvedPath(s.from, s.to, shift)).join(" ");
-    for (const path of layer.querySelectorAll("path")) path.setAttribute("d", d);
+    for (const path of layer.querySelectorAll("path")) setAttr(path, "d", d);
   }
 
   function signalText(): string {
