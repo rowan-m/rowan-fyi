@@ -158,7 +158,7 @@ export function initAtoll(): void {
   function abandonTry(): void {
     if (!playing() || state.moves.length === 0) return;
     recordAttempt(true);
-    startNewTry(`Try #${attempts.length} recorded as stranded salvage. `);
+    startNewTry(`Try #${attempts.length} ended early (50% salvaged). `);
   }
 
   function commitMove(target: number): void {
@@ -207,7 +207,7 @@ export function initAtoll(): void {
     } else if (legal) {
       armed = scout = index;
       note = "";
-      announce("Valid hop — showing moves from here. Tap again to sail.");
+      announce("Previewing moves from here. Tap again to jump.");
       render();
     } else if (touchInput && canScout(index)) {
       armed = null;
@@ -217,7 +217,7 @@ export function initAtoll(): void {
     } else {
       const jump = state.board.cells.at(state.currentIndex)?.jump ?? 1;
       armed = scout = null;
-      note = `Hop exactly ${jump} along a straight hex ray to an afloat tile.`;
+      note = `Jump exactly ${plural(jump, "space")} in a straight line to an active tile.`;
       announce(note);
       render();
     }
@@ -376,7 +376,7 @@ export function initAtoll(): void {
 
   function signalText(): string {
     const hops = plural(state.moves.length, "hop");
-    if (state.status === "stranded") return `Stranded in ${hops} — 50% salvaged by rescue launch`;
+    if (state.status === "stranded") return `Stranded after ${hops} — 50% salvaged`;
     if (state.status === "playing") return note;
     const { title } = game.getRankTitle("escaped", state.efficiencyPct);
     return `${title} — ${state.efficiencyPct}% in ${hops}${newBest ? " · New Best!" : ""}`;
@@ -390,7 +390,7 @@ export function initAtoll(): void {
 
     $("mode-badge").textContent = isDaily ? `No. ${board.puzzleNumber}` : "Practice";
     $("mode-toggle-label").textContent = isDaily ? "Practice" : "Daily";
-    $("mode-toggle-btn").ariaLabel = isDaily ? "Switch to Practice Reefs" : "Return to Today's Daily Reef";
+    $("mode-toggle-btn").ariaLabel = isDaily ? "Switch to Practice mode" : "Return to Daily puzzle";
     $("new-practice-btn").hidden = isDaily;
 
     $("stat-score-label").textContent = HAUL_HEADINGS.get(status) ?? "";
@@ -405,7 +405,7 @@ export function initAtoll(): void {
     $("dive-pill").textContent = `Try #${playing() ? attempts.length + 1 : shownTry}`;
     $("sails-pill").textContent = plural(moves.length, "Hop");
     const tide = $("tide-pill");
-    tide.textContent = best ? `Best ${game.formatScore(best.finalScore)} · ${best.hops}h (#${best.tryNumber})` : "";
+    tide.textContent = best ? `Best ${game.formatScore(best.finalScore)} · ${plural(best.hops, "hop")}` : "";
     if (!playing() && newBest) tide.textContent = "New Best!";
     tide.dataset.urgent = String(!playing() && newBest);
     tide.hidden = !tide.textContent;
@@ -448,11 +448,12 @@ export function initAtoll(): void {
       $("results-subtitle").textContent = rank.summary;
       const bestLine = `${game.formatScore(best.finalScore)} pts (${best.efficiencyPct}%)`;
       const bestTag = newBest ? " · New Best!" : "";
+      const triesLabel = attempts.length === 1 ? "1 try" : `${attempts.length} tries`;
       $("results-score-num").textContent =
         !playing() && shownTry !== best.tryNumber
-          ? `Try #${shownTry}: ${game.formatScore(state.finalScore)} pts · Best: ${bestLine}`
-          : `${bestLine} · ${plural(best.hops, "hop")} · Try #${best.tryNumber}/${attempts.length}${bestTag}`;
-      $("results-max-num").textContent = `Reef Max: ${game.formatScore(state.board.solution.maxScore)} pts`;
+          ? `This try: ${game.formatScore(state.finalScore)} pts · Best: ${bestLine}`
+          : `${bestLine} · ${plural(best.hops, "hop")} · ${triesLabel}${bestTag}`;
+      $("results-max-num").textContent = `Max: ${game.formatScore(state.board.solution.maxScore)} pts`;
       $<HTMLProgressElement>("results-efficiency-bar").value = header.efficiencyPct;
     } else {
       $("results-title").textContent = "Captain’s Logbook";

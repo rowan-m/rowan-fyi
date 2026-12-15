@@ -20,7 +20,7 @@ export const GET: APIRoute = async () => {
     name: "Atoll",
     short_name: "Atoll",
     description:
-      "Hop your skiff across a 37-hex lagoon of sinking islets—snag pearls and treasure chests, ride Tide Beacons, and escape to a corner pier before getting stranded.",
+      "Sail across a 37-hex lagoon of sinking islets—collect pearls and treasure chests, trigger Tide Beacons, and dock at a corner pier before getting stranded.",
     dir: "ltr",
     lang: "en",
     start_url: "/made/atoll/",

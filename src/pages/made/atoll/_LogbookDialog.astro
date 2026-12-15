@@ -3,7 +3,7 @@ import FolioDialog from "./_FolioDialog.astro";
 
 const RECORD_STATS = [
   { label: "Played", id: "stats-played", initial: "0" },
-  { label: "Escaped", id: "stats-escaped", initial: "0%" },
+  { label: "Docked", id: "stats-escaped", initial: "0%" },
   { label: "Streak", id: "stats-streak", initial: "0" },
   { label: "Best", id: "stats-best", initial: "0" },
 ] as const;
@@ -16,14 +16,14 @@ const RECORD_STATS = [
     <div class="efficiency-card">
       <div class="efficiency-nums">
         <strong id="results-score-num">0 pts</strong>
-        <span id="results-max-num">Reef Max: 0 pts</span>
+        <span id="results-max-num">Max: 0 pts</span>
       </div>
       <progress
         id="results-efficiency-bar"
         class="folio-progress"
         max="100"
         value="0"
-        aria-label="Reef Max efficiency"
+        aria-label="Score percentage of daily maximum"
       ></progress>
     </div>
 
@@ -34,7 +34,7 @@ const RECORD_STATS = [
   </div>
 
   <fieldset class="atlas-groupbox">
-    <legend>Daily Expedition Record</legend>
+    <legend>Daily Record</legend>
     <dl class="stats-grid">
       {RECORD_STATS.map((stat) => <div>
         <dt>{stat.label}</dt>
@@ -44,7 +44,7 @@ const RECORD_STATS = [
   </fieldset>
 
   <Fragment slot="actions">
-    <button type="submit" class="arch-btn">Inspect Chart</button>
+    <button type="submit" class="arch-btn">View Board</button>
     <button id="results-next-btn" type="button" class="arch-btn arch-btn--brass" hidden>Try Again</button>
   </Fragment>
 </FolioDialog>
