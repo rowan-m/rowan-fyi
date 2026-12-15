@@ -107,6 +107,8 @@ const socialImageAlt =
   image={previewImg}
   imageAlt={socialImageAlt}
 >
+  <link slot="head" rel="manifest" href="/made/atoll/manifest.json" />
+  <meta slot="head" name="theme-color" content="#021026" />
   <link slot="head" rel="icon" type="image/svg+xml" href={iconSvgUrl} />
   <link slot="head" rel="icon" type="image/png" sizes="32x32" href={iconPng32.src} />
   <link slot="head" rel="apple-touch-icon" sizes="180x180" href={iconApple.src} />
