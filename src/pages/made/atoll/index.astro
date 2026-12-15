@@ -1,0 +1,340 @@
+---
+export const prerender = true;
+
+import type { ImageMetadata } from "astro";
+import { getImage, Picture } from "astro:assets";
+import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import FolioDialog from "./_FolioDialog.astro";
+import { ROW_SIZES, START_INDEX } from "./_game";
+import LogbookDialog from "./_LogbookDialog.astro";
+import iconPngSrc from "./assets/icon.png";
+import iconSvgUrl from "./assets/icon.svg?url";
+import previewImg from "./preview.jpg";
+import "./_style.css";
+
+const webpAssets = new Map(
+  Object.entries(import.meta.glob<{ default: ImageMetadata }>("./assets/*.webp", { eager: true })).map(
+    ([path, mod]) => [path.slice("./assets/".length, -".webp".length), mod.default],
+  ),
+);
+const asset = (name: string): ImageMetadata => webpAssets.get(name) as ImageMetadata;
+
+async function buildSpriteRule(selector: string, name: string): Promise<string> {
+  const src = asset(name);
+  const [avifImg, webpImg] = await Promise.all([getImage({ src, format: "avif" }), getImage({ src, format: "webp" })]);
+  return `${selector} {
+  background-image: url("${webpImg.src}");
+  background-image: image-set(url("${avifImg.src}") type("image/avif"), url("${webpImg.src}") type("image/webp"));
+}`;
+}
+
+const dynamicSpriteRules: readonly [string, string][] = [
+  ['.reef-tile[data-kind="start"] .tile-sprite', "sprite-start"],
+  ['.reef-tile[data-kind="pier"] .tile-sprite', "sprite-pier"],
+  ['.reef-tile[data-kind="stone"] .tile-sprite', "sprite-stone-2"],
+  ['.reef-tile[data-kind="pearl"] .tile-sprite', "sprite-pearl"],
+  ['.reef-tile[data-kind="raft"] .tile-sprite', "sprite-raft"],
+  ['.reef-tile[data-kind="beacon"] .tile-sprite', "sprite-beacon"],
+  ['.reef-tile[data-kind="gem"] .tile-sprite', "sprite-gem"],
+  ['.reef-tile[data-kind="stone"][data-tier="1"] .tile-sprite', "sprite-stone-1"],
+  ['.reef-tile[data-kind="stone"][data-tier="3"] .tile-sprite', "sprite-stone-3"],
+  ['.reef-tile[data-kind="stone"][data-tier="4"] .tile-sprite', "sprite-stone-4"],
+  ['.reef-tile[data-kind="raft"]:is([data-durability="1"], [data-durability="0"]) .tile-sprite', "sprite-raft-worn"],
+  ['.player-boat[data-facing="E"]::after', "sprite-boat-e"],
+  ['.player-boat[data-facing="NE"]::after', "sprite-boat-ne"],
+  ['.player-boat[data-facing="NW"]::after', "sprite-boat-nw"],
+  ['.player-boat[data-facing="W"]::after', "sprite-boat-w"],
+  ['.player-boat[data-facing="SW"]::after', "sprite-boat-sw"],
+  ['.player-boat[data-facing="SE"]::after', "sprite-boat-se"],
+];
+
+const [iconPng32, iconApple, ...spriteCssRules] = await Promise.all([
+  getImage({ src: iconPngSrc, width: 32, height: 32, format: "png" }),
+  getImage({ src: iconPngSrc, width: 180, height: 180, format: "png" }),
+  ...dynamicSpriteRules.map(([selector, name]) => buildSpriteRule(selector, name)),
+]);
+
+const assetCss = spriteCssRules.join("\n");
+const modalInvoker = (id: string) => ({ commandfor: id, command: "show-modal" }) as Record<string, string>;
+
+const TOTEMS: readonly {
+  id: string;
+  src: ImageMetadata;
+  label: string;
+  labelId?: string;
+  attrs?: Record<string, string>;
+}[] = [
+  { id: "guide-btn", src: asset("totem-key"), label: "Reef Key", attrs: modalInvoker("guide-dialog") },
+  { id: "rules-btn", src: asset("totem-rules"), label: "Rules", attrs: modalInvoker("rules-dialog") },
+  { id: "stats-btn", src: asset("totem-log"), label: "Logbook" },
+  {
+    id: "mode-toggle-btn",
+    src: asset("totem-mode"),
+    label: "Practice",
+    labelId: "mode-toggle-label",
+    attrs: { "aria-label": "Switch to Practice Reefs" },
+  },
+];
+
+const LEGEND_ITEMS = [
+  ["sprite-start", "Start Buoy", "Origin · Hop Exact Number"],
+  ["sprite-stone-2", "Sandy Islet (1–4)", "Safe Cay · Trees = Hop Distance"],
+  ["sprite-pearl", "Lagoon Pearl", "+60 pts · Sinks on Departure"],
+  ["sprite-gem", "Treasure Chest", "+150 pts · High-Value Plunder"],
+  ["sprite-beacon", "Tide Beacon", "+50 pts · ×2 Docked Haul"],
+  ["sprite-raft", "Timber Raft", "Floating Bridge · Holds 2 Visits"],
+  ["sprite-pier", "Exit Pier", "Corner Harbor · Dock to Bank Haul"],
+] as const;
+
+let tileCursor = 0;
+const PRE_RENDERED_ROWS = ROW_SIZES.map((rowSize) => Array.from({ length: rowSize }, () => tileCursor++));
+
+const HEX_AXIS_BARBS = [0, 60, 120, 180, 240, 300].map((deg) => {
+  const pt = (r: number, d: number) =>
+    `${(420 + r * Math.cos((d * Math.PI) / 180)).toFixed(1)},${(420 + r * Math.sin((d * Math.PI) / 180)).toFixed(1)}`;
+  return `${pt(414, deg)} ${pt(388, deg - 3.6)} ${pt(357, deg)} ${pt(388, deg + 3.6)}`;
+});
+
+const socialImageAlt =
+  "Atoll daily hexagonal lagoon puzzle: chiseled brass nautical astrolabe framing a sunlit 37-hex reef of palm islets, pearls, treasure chests, a Tide Beacon, and a yellow-orange skiff mid-voyage with an emerald wake trail";
+---
+
+<MetaOnlyLayout
+  title="Atoll"
+  description="Hop your skiff across a 37-hex lagoon of sinking islets—snag pearls and treasure chests, ride Tide Beacons, and escape to a corner pier before getting stranded."
+  pubDate="2026-12-14"
+  socialTitle="Atoll — Daily Hexagonal Lagoon Puzzle"
+  image={previewImg}
+  imageAlt={socialImageAlt}
+>
+  <link slot="head" rel="icon" type="image/svg+xml" href={iconSvgUrl} />
+  <link slot="head" rel="icon" type="image/png" sizes="32x32" href={iconPng32.src} />
+  <link slot="head" rel="apple-touch-icon" sizes="180x180" href={iconApple.src} />
+  <style slot="head" is:inline set:html={assetCss}></style>
+
+  <body>
+    <a class="skip-link" href="#main-content">Skip to lagoon chart</a>
+
+    <header>
+      <div class="title-cartouche chiseled-plaque">
+        <span class="crest-well" aria-hidden="true">
+          <Picture
+            src={asset("totem-crest")}
+            formats={["avif"]}
+            fallbackFormat="webp"
+            widths={[88, 176]}
+            sizes="56px"
+            alt=""
+            class="crest-art"
+          />
+        </span>
+        <h1>ATOLL</h1>
+        <p id="mode-badge" class="mode-badge">No. 14</p>
+      </div>
+
+      <div class="chiseled-plaque">
+        <div class="cathode-well">
+          <span id="stat-score-label" class="haul-label">Haul</span>
+          <strong id="stat-score-value" class="haul-value">0</strong>
+          <span id="haul-target-note" class="haul-max">/ — MAX</span>
+        </div>
+        <span id="stat-multiplier" class="fresnel-lens" aria-label="Active escape multiplier" hidden>×2</span>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <div id="game-announcer" class="visually-hidden" role="status" aria-live="polite"></div>
+
+      <button id="new-practice-btn" type="button" class="arch-btn arch-btn--brass" hidden>New Chart</button>
+
+      <div class="tide-barometer chiseled-plaque">
+        <span id="dive-pill" class="tide-chip">Try #1</span>
+        <span id="sails-pill" class="tide-sails">0 Hops</span>
+        <span id="tide-pill" class="tide-forecast" data-urgent="false" hidden></span>
+      </div>
+
+      <div class="astrolabe">
+        <svg class="astrolabe-bezel" viewBox="0 0 840 840" aria-hidden="true">
+          <defs>
+            <linearGradient id="brass-bezel-grad" x1="10%" y1="8%" x2="90%" y2="92%">
+              <stop offset="0%" stop-color="#fff0b3"></stop>
+              <stop offset="30%" stop-color="#c99b3b"></stop>
+              <stop offset="56%" stop-color="#ffe79e"></stop>
+              <stop offset="100%" stop-color="#5c3e08"></stop>
+            </linearGradient>
+          </defs>
+          <circle cx="420" cy="420" r="411" fill="none" stroke="url(#brass-bezel-grad)" stroke-width="14"></circle>
+          <circle cx="420" cy="420" r="418" fill="none" stroke="#020b1a" stroke-width="2"></circle>
+          <circle cx="420" cy="420" r="395" fill="none" stroke="#06224a" stroke-width="18"></circle>
+          <circle cx="420" cy="420" r="360" fill="none" stroke="url(#brass-bezel-grad)" stroke-width="9"></circle>
+          <circle cx="420" cy="420" r="355" fill="none" stroke="#020d1f" stroke-width="2"></circle>
+          {HEX_AXIS_BARBS.map((barb) => (
+            <polygon points={barb} fill="url(#brass-bezel-grad)" stroke="#020d1f" stroke-width="1.8" />
+          ))}
+        </svg>
+
+        <progress
+          id="haul-progress-bar"
+          class="astrolabe-progress"
+          max="100"
+          value="0"
+          aria-label="Expedition haul progress toward Reef Max"
+        ></progress>
+
+        <div class="lagoon-aperture">
+          <Picture
+            src={asset("lagoon")}
+            formats={["avif"]}
+            fallbackFormat="webp"
+            widths={[560, 1024]}
+            sizes="(min-width: 900px) 920px, 95vw"
+            alt=""
+            class="lagoon-bg-img"
+            pictureAttributes={{ "aria-hidden": "true" }}
+            fetchpriority="high"
+          />
+          <div class="board-canvas">
+            <div id="reef-grid" class="reef-grid" role="grid" aria-label="Atoll hexagonal reef board">
+              {PRE_RENDERED_ROWS.map((rowIndices) => <div class="reef-row" role="row">
+                {rowIndices.map((tileIdx) => <div class="reef-cell" role="gridcell">
+                  <button
+                    type="button"
+                    class="reef-tile"
+                    data-index={String(tileIdx)}
+                    tabindex={tileIdx === START_INDEX ? "0" : "-1"}
+                  >
+                    <span class="tile-sprite" aria-hidden="true" />
+                    <span class="tile-jump" />
+                  </button>
+                  <span class="hop-confirm-pill" aria-hidden="true" hidden />
+                </div>)}
+              </div>)}
+            </div>
+
+            <svg id="route-overlay" class="route-overlay" viewBox="0 0 732 667" aria-hidden="true">
+              <g id="route-layer-prev" hidden>
+                <path class="route-casing"></path>
+                <path class="route-stroke"></path>
+              </g>
+              <g id="route-layer-player" hidden>
+                <path class="route-casing"></path>
+                <path class="route-stroke"></path>
+              </g>
+            </svg>
+
+            <div id="boat-carrier" class="boat-carrier" aria-hidden="true">
+              <div id="player-boat" class="player-boat" data-facing="SE"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="helm-bar" class="helm-bar">
+        <button
+          id="prev-route-btn"
+          type="button"
+          class="arch-btn"
+          aria-pressed="false"
+          title="Toggle previous try route"
+          hidden
+        >
+          Prev Route
+        </button>
+        <button
+          id="reset-dive-btn"
+          type="button"
+          class="arch-btn"
+          title="Abandon current run and start next try"
+          disabled
+        >
+          ↺ New Try
+        </button>
+      </div>
+
+      <p id="signal-strip" class="signal-strip" hidden></p>
+
+      <div id="post-dive-bar" class="post-dive-bar" hidden>
+        <button id="next-dive-btn" type="button" class="arch-btn arch-btn--brass">Try Again</button>
+        <button id="toggle-player-route" type="button" class="arch-btn" aria-pressed="true">Wake</button>
+        <button id="open-results-btn" type="button" class="arch-btn">Logbook</button>
+        <button id="try-practice-btn" type="button" class="arch-btn">Practice</button>
+      </div>
+    </main>
+
+    <nav aria-label="Expedition tools">
+      {TOTEMS.map((t) => <button id={t.id} type="button" class="totem-btn" {...t.attrs}>
+        <span class="totem-pedestal chiseled-plaque" aria-hidden="true">
+          <Picture
+            src={t.src}
+            formats={["avif"]}
+            fallbackFormat="webp"
+            widths={[72, 112]}
+            sizes="64px"
+            alt=""
+            class="totem-art"
+          />
+        </span>
+        <span id={t.labelId} class="totem-label">
+          {t.label}
+        </span>
+      </button>)}
+    </nav>
+
+    <footer>
+      <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/atoll" target="_blank" rel="noopener">
+        GitHub
+      </a>
+      <span aria-hidden="true">·</span>
+      <a href="https://rowan.fyi" target="_blank" rel="noopener">rowan.fyi</a>
+    </footer>
+
+    <FolioDialog id="guide-dialog" title="Reef Key" closeLabel="Close reef key">
+      <ul class="guide-list" role="list">
+        {LEGEND_ITEMS.map(([sprite, name, val]) => <li>
+          <Picture
+            src={asset(sprite)}
+            formats={["avif"]}
+            fallbackFormat="webp"
+            width={72}
+            height={72}
+            alt=""
+            aria-hidden="true"
+            loading="lazy"
+            decoding="async"
+          />
+          <strong>{name}</strong>
+          <small>{val}</small>
+        </li>)}
+      </ul>
+    </FolioDialog>
+
+    <FolioDialog id="rules-dialog" title="Chart Rules" closeLabel="Close rules">
+      <ol class="rules-steps">
+        <li>
+          <strong>Exact Hops:</strong> Each tile’s number (<code>1–4</code>) sets your <strong>exact</strong> jump
+          distance along any of the 6 straight hex rays. You leap over water or sunk gaps, and tiles sink when you leave
+          them.
+        </li>
+        <li>
+          <strong>Plunder &amp; Multiply:</strong> Islets and 2-visit <strong>Timber Rafts</strong> are safe stepping
+          stones (<code>0</code> pts — extra detours cost hops!). Snag <strong>Pearls (+60)</strong> and{" "}
+          <strong>Treasure Chests (+150)</strong>, and light <strong>Tide Beacons (+50)</strong> to multiply your docked
+          haul (<strong>×2</strong>).
+        </li>
+        <li>
+          <strong>Chase Reef Max:</strong> Today’s <strong>MAX</strong> possible score is shown up top, never the route.
+          Retry as many times as you like — rank is decided by <strong>highest score</strong>, then{" "}
+          <strong>fewest hops</strong>, in the <strong>fewest tries</strong>! On extra tries, toggle{" "}
+          <strong>Prev Route</strong> to inspect your last path and try another line.
+        </li>
+      </ol>
+    </FolioDialog>
+
+    <LogbookDialog />
+
+    <script>
+      import { initAtoll } from "./_app";
+      initAtoll();
+    </script>
+  </body>
+</MetaOnlyLayout>
