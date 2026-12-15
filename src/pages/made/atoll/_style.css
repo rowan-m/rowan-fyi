@@ -78,12 +78,35 @@
   }
 
   body {
-    margin: 0;
+    max-inline-size: 1720px;
     min-block-size: 100dvh;
+    margin: 0 auto;
     padding: max(0.3rem, env(safe-area-inset-top, 0px)) max(0.35rem, env(safe-area-inset-right, 0px))
       max(0.3rem, env(safe-area-inset-bottom, 0px)) max(0.35rem, env(safe-area-inset-left, 0px));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+    gap: clamp(0.22rem, 0.6vw, 0.55rem);
+    align-items: center;
     overflow-x: clip;
     overflow-wrap: break-word;
+
+    /* Fixed ocean chart backdrop: vignette + faint chart grid */
+    &::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        repeating-linear-gradient(0deg, rgba(145, 235, 255, 0.06) 0 1px, transparent 1px 64px),
+        repeating-linear-gradient(90deg, rgba(145, 235, 255, 0.06) 0 1px, transparent 1px 64px),
+        radial-gradient(circle at 50% 48%, #0d6bb4 0%, #084587 42%, #032046 80%, #021026 100%);
+      box-shadow:
+        inset 0 0 0 clamp(2px, 0.6vw, 6px) #041d40,
+        inset 0 0 0 clamp(3px, 0.8vw, 8px) var(--brass-lo),
+        inset 0 0 80px rgba(1, 8, 22, 0.72);
+    }
   }
 
   a,
@@ -133,33 +156,6 @@
 }
 
 @layer components {
-  /* Fixed ocean chart backdrop: vignette + faint chart grid */
-  .ocean-chart-bg {
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background:
-      repeating-linear-gradient(0deg, rgba(145, 235, 255, 0.06) 0 1px, transparent 1px 64px),
-      repeating-linear-gradient(90deg, rgba(145, 235, 255, 0.06) 0 1px, transparent 1px 64px),
-      radial-gradient(circle at 50% 48%, #0d6bb4 0%, #084587 42%, #032046 80%, #021026 100%);
-    box-shadow:
-      inset 0 0 0 clamp(2px, 0.6vw, 6px) #041d40,
-      inset 0 0 0 clamp(3px, 0.8vw, 8px) var(--brass-lo),
-      inset 0 0 80px rgba(1, 8, 22, 0.72);
-  }
-
-  /* Atlas plate: header, stage and nav share one grid column on wide screens */
-  .atlas-plate {
-    max-inline-size: 1720px;
-    min-block-size: calc(100dvh - 0.6rem);
-    margin-inline: auto;
-    display: grid;
-    grid-template-rows: auto 1fr auto;
-    gap: clamp(0.22rem, 0.6vw, 0.55rem);
-    align-items: center;
-  }
-
   .chiseled-plaque {
     background: linear-gradient(155deg, #0d3b75 0%, #072652 55%, #041838 100%);
     border: 2px solid;
@@ -169,7 +165,11 @@
       var(--drop);
   }
 
-  .atlas-header {
+  :is(.crest-well, .totem-pedestal, .lagoon-aperture) picture {
+    display: contents;
+  }
+
+  header {
     grid-area: 1 / 1;
     z-index: 3;
     align-self: start;
@@ -179,29 +179,38 @@
     gap: 0.3rem 0.5rem;
     pointer-events: none;
 
-    > * {
+    > .chiseled-plaque {
       pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: clamp(0.3rem, 0.8vw, 0.55rem);
+      padding: clamp(0.24rem, 0.6vw, 0.42rem) clamp(0.4rem, 1.2vw, 0.9rem);
+      min-inline-size: 0;
+
+      &.title-cartouche {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        row-gap: 0.15rem;
+      }
+    }
+
+    h1 {
+      margin: 0;
+      align-self: end;
+      font-family: var(--font-serif);
+      font-size: clamp(1rem, 0.85rem + 0.9vw, 1.85rem);
+      line-height: 1;
+      letter-spacing: 0.12em;
+      color: var(--gold-glow);
+      text-shadow: 2px 2px 0 var(--bevel-lo);
     }
   }
 
-  :is(.crest-well, .totem-pedestal) picture {
-    display: contents;
-  }
-
-  .title-cartouche,
-  .haul-cartouche {
-    display: flex;
-    align-items: center;
-    gap: clamp(0.3rem, 0.8vw, 0.55rem);
-    padding: clamp(0.24rem, 0.6vw, 0.42rem) clamp(0.4rem, 1.2vw, 0.9rem);
-    min-inline-size: 0;
-  }
-
   .crest-well {
+    grid-row: span 2;
     position: relative;
     inline-size: clamp(1.95rem, 1.5rem + 1.6vw, 3.1rem);
     aspect-ratio: 1;
-    flex-shrink: 0;
     background: var(--cathode-bg);
     border: 2px solid;
     border-color: var(--bevel-in);
@@ -218,22 +227,9 @@
     filter: drop-shadow(2px 3px 3px rgba(1, 8, 22, 0.8));
   }
 
-  .title-meta {
-    min-inline-size: 0;
-  }
-
-  .atlas-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-size: clamp(1rem, 0.85rem + 0.9vw, 1.85rem);
-    line-height: 1;
-    letter-spacing: 0.12em;
-    color: var(--gold-glow);
-    text-shadow: 2px 2px 0 var(--bevel-lo);
-  }
-
   .mode-badge {
-    margin: 0.15rem 0 0;
+    margin: 0;
+    align-self: start;
     font-size: clamp(0.66rem, 0.6rem + 0.25vw, 0.84rem);
     font-weight: 700;
     color: var(--sea-cyan);
@@ -336,7 +332,7 @@
   }
 
   /* Centre stage */
-  .astrolabe-stage {
+  main {
     position: relative;
     grid-area: 1 / 1 / -1;
     z-index: 1;
@@ -348,21 +344,9 @@
     padding-block: 0.75rem 2.15rem;
   }
 
-  .practice-bar {
+  #new-practice-btn {
     position: relative;
     z-index: 6;
-  }
-
-  .signal-strip {
-    position: relative;
-    z-index: 6;
-    padding: 0.3rem 0.8rem;
-    background: var(--vellum);
-    color: var(--ink);
-    border: 2px solid var(--brass-mid);
-    font-size: 0.84rem;
-    font-weight: 800;
-    box-shadow: var(--drop);
   }
 
   .tide-barometer {
@@ -377,16 +361,18 @@
     font-size: clamp(0.7rem, 0.66rem + 0.15vw, 0.8rem);
     font-weight: 800;
     font-variant-numeric: tabular-nums;
+
+    > :not(:first-child)::before {
+      content: "·";
+      margin-inline-end: 0.42rem;
+      color: var(--brass-mid);
+    }
   }
 
   .tide-chip {
     color: var(--gold-glow);
     font-family: var(--font-serif);
     text-transform: uppercase;
-  }
-
-  .tide-sep {
-    color: var(--brass-mid);
   }
 
   .tide-sails {
@@ -455,17 +441,13 @@
     box-shadow: inset 0 0 26px rgba(1, 14, 38, 0.68);
   }
 
-  .lagoon-bg-pic {
+  .lagoon-bg-img {
     position: absolute;
     inset: 0;
-    pointer-events: none;
-  }
-
-  .lagoon-bg-img {
     inline-size: 100%;
     block-size: 100%;
     object-fit: cover;
-    display: block;
+    pointer-events: none;
   }
 
   .board-canvas {
@@ -827,7 +809,7 @@
     text-anchor: middle;
   }
 
-  /* Boat */
+  /* Boat: ::before is the water ripple, ::after is the facing sprite */
   .boat-carrier {
     position: absolute;
     inset: 0;
@@ -841,25 +823,27 @@
     inline-size: 11.4%;
     aspect-ratio: 1;
     translate: -50% -74%;
-  }
 
-  .player-boat-ripple {
-    position: absolute;
-    inset: 56% 12% 10%;
-    border-radius: 50%;
-    border: 2px solid rgba(255, 255, 255, 0.82);
-    background: radial-gradient(rgba(165, 243, 252, 0.36), transparent 75%);
-  }
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 56% 12% 10%;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.82);
+      background: radial-gradient(rgba(165, 243, 252, 0.36), transparent 75%);
+    }
 
-  .player-boat-hull {
-    position: absolute;
-    inset: 0;
-    background: center / contain no-repeat;
-    filter: drop-shadow(0 4px 5px rgba(0, 14, 38, 0.72));
-  }
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: center / contain no-repeat;
+      filter: drop-shadow(0 4px 5px rgba(0, 14, 38, 0.72));
+    }
 
-  .player-boat[data-status="stranded"] .player-boat-hull {
-    rotate: -10deg;
+    &[data-status="stranded"]::after {
+      rotate: -10deg;
+    }
   }
 
   @keyframes boat-idle-bob {
@@ -881,16 +865,26 @@
 
   .helm-bar {
     margin-block-start: -1.4rem;
-  }
 
-  .helm-btn {
-    min-inline-size: max(var(--target-size), 4.6rem);
+    .arch-btn {
+      min-inline-size: max(var(--target-size), 4.6rem);
+    }
   }
 
   .signal-strip {
+    position: relative;
+    z-index: 6;
+    margin: 0;
     max-inline-size: min(92vw, 540px);
+    padding: 0.3rem 0.8rem;
+    background: var(--vellum);
+    color: var(--ink);
+    border: 2px solid var(--brass-mid);
+    font-size: 0.84rem;
+    font-weight: 800;
     text-align: center;
     text-wrap: pretty;
+    box-shadow: var(--drop);
     clip-path: polygon(0.55rem 0%, calc(100% - 0.55rem) 0%, 100% 50%, calc(100% - 0.55rem) 100%, 0.55rem 100%, 0% 50%);
 
     &[data-tone="alert"] {
@@ -905,7 +899,7 @@
   }
 
   /* Corner totems */
-  .totem-nav {
+  nav {
     grid-area: 3 / 1;
     z-index: 3;
     align-self: end;
@@ -946,9 +940,6 @@
     aspect-ratio: 1;
     flex-shrink: 0;
     background: linear-gradient(155deg, #1656a3 0%, #093066 100%);
-    border: 2px solid;
-    border-color: var(--bevel-out);
-    box-shadow: var(--drop);
   }
 
   .totem-art {
@@ -965,7 +956,7 @@
     text-shadow: 1px 1px 0 var(--bevel-lo);
   }
 
-  .atlas-colophon {
+  footer {
     grid-area: 3 / 1;
     z-index: 2;
     justify-self: center;
@@ -1040,16 +1031,7 @@
     box-shadow: none;
   }
 
-  .guide-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.45rem;
-  }
-
-  .guide-item,
+  .guide-list li,
   .efficiency-card,
   .atlas-groupbox {
     border: 1.5px solid var(--vellum-rule);
@@ -1057,43 +1039,47 @@
     min-inline-size: 0;
   }
 
-  .guide-item {
-    display: flex;
-    align-items: center;
-    gap: 0.48rem;
-    padding: 0.38rem 0.48rem;
+  .guide-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+
+    li {
+      display: grid;
+      grid-template-columns: 36px 1fr;
+      column-gap: 0.48rem;
+      align-items: center;
+      padding: 0.38rem 0.48rem;
+
+      &:last-child {
+        grid-column: 1 / -1;
+      }
+    }
 
     picture {
-      display: contents;
+      grid-row: span 2;
+      display: flex;
     }
-  }
 
-  .guide-item--pier {
-    grid-column: 1 / -1;
-  }
+    img {
+      inline-size: 36px;
+      block-size: 36px;
+      object-fit: contain;
+    }
 
-  .legend-sprite {
-    inline-size: 36px;
-    block-size: 36px;
-    flex-shrink: 0;
-    object-fit: contain;
-  }
+    strong {
+      font-size: 0.82rem;
+      line-height: 1.15;
+    }
 
-  .guide-meta {
-    display: grid;
-    min-inline-size: 0;
-  }
-
-  .guide-name {
-    font-size: 0.82rem;
-    font-weight: 800;
-    line-height: 1.15;
-  }
-
-  .guide-val {
-    font-size: 0.74rem;
-    font-weight: 700;
-    color: var(--ink-muted);
+    small {
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--ink-muted);
+    }
   }
 
   .dialog-body {
@@ -1139,12 +1125,11 @@
     appearance: none;
     border: 0;
     background: rgba(7, 27, 54, 0.16);
+    --fill: linear-gradient(90deg, #0b4c94 0%, var(--brass-mid) 100%);
 
     &::-webkit-progress-bar {
       background: transparent;
     }
-
-    --fill: linear-gradient(90deg, #0b4c94 0%, var(--brass-mid) 100%);
 
     &::-webkit-progress-value {
       background: var(--fill);
@@ -1166,6 +1151,11 @@
   .receipt-head {
     margin-top: 0.5rem;
     justify-content: space-between;
+
+    .arch-btn {
+      padding: 0.2rem 0.65rem;
+      font-size: 0.76rem;
+    }
   }
 
   .receipt-label {
@@ -1184,11 +1174,6 @@
     &[data-tone="alert"] {
       color: var(--alert-ink);
     }
-  }
-
-  .receipt-action-btn {
-    padding: 0.2rem 0.65rem;
-    font-size: 0.76rem;
   }
 
   .receipt-preview,
@@ -1239,6 +1224,11 @@
       text-align: left;
     }
 
+    tbody :is(th, td):nth-child(-n + 3) {
+      white-space: nowrap;
+      font-weight: 700;
+    }
+
     tr[data-best="true"] {
       background: rgba(201, 155, 59, 0.16);
     }
@@ -1246,13 +1236,6 @@
     tr[data-active="true"] {
       background: rgba(11, 76, 148, 0.08);
     }
-  }
-
-  .attempt-try-cell,
-  .attempt-score-cell,
-  .attempt-hops-cell {
-    white-space: nowrap;
-    font-weight: 700;
   }
 
   .attempt-best-badge {
@@ -1316,9 +1299,6 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
     gap: 0.45rem;
-  }
-
-  .stat-box {
     text-align: center;
 
     dt {
@@ -1356,22 +1336,22 @@
       inset-block-end: 4.35rem;
     }
 
-    .astrolabe-stage:has(#practice-bar:not([hidden]), #post-dive-bar:not([hidden])) .astrolabe {
+    main:has(#new-practice-btn:not([hidden]), #post-dive-bar:not([hidden])) .astrolabe {
       inline-size: min(980px, calc(100dvh - 11.4rem), 82dvw);
     }
 
-    .astrolabe-stage:has(#practice-bar:not([hidden])):has(#post-dive-bar:not([hidden])) .astrolabe {
+    main:has(#new-practice-btn:not([hidden])):has(#post-dive-bar:not([hidden])) .astrolabe {
       inline-size: min(900px, calc(100dvh - 14.8rem), 82dvw);
     }
   }
 
   /* Narrow screens: stack header / board / 4-up totem bar / footer */
   @media (max-width: 899px) {
-    .atlas-plate {
+    body {
       grid-template-rows: auto 1fr auto auto;
     }
 
-    .atlas-header {
+    header {
       align-items: stretch;
     }
 
@@ -1379,18 +1359,18 @@
       flex: 1 1 9rem;
     }
 
-    .astrolabe-stage {
+    main {
       grid-area: 2 / 1;
-      inline-size: 100dvw;
-      margin-inline: calc(50% - 50dvw);
+      margin-inline: -0.35rem;
       padding-block: 0.1rem;
+      overflow-x: clip;
     }
 
     .astrolabe {
       inline-size: min(117.5dvw, calc(100dvh - 11rem), 700px);
     }
 
-    .totem-nav {
+    nav {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 0.3rem;
@@ -1401,25 +1381,25 @@
       gap: 0.25rem;
     }
 
-    .atlas-colophon {
+    footer {
       grid-row: 4;
     }
   }
 
   /* Short landscape: board left, controls spine right */
   @media (orientation: landscape) and (max-height: 580px) {
-    .atlas-plate {
+    body {
       grid-template-columns: minmax(0, 1fr) minmax(205px, 0.44fr);
       grid-template-rows: auto 1fr auto;
       gap: 0.25rem 0.55rem;
     }
 
-    .atlas-header {
+    header {
       grid-area: 1 / 2;
       flex-direction: column;
     }
 
-    .astrolabe-stage {
+    main {
       grid-area: 1 / 1 / -1;
       inline-size: 100%;
       margin-inline: 0;
@@ -1431,25 +1411,25 @@
       inline-size: min(62dvw, calc(100dvh - 4rem));
     }
 
-    .astrolabe-stage:has(#practice-bar:not([hidden])) .astrolabe {
+    main:has(#new-practice-btn:not([hidden])) .astrolabe {
       inline-size: min(56dvw, calc(100dvh - 7.8rem));
     }
 
-    .totem-nav {
+    nav {
       grid-area: 2 / 2;
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 0.65rem 0.5rem;
     }
 
-    .atlas-colophon {
+    footer {
       grid-area: 3 / 2;
     }
   }
 
   @media (max-width: 899px), (orientation: landscape) and (max-height: 580px) {
-    .atlas-header,
-    .totem-nav {
+    header,
+    nav {
       pointer-events: auto;
     }
 
@@ -1477,7 +1457,7 @@
         opacity 0.2s ease;
     }
 
-    .player-boat[data-status="playing"] .player-boat-hull {
+    .player-boat[data-status="playing"]::after {
       animation: boat-idle-bob 2.4s ease-in-out infinite;
     }
 
@@ -1504,7 +1484,6 @@
     .chiseled-plaque,
     .cathode-well,
     .arch-btn,
-    .totem-pedestal,
     .signal-strip {
       border: 2px solid ButtonText;
       box-shadow: none;

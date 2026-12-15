@@ -16,13 +16,13 @@ const LEGEND_ITEMS = [
   { src: gemSrc, name: "Treasure Chest", val: "+150 pts · High-Value Plunder" },
   { src: beaconSrc, name: "Tide Beacon", val: "+50 pts · ×2 Docked Haul" },
   { src: raftSrc, name: "Timber Raft", val: "Floating Bridge · Holds 2 Visits" },
-  { src: pierSrc, name: "Exit Pier", val: "Corner Harbor · Dock to Bank Haul", wide: true },
+  { src: pierSrc, name: "Exit Pier", val: "Corner Harbor · Dock to Bank Haul" },
 ] as const;
 ---
 
 <FolioDialog id="guide-dialog" title="Reef Key" closeLabel="Close reef key">
   <ul class="guide-list" role="list">
-    {LEGEND_ITEMS.map((item) => <li class={item.wide ? "guide-item guide-item--pier" : "guide-item"}>
+    {LEGEND_ITEMS.map((item) => <li>
       <Picture
         src={item.src}
         formats={["avif"]}
@@ -30,15 +30,12 @@ const LEGEND_ITEMS = [
         width={72}
         height={72}
         alt=""
-        class="legend-sprite"
         aria-hidden="true"
         loading="lazy"
         decoding="async"
       />
-      <span class="guide-meta">
-        <span class="guide-name">{item.name}</span>
-        <span class="guide-val">{item.val}</span>
-      </span>
+      <strong>{item.name}</strong>
+      <small>{item.val}</small>
     </li>)}
   </ul>
 </FolioDialog>

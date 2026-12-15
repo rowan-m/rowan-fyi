@@ -1,5 +1,12 @@
 ---
 import FolioDialog from "./_FolioDialog.astro";
+
+const RECORD_STATS = [
+  { label: "Played", id: "stats-played", initial: "0" },
+  { label: "Escaped", id: "stats-escaped", initial: "0%" },
+  { label: "Streak", id: "stats-streak", initial: "0" },
+  { label: "Best", id: "stats-best", initial: "0" },
+] as const;
 ---
 
 <FolioDialog id="results-dialog" title="Captain’s Logbook" titleId="results-title" closeLabel="Close logbook">
@@ -24,10 +31,8 @@ import FolioDialog from "./_FolioDialog.astro";
       <span class="receipt-label">Shareable Receipt</span>
       <div class="receipt-head-actions">
         <span id="share-status" class="share-status" role="status" aria-live="polite"></span>
-        <button id="receipt-copy-btn" type="button" class="arch-btn receipt-action-btn">Copy</button>
-        <button id="receipt-share-btn" type="button" class="arch-btn arch-btn--brass receipt-action-btn" autofocus>
-          Share
-        </button>
+        <button id="receipt-copy-btn" type="button" class="arch-btn">Copy</button>
+        <button id="receipt-share-btn" type="button" class="arch-btn arch-btn--brass" autofocus>Share</button>
       </div>
     </div>
     <pre
@@ -66,16 +71,16 @@ import FolioDialog from "./_FolioDialog.astro";
     </div>
     <template id="attempt-row-tpl">
       <tr>
-        <th scope="row" class="attempt-try-cell">
+        <th scope="row">
           <span data-field="try-num"></span>
           <span class="attempt-best-badge" data-field="best-badge" hidden>Best</span>
         </th>
-        <td class="attempt-score-cell">
+        <td>
           <span data-field="score"></span>
           <span class="attempt-pct" data-field="pct"></span>
         </td>
-        <td class="attempt-hops-cell" data-field="hops"></td>
-        <td class="attempt-route-cell">
+        <td data-field="hops"></td>
+        <td>
           <span class="attempt-outcome" data-field="outcome"></span>
           <span class="attempt-trail" data-field="trail"></span>
         </td>
@@ -100,9 +105,9 @@ import FolioDialog from "./_FolioDialog.astro";
     </div>
     <template id="past-day-row-tpl">
       <tr>
-        <th scope="row" class="attempt-try-cell" data-field="reef"></th>
-        <td class="attempt-score-cell" data-field="best"></td>
-        <td class="attempt-hops-cell" data-field="hops"></td>
+        <th scope="row" data-field="reef"></th>
+        <td data-field="best"></td>
+        <td data-field="hops"></td>
         <td data-field="tries"></td>
       </tr>
     </template>
@@ -111,22 +116,10 @@ import FolioDialog from "./_FolioDialog.astro";
   <fieldset class="atlas-groupbox">
     <legend>Daily Expedition Record</legend>
     <dl class="stats-grid">
-      <div class="stat-box">
-        <dt>Played</dt>
-        <dd id="stats-played">0</dd>
-      </div>
-      <div class="stat-box">
-        <dt>Escaped</dt>
-        <dd id="stats-escaped">0%</dd>
-      </div>
-      <div class="stat-box">
-        <dt>Streak</dt>
-        <dd id="stats-streak">0</dd>
-      </div>
-      <div class="stat-box">
-        <dt>Best</dt>
-        <dd id="stats-best">0</dd>
-      </div>
+      {RECORD_STATS.map((stat) => <div>
+        <dt>{stat.label}</dt>
+        <dd id={stat.id}>{stat.initial}</dd>
+      </div>)}
     </dl>
   </fieldset>
 

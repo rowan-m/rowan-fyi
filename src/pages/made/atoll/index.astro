@@ -63,12 +63,12 @@ const dynamicSpriteRules: readonly [string, ImageMetadata][] = [
   ['.reef-tile[data-kind="stone"][data-tier="3"] .tile-sprite', stone3Src],
   ['.reef-tile[data-kind="stone"][data-tier="4"] .tile-sprite', stone4Src],
   ['.reef-tile[data-kind="raft"]:is([data-durability="1"], [data-durability="0"]) .tile-sprite', raftWornSrc],
-  ['.player-boat[data-facing="E"] .player-boat-hull', boatESrc],
-  ['.player-boat[data-facing="NE"] .player-boat-hull', boatNeSrc],
-  ['.player-boat[data-facing="NW"] .player-boat-hull', boatNwSrc],
-  ['.player-boat[data-facing="W"] .player-boat-hull', boatWSrc],
-  ['.player-boat[data-facing="SW"] .player-boat-hull', boatSwSrc],
-  ['.player-boat[data-facing="SE"] .player-boat-hull', boatSeSrc],
+  ['.player-boat[data-facing="E"]::after', boatESrc],
+  ['.player-boat[data-facing="NE"]::after', boatNeSrc],
+  ['.player-boat[data-facing="NW"]::after', boatNwSrc],
+  ['.player-boat[data-facing="W"]::after', boatWSrc],
+  ['.player-boat[data-facing="SW"]::after', boatSwSrc],
+  ['.player-boat[data-facing="SE"]::after', boatSeSrc],
 ];
 
 const [iconPng32, iconApple, ...spriteCssRules] = await Promise.all([
@@ -79,6 +79,25 @@ const [iconPng32, iconApple, ...spriteCssRules] = await Promise.all([
 
 const assetCss = spriteCssRules.join("\n");
 const modalInvoker = (id: string) => ({ commandfor: id, command: "show-modal" }) as Record<string, string>;
+
+const TOTEMS: readonly {
+  id: string;
+  src: ImageMetadata;
+  label: string;
+  labelId?: string;
+  attrs?: Record<string, string>;
+}[] = [
+  { id: "guide-btn", src: totemKeySrc, label: "Reef Key", attrs: modalInvoker("guide-dialog") },
+  { id: "rules-btn", src: totemRulesSrc, label: "Rules", attrs: modalInvoker("rules-dialog") },
+  { id: "stats-btn", src: totemLogSrc, label: "Logbook" },
+  {
+    id: "mode-toggle-btn",
+    src: totemModeSrc,
+    label: "Practice",
+    labelId: "mode-toggle-label",
+    attrs: { "aria-label": "Switch to Practice Reefs" },
+  },
+];
 
 let tileCursor = 0;
 const PRE_RENDERED_ROWS = ROW_SIZES.map((rowSize) => Array.from({ length: rowSize }, () => tileCursor++));
@@ -141,263 +160,205 @@ const socialImageAlt =
   <body>
     <a class="skip-link" href="#main-content">Skip to lagoon chart</a>
 
-    <div class="ocean-chart-bg" aria-hidden="true"></div>
+    <header>
+      <div class="title-cartouche chiseled-plaque">
+        <span class="crest-well" aria-hidden="true">
+          <Picture
+            src={totemCrestSrc}
+            formats={["avif"]}
+            fallbackFormat="webp"
+            widths={[88, 176]}
+            sizes="56px"
+            alt=""
+            class="crest-art"
+          />
+        </span>
+        <h1>ATOLL</h1>
+        <p id="mode-badge" class="mode-badge">No. 14</p>
+      </div>
 
-    <div class="atlas-plate">
-      <header class="atlas-header">
-        <div class="title-cartouche chiseled-plaque">
-          <span class="crest-well" aria-hidden="true">
-            <Picture
-              src={totemCrestSrc}
-              formats={["avif"]}
-              fallbackFormat="webp"
-              widths={[88, 176]}
-              sizes="56px"
-              alt=""
-              class="crest-art"
-            />
-          </span>
-          <div class="title-meta">
-            <h1 class="atlas-title">ATOLL</h1>
-            <p id="mode-badge" class="mode-badge">No. 14</p>
-          </div>
+      <div class="chiseled-plaque">
+        <div class="cathode-well">
+          <span id="stat-score-label" class="haul-label">Haul</span>
+          <strong id="stat-score-value" class="haul-value">0</strong>
+          <span id="haul-target-note" class="haul-max">/ — MAX</span>
         </div>
+        <span id="stat-multiplier" class="fresnel-lens" aria-label="Active escape multiplier" hidden>×2</span>
+      </div>
+    </header>
 
-        <div class="haul-cartouche chiseled-plaque">
-          <div class="cathode-well">
-            <span id="stat-score-label" class="haul-label">Haul</span>
-            <strong id="stat-score-value" class="haul-value">0</strong>
-            <span id="haul-target-note" class="haul-max">/ — MAX</span>
-          </div>
-          <span id="stat-multiplier" class="fresnel-lens" aria-label="Active escape multiplier" hidden>×2</span>
-        </div>
-      </header>
+    <main id="main-content">
+      <div id="game-announcer" class="visually-hidden" role="status" aria-live="polite"></div>
 
-      <main id="main-content" class="astrolabe-stage">
-        <div id="game-announcer" class="visually-hidden" role="status" aria-live="polite"></div>
+      <button id="new-practice-btn" type="button" class="arch-btn arch-btn--brass" hidden>New Chart</button>
 
-        <div id="practice-bar" class="practice-bar" hidden>
-          <button id="new-practice-btn" type="button" class="arch-btn arch-btn--brass">New Chart</button>
-        </div>
+      <div class="tide-barometer chiseled-plaque">
+        <span id="dive-pill" class="tide-chip">Try #1</span>
+        <span id="sails-pill" class="tide-sails">0 Hops</span>
+        <span id="tide-pill" class="tide-forecast" data-urgent="false" hidden></span>
+      </div>
 
-        <div class="tide-barometer chiseled-plaque">
-          <span id="dive-pill" class="tide-chip">Try #1</span>
-          <span class="tide-sep" aria-hidden="true">·</span>
-          <span id="sails-pill" class="tide-sails">0 Hops</span>
-          <span id="tide-sep-2" class="tide-sep" aria-hidden="true" hidden>·</span>
-          <span id="tide-pill" class="tide-forecast" data-urgent="false" hidden></span>
-        </div>
+      <div class="astrolabe">
+        <svg class="astrolabe-bezel" viewBox="0 0 840 840" aria-hidden="true">
+          <defs>
+            <linearGradient id="brass-bezel-grad" x1="10%" y1="8%" x2="90%" y2="92%">
+              <stop offset="0%" stop-color="#fff0b3"></stop>
+              <stop offset="28%" stop-color="#c99b3b"></stop>
+              <stop offset="56%" stop-color="#ffe79e"></stop>
+              <stop offset="82%" stop-color="#9e721d"></stop>
+              <stop offset="100%" stop-color="#5c3e08"></stop>
+            </linearGradient>
+            <linearGradient id="brass-inner-grad" x1="88%" y1="12%" x2="12%" y2="88%">
+              <stop offset="0%" stop-color="#ffeaa6"></stop>
+              <stop offset="48%" stop-color="#b58627"></stop>
+              <stop offset="100%" stop-color="#614209"></stop>
+            </linearGradient>
+          </defs>
 
-        <div class="astrolabe">
-          <svg class="astrolabe-bezel" viewBox="0 0 840 840" aria-hidden="true">
-            <defs>
-              <linearGradient id="brass-bezel-grad" x1="10%" y1="8%" x2="90%" y2="92%">
-                <stop offset="0%" stop-color="#fff0b3"></stop>
-                <stop offset="28%" stop-color="#c99b3b"></stop>
-                <stop offset="56%" stop-color="#ffe79e"></stop>
-                <stop offset="82%" stop-color="#9e721d"></stop>
-                <stop offset="100%" stop-color="#5c3e08"></stop>
-              </linearGradient>
-              <linearGradient id="brass-inner-grad" x1="88%" y1="12%" x2="12%" y2="88%">
-                <stop offset="0%" stop-color="#ffeaa6"></stop>
-                <stop offset="48%" stop-color="#b58627"></stop>
-                <stop offset="100%" stop-color="#614209"></stop>
-              </linearGradient>
-            </defs>
+          <circle cx="420" cy="420" r="411" fill="none" stroke="url(#brass-bezel-grad)" stroke-width="14"></circle>
+          <circle cx="420" cy="420" r="418" fill="none" stroke="#020b1a" stroke-width="2"></circle>
+          <circle cx="420" cy="420" r="395" fill="none" stroke="#06224a" stroke-width="18"></circle>
 
-            <circle cx="420" cy="420" r="411" fill="none" stroke="url(#brass-bezel-grad)" stroke-width="14"></circle>
-            <circle cx="420" cy="420" r="418" fill="none" stroke="#020b1a" stroke-width="2"></circle>
-            <circle cx="420" cy="420" r="395" fill="none" stroke="#06224a" stroke-width="18"></circle>
+          <g>
+            {ASTROLABE_TICKS.map((tick) => (
+              <line
+                x1={tick.x1}
+                y1={tick.y1}
+                x2={tick.x2}
+                y2={tick.y2}
+                stroke={tick.stroke}
+                stroke-opacity={tick.isMajor ? "0.9" : "0.52"}
+                stroke-width={tick.isMajor ? "2.4" : "1.2"}
+              />
+            ))}
+          </g>
 
-            <g>
-              {ASTROLABE_TICKS.map((tick) => (
-                <line
-                  x1={tick.x1}
-                  y1={tick.y1}
-                  x2={tick.x2}
-                  y2={tick.y2}
-                  stroke={tick.stroke}
-                  stroke-opacity={tick.isMajor ? "0.9" : "0.52"}
-                  stroke-width={tick.isMajor ? "2.4" : "1.2"}
-                />
-              ))}
-            </g>
+          <circle cx="420" cy="420" r="360" fill="none" stroke="url(#brass-inner-grad)" stroke-width="9"></circle>
+          <circle cx="420" cy="420" r="355" fill="none" stroke="#020d1f" stroke-width="2"></circle>
 
-            <circle cx="420" cy="420" r="360" fill="none" stroke="url(#brass-inner-grad)" stroke-width="9"></circle>
-            <circle cx="420" cy="420" r="355" fill="none" stroke="#020d1f" stroke-width="2"></circle>
+          <g>
+            {HEX_AXIS_BARBS.map((barb) => (
+              <polygon points={barb} fill="url(#brass-bezel-grad)" stroke="#020d1f" stroke-width="1.8" />
+            ))}
+          </g>
+        </svg>
 
-            <g>
-              {HEX_AXIS_BARBS.map((barb) => (
-                <polygon points={barb} fill="url(#brass-bezel-grad)" stroke="#020d1f" stroke-width="1.8" />
-              ))}
-            </g>
-          </svg>
+        <progress
+          id="haul-progress-bar"
+          class="astrolabe-progress"
+          max="100"
+          value="0"
+          aria-label="Expedition haul progress toward Reef Max"
+        ></progress>
 
-          <progress
-            id="haul-progress-bar"
-            class="astrolabe-progress"
-            max="100"
-            value="0"
-            aria-label="Expedition haul progress toward Reef Max"
-          ></progress>
-
-          <div class="lagoon-aperture">
-            <Picture
-              src={lagoonSrc}
-              formats={["avif"]}
-              fallbackFormat="webp"
-              widths={[560, 1024]}
-              sizes="(min-width: 900px) 920px, 95vw"
-              alt=""
-              class="lagoon-bg-img"
-              pictureAttributes={{ class: "lagoon-bg-pic", "aria-hidden": "true" }}
-              fetchpriority="high"
-            />
-            <div class="board-canvas">
-              <div id="reef-grid" class="reef-grid" role="grid" aria-label="Atoll hexagonal reef board">
-                {PRE_RENDERED_ROWS.map((rowIndices) => <div class="reef-row" role="row">
-                  {rowIndices.map((tileIdx) => <div class="reef-cell" role="gridcell">
-                    <button
-                      type="button"
-                      class="reef-tile"
-                      data-index={String(tileIdx)}
-                      tabindex={tileIdx === START_INDEX ? "0" : "-1"}
-                    >
-                      <span class="tile-sprite" aria-hidden="true"></span>
-                      <span class="tile-jump"></span>
-                    </button>
-                    <span class="hop-confirm-pill" aria-hidden="true" hidden></span>
-                  </div>)}
+        <div class="lagoon-aperture">
+          <Picture
+            src={lagoonSrc}
+            formats={["avif"]}
+            fallbackFormat="webp"
+            widths={[560, 1024]}
+            sizes="(min-width: 900px) 920px, 95vw"
+            alt=""
+            class="lagoon-bg-img"
+            pictureAttributes={{ "aria-hidden": "true" }}
+            fetchpriority="high"
+          />
+          <div class="board-canvas">
+            <div id="reef-grid" class="reef-grid" role="grid" aria-label="Atoll hexagonal reef board">
+              {PRE_RENDERED_ROWS.map((rowIndices) => <div class="reef-row" role="row">
+                {rowIndices.map((tileIdx) => <div class="reef-cell" role="gridcell">
+                  <button
+                    type="button"
+                    class="reef-tile"
+                    data-index={String(tileIdx)}
+                    tabindex={tileIdx === START_INDEX ? "0" : "-1"}
+                  >
+                    <span class="tile-sprite" aria-hidden="true" />
+                    <span class="tile-jump" />
+                  </button>
+                  <span class="hop-confirm-pill" aria-hidden="true" hidden />
                 </div>)}
-              </div>
+              </div>)}
+            </div>
 
-              <svg id="route-overlay" class="route-overlay" viewBox="0 0 732 667" aria-hidden="true">
-                <g id="route-layer-prev" data-dashed="true" hidden>
-                  <path class="route-casing"></path>
-                  <path class="route-stroke route-stroke--prev"></path>
-                  <g class="route-markers"></g>
-                </g>
-                <g id="route-layer-player" hidden>
-                  <path class="route-casing"></path>
-                  <path class="route-stroke route-stroke--player"></path>
-                  <g class="route-markers"></g>
-                </g>
-              </svg>
+            <svg id="route-overlay" class="route-overlay" viewBox="0 0 732 667" aria-hidden="true">
+              <g id="route-layer-prev" hidden>
+                <path class="route-casing"></path>
+                <path class="route-stroke"></path>
+                <g class="route-markers"></g>
+              </g>
+              <g id="route-layer-player" hidden>
+                <path class="route-casing"></path>
+                <path class="route-stroke"></path>
+                <g class="route-markers"></g>
+              </g>
+            </svg>
 
-              <div id="boat-carrier" class="boat-carrier" aria-hidden="true">
-                <div id="player-boat" class="player-boat" data-facing="SE">
-                  <span class="player-boat-ripple"></span>
-                  <span id="player-boat-hull" class="player-boat-hull"></span>
-                </div>
-              </div>
+            <div id="boat-carrier" class="boat-carrier" aria-hidden="true">
+              <div id="player-boat" class="player-boat" data-facing="SE"></div>
             </div>
           </div>
         </div>
+      </div>
 
-        <div id="helm-bar" class="helm-bar">
-          <button
-            id="prev-route-btn"
-            type="button"
-            class="arch-btn helm-btn"
-            aria-pressed="false"
-            title="Toggle previous try route"
-            hidden
-          >
-            Prev Route
-          </button>
-          <button
-            id="reset-dive-btn"
-            type="button"
-            class="arch-btn helm-btn"
-            title="Abandon current run and start next try"
-            disabled
-          >
-            ↺ New Try
-          </button>
-        </div>
-
-        <div id="signal-strip" class="signal-strip" hidden>
-          <span id="signal-text"></span>
-        </div>
-
-        <div id="post-dive-bar" class="post-dive-bar" hidden>
-          <button id="next-dive-btn" type="button" class="arch-btn arch-btn--brass">Try Again</button>
-          <button id="toggle-player-route" type="button" class="arch-btn" aria-pressed="true">Wake</button>
-          <button id="open-results-btn" type="button" class="arch-btn">Logbook</button>
-          <button id="try-practice-btn" type="button" class="arch-btn">Practice</button>
-        </div>
-      </main>
-
-      <nav class="totem-nav" aria-label="Expedition tools">
-        <button id="guide-btn" type="button" class="totem-btn" {...modalInvoker("guide-dialog")}>
-          <span class="totem-pedestal" aria-hidden="true">
-            <Picture
-              src={totemKeySrc}
-              formats={["avif"]}
-              fallbackFormat="webp"
-              widths={[72, 112]}
-              sizes="64px"
-              alt=""
-              class="totem-art"
-            />
-          </span>
-          <span class="totem-label">Reef Key</span>
+      <div id="helm-bar" class="helm-bar">
+        <button
+          id="prev-route-btn"
+          type="button"
+          class="arch-btn"
+          aria-pressed="false"
+          title="Toggle previous try route"
+          hidden
+        >
+          Prev Route
         </button>
-
-        <button id="rules-btn" type="button" class="totem-btn" {...modalInvoker("rules-dialog")}>
-          <span class="totem-pedestal" aria-hidden="true">
-            <Picture
-              src={totemRulesSrc}
-              formats={["avif"]}
-              fallbackFormat="webp"
-              widths={[72, 112]}
-              sizes="64px"
-              alt=""
-              class="totem-art"
-            />
-          </span>
-          <span class="totem-label">Rules</span>
+        <button
+          id="reset-dive-btn"
+          type="button"
+          class="arch-btn"
+          title="Abandon current run and start next try"
+          disabled
+        >
+          ↺ New Try
         </button>
+      </div>
 
-        <button id="stats-btn" type="button" class="totem-btn">
-          <span class="totem-pedestal" aria-hidden="true">
-            <Picture
-              src={totemLogSrc}
-              formats={["avif"]}
-              fallbackFormat="webp"
-              widths={[72, 112]}
-              sizes="64px"
-              alt=""
-              class="totem-art"
-            />
-          </span>
-          <span class="totem-label">Logbook</span>
-        </button>
+      <p id="signal-strip" class="signal-strip" hidden></p>
 
-        <button id="mode-toggle-btn" type="button" class="totem-btn" aria-label="Switch to Practice Reefs">
-          <span class="totem-pedestal" aria-hidden="true">
-            <Picture
-              src={totemModeSrc}
-              formats={["avif"]}
-              fallbackFormat="webp"
-              widths={[72, 112]}
-              sizes="64px"
-              alt=""
-              class="totem-art"
-            />
-          </span>
-          <span id="mode-toggle-label" class="totem-label">Practice</span>
-        </button>
-      </nav>
+      <div id="post-dive-bar" class="post-dive-bar" hidden>
+        <button id="next-dive-btn" type="button" class="arch-btn arch-btn--brass">Try Again</button>
+        <button id="toggle-player-route" type="button" class="arch-btn" aria-pressed="true">Wake</button>
+        <button id="open-results-btn" type="button" class="arch-btn">Logbook</button>
+        <button id="try-practice-btn" type="button" class="arch-btn">Practice</button>
+      </div>
+    </main>
 
-      <footer class="atlas-colophon">
-        <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/atoll" target="_blank" rel="noopener">
-          GitHub
-        </a>
-        <span aria-hidden="true">·</span>
-        <a href="https://rowan.fyi" target="_blank" rel="noopener">rowan.fyi</a>
-      </footer>
-    </div>
+    <nav aria-label="Expedition tools">
+      {TOTEMS.map((t) => <button id={t.id} type="button" class="totem-btn" {...t.attrs}>
+        <span class="totem-pedestal chiseled-plaque" aria-hidden="true">
+          <Picture
+            src={t.src}
+            formats={["avif"]}
+            fallbackFormat="webp"
+            widths={[72, 112]}
+            sizes="64px"
+            alt=""
+            class="totem-art"
+          />
+        </span>
+        <span id={t.labelId} class="totem-label">
+          {t.label}
+        </span>
+      </button>)}
+    </nav>
+
+    <footer>
+      <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/atoll" target="_blank" rel="noopener">
+        GitHub
+      </a>
+      <span aria-hidden="true">·</span>
+      <a href="https://rowan.fyi" target="_blank" rel="noopener">rowan.fyi</a>
+    </footer>
 
     <ReefKeyDialog />
     <RulesDialog />

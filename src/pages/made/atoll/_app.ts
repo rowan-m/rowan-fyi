@@ -147,7 +147,7 @@ export function initAtoll(): void {
     touch = null;
     suppressClick = false;
     for (const el of grid.querySelectorAll(".haul-pop, .sink-ripple")) el.remove();
-    const animated = [$("boat-carrier"), $("player-boat-hull"), ...tiles];
+    const animated = [$("boat-carrier"), $("player-boat"), ...tiles];
     for (const anim of animated.flatMap((el) => el.getAnimations())) {
       if (anim.constructor === Animation) anim.cancel(); // Leave CSS animations (idle bobbing) running
     }
@@ -522,7 +522,7 @@ export function initAtoll(): void {
     $("mode-badge").textContent = isDaily ? `No. ${board.puzzleNumber}` : "Practice";
     $("mode-toggle-label").textContent = isDaily ? "Practice" : "Daily";
     $("mode-toggle-btn").ariaLabel = isDaily ? "Switch to Practice Reefs" : "Return to Today's Daily Reef";
-    $("practice-bar").hidden = isDaily;
+    $("new-practice-btn").hidden = isDaily;
 
     $("stat-score-label").textContent = HAUL_HEADINGS.get(status) ?? "";
     $("stat-score-value").textContent = formatScore(finalScore);
@@ -540,7 +540,7 @@ export function initAtoll(): void {
     tide.textContent = best ? `Best ${formatScore(best.finalScore)} · ${best.hops}h (#${best.tryNumber})` : "";
     if (!playing() && newBest) tide.textContent = "New Best!";
     tide.dataset.urgent = String(!playing() && newBest);
-    tide.hidden = $("tide-sep-2").hidden = !tide.textContent;
+    tide.hidden = !tide.textContent;
 
     $("helm-bar").hidden = !playing();
     $<HTMLButtonElement>("reset-dive-btn").disabled = moves.length === 0;
@@ -553,9 +553,10 @@ export function initAtoll(): void {
     $("try-practice-btn").textContent = isDaily ? "Practice" : "New Chart";
 
     const signal = signalText();
-    $("signal-strip").hidden = !signal;
-    $("signal-strip").dataset.tone = status === "escaped" ? "good" : "alert";
-    $("signal-text").textContent = signal;
+    const strip = $("signal-strip");
+    strip.hidden = !signal;
+    strip.dataset.tone = status === "escaped" ? "good" : "alert";
+    strip.textContent = signal;
 
     renderTiles();
     drawRoute("route-layer-prev", prev && showPrev ? routeToSegments(prev.moves) : [], true, -9);
@@ -633,7 +634,7 @@ export function initAtoll(): void {
       ],
       { duration, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
     );
-    $("player-boat-hull").animate(
+    $("player-boat").animate(
       [
         { transform: "translateY(0) scale(1)" },
         { transform: "translateY(-10%) scale(1.07)", offset: 0.45 },
