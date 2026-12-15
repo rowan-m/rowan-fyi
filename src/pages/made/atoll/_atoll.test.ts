@@ -185,7 +185,7 @@ describe("storage & sharing", () => {
     expect(receipt).toContain(`#Atoll No. ${num}`);
     expect(receipt).toContain("(try 2/3)");
     expect(receipt).not.toMatch(/#\d/);
-    expect(receipt).toContain("💎─⚡─●─🚤");
+    expect(receipt).toContain("🚤 💰 🏮 🏝️ ⚓");
     expect(receipt.endsWith(game.ATOLL_URL)).toBe(true);
     expect([...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(receipt)].length).toBeLessThan(300);
 
@@ -194,7 +194,7 @@ describe("storage & sharing", () => {
       Array.from({ length: 20 }, () => 5),
       "stranded",
     );
-    expect(trail.split("─")).toHaveLength(12);
+    expect(trail.split(" ")).toHaveLength(12);
     expect(trail.endsWith("🌊")).toBe(true);
   });
 });

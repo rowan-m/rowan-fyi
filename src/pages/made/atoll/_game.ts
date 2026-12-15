@@ -507,18 +507,19 @@ const SCORE_FORMATTER = new Intl.NumberFormat("en-US");
 export const formatScore = (value: number): string => SCORE_FORMATTER.format(value);
 
 const TRAIL_SYMBOLS = new Map<CellKind | undefined, string>([
-  ["pier", "🚤"],
+  ["pier", "⚓"],
   ["raft", "🪵"],
-  ["pearl", "⚪"],
-  ["gem", "💎"],
-  ["beacon", "⚡"],
+  ["pearl", "🦪"],
+  ["gem", "💰"],
+  ["beacon", "🏮"],
+  ["stone", "🏝️"],
 ]);
 
 export function formatAttemptTrail(cells: readonly BoardCell[], route: number[], status: DiveStatus): string {
-  const parts = route.map((to) => TRAIL_SYMBOLS.get(cells.at(to)?.kind) ?? "●");
+  const parts = route.map((to) => TRAIL_SYMBOLS.get(cells.at(to)?.kind) ?? "🏝️");
   if (status === "stranded") parts.push("🌊");
   if (parts.length > 12) parts.splice(8, parts.length - 11, "…");
-  return parts.join("─");
+  return parts.join(" ");
 }
 
 export const shareTitle = (state: GameState): string =>
@@ -542,5 +543,5 @@ export function formatShareReceipt(state: GameState, tryNumber = 1, totalTries =
 
   const line2 =
     state.status === "stranded" ? `Ran out of hops after ${hops} (${tries}).` : `Docked in ${hops} (${tries}).`;
-  return `${head}\n${line2}\n🧭 ${trail}\n${ATOLL_URL}`;
+  return `${head}\n${line2}\n🚤 ${trail}\n${ATOLL_URL}`;
 }
