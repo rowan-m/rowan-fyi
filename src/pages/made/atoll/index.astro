@@ -107,9 +107,13 @@ const socialImageAlt =
   socialTitle="Atoll — Daily Hexagonal Lagoon Puzzle"
   image={previewImg}
   imageAlt={socialImageAlt}
+  viewportFit="cover"
 >
   <link slot="head" rel="manifest" href="/made/atoll/manifest.json" />
   <meta slot="head" name="theme-color" content="#021026" />
+  <meta slot="head" name="apple-mobile-web-app-capable" content="yes" />
+  <meta slot="head" name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta slot="head" name="apple-mobile-web-app-title" content="Atoll" />
   <link slot="head" rel="icon" type="image/svg+xml" href={iconSvgUrl} />
   <link slot="head" rel="icon" type="image/png" sizes="32x32" href={iconPng32.src} />
   <link slot="head" rel="apple-touch-icon" sizes="180x180" href={iconApple.src} />

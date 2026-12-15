@@ -65,11 +65,17 @@ describe("Atoll social sharing card and metadata", () => {
     expect(twitterImage).toBe(ogImage);
     expect(twitterAlt).toBe(ogAlt);
     expect(html).toContain('rel="manifest" href="/made/atoll/manifest.json"');
+    expect(extractMetaContent(html, "name", "viewport")).toBe(
+      "width=device-width, initial-scale=1, viewport-fit=cover",
+    );
     expect(extractMetaContent(html, "name", "theme-color")).toBe("#021026");
+    expect(extractMetaContent(html, "name", "apple-mobile-web-app-capable")).toBe("yes");
+    expect(extractMetaContent(html, "name", "apple-mobile-web-app-status-bar-style")).toBe("black-translucent");
+    expect(extractMetaContent(html, "name", "apple-mobile-web-app-title")).toBe("Atoll");
     expect(html.match(/class="reef-tile"/g)).toHaveLength(37);
   });
 
-  it("serves a valid installable web app manifest with separate any and maskable PNG icons", async () => {
+  it("serves a valid installable web app manifest with separate any/maskable icons, launch_handler, and wide/narrow screenshots", async () => {
     const { GET } = await import("./manifest.json");
     const response = await GET({} as Parameters<typeof GET>[0]);
     expect(response.headers.get("Content-Type")).toContain("application/manifest+json");
@@ -79,7 +85,9 @@ describe("Atoll social sharing card and metadata", () => {
       start_url: string;
       scope: string;
       display: string;
+      launch_handler: { client_mode: string };
       icons: { sizes: string; type: string; src: string; purpose: string }[];
+      screenshots: { sizes: string; type: string; src: string; form_factor: string }[];
     };
     expect(manifest).toMatchObject({
       id: "/made/atoll/",
@@ -87,6 +95,7 @@ describe("Atoll social sharing card and metadata", () => {
       start_url: "/made/atoll/",
       scope: "/made/atoll/",
       display: "standalone",
+      launch_handler: { client_mode: "focus-existing" },
     });
     for (const purpose of ["any", "maskable"]) {
       for (const sizes of ["192x192", "512x512"]) {
@@ -94,6 +103,11 @@ describe("Atoll social sharing card and metadata", () => {
           manifest.icons.some((i) => i.sizes === sizes && i.type === "image/png" && i.purpose === purpose && i.src),
         ).toBe(true);
       }
+    }
+    for (const formFactor of ["wide", "narrow"]) {
+      expect(manifest.screenshots.some((s) => s.form_factor === formFactor && s.type === "image/jpeg" && s.src)).toBe(
+        true,
+      );
     }
   });
 });

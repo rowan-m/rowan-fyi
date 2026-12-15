@@ -304,6 +304,15 @@ export function initAtoll(): void {
         if (target) btn.addEventListener("click", () => $<HTMLDialogElement>(target).showModal());
       }
     }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible" || state.board.mode !== "daily") return;
+      if (game.formatUtcDate() === state.board.dateStr) return;
+      const resultsDialog = $<HTMLDialogElement>("results-dialog");
+      if (resultsDialog.open) resultsDialog.close();
+      loadDaily();
+      announce("A new daily reef has arrived!");
+    });
   }
 
   /* ---------- Rendering ---------- */

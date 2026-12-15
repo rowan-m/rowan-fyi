@@ -2,6 +2,7 @@ import type { APIRoute } from "astro";
 import { getImage } from "astro:assets";
 import iconMaskableSrc from "./assets/icon-maskable.png";
 import iconPngSrc from "./assets/icon.png";
+import screenshotNarrowImg from "./assets/screenshot-narrow.jpg";
 import previewImg from "./preview.jpg";
 
 export const prerender = true;
@@ -26,6 +27,7 @@ export const GET: APIRoute = async () => {
     scope: "/made/atoll/",
     display: "standalone",
     orientation: "any",
+    launch_handler: { client_mode: "focus-existing" },
     background_color: "#021026",
     theme_color: "#021026",
     categories: ["games", "puzzle"],
@@ -42,6 +44,13 @@ export const GET: APIRoute = async () => {
         type: "image/jpeg",
         form_factor: "wide",
         label: "Atoll daily hexagonal lagoon puzzle board",
+      },
+      {
+        src: screenshotNarrowImg.src,
+        sizes: `${screenshotNarrowImg.width}x${screenshotNarrowImg.height}`,
+        type: "image/jpeg",
+        form_factor: "narrow",
+        label: "Atoll daily hexagonal lagoon puzzle on mobile",
       },
     ],
   };

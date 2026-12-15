@@ -16,8 +16,9 @@ interface Props {
   image?: ImageMetadata;
   imageAlt?: string;
   socialTitle?: string;
+  viewportFit?: "cover";
 }
-const { title, description, pubDate, image, imageAlt, socialTitle } = Astro.props;
+const { title, description, pubDate, image, imageAlt, socialTitle, viewportFit } = Astro.props;
 
 const rawLocalImages = import.meta.glob<{ default: ImageMetadata }>("../pages/made/**/*.{png,jpg,jpeg,webp,gif}", {
   eager: true,
@@ -39,7 +40,7 @@ if (resolvedImage) {
 
 <!doctype html>
 <html lang="en">
-  <CommonMeta />
+  <CommonMeta viewportFit={viewportFit} />
   <title>{title}</title>
   <meta name="description" content={description} />
   <meta property="og:url" content={new URL(Astro.url.pathname, baseSite)} />
