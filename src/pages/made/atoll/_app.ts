@@ -270,8 +270,35 @@ export function initAtoll(): void {
     });
     document.addEventListener("pointerdown", (e) => !grid.contains(e.target as Node) && setScout(null, null));
 
+    const applyTheme = (cdrom: boolean): void => {
+      if (cdrom) document.documentElement.dataset.theme = "cdrom";
+      else delete document.documentElement.dataset.theme;
+      const btn = $("theme-toggle-btn");
+      btn.ariaPressed = String(cdrom);
+      btn.ariaLabel = cdrom ? "Switch to hi-res mode" : "Switch to low-res mode";
+      $("theme-toggle-label").textContent = cdrom ? "Hi-Res" : "Low-Res";
+      for (const img of document.querySelectorAll<HTMLImageElement>("img[data-cdrom-src]")) {
+        const nextSrc = cdrom ? img.dataset.cdromSrc : img.dataset.hiSrc;
+        if (nextSrc && img.getAttribute("src") !== nextSrc) img.src = nextSrc;
+      }
+      try {
+        localStorage.setItem("atoll:theme", cdrom ? "cdrom" : "modern");
+      } catch {
+        // Storage unavailable.
+      }
+    };
+    applyTheme(document.documentElement.dataset.theme === "cdrom");
+
     const clicks: [string, () => void][] = [
       ["mode-toggle-btn", () => (state.board.mode === "daily" ? loadPractice() : loadDaily())],
+      [
+        "theme-toggle-btn",
+        () => {
+          const next = document.documentElement.dataset.theme !== "cdrom";
+          applyTheme(next);
+          announce(next ? "Low-res mode enabled." : "Hi-res mode enabled.");
+        },
+      ],
       ["new-practice-btn", loadPractice],
       ["try-practice-btn", loadPractice],
       ["reset-dive-btn", abandonTry],
@@ -527,4 +554,8 @@ export function initAtoll(): void {
 
   bindEvents();
   loadDaily();
+  const initialStats = store.loadStats();
+  if (initialStats.played === 0 && Object.keys(initialStats.dailyRuns).length === 0) {
+    $<HTMLDialogElement>("rules-dialog").showModal();
+  }
 }
