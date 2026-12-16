@@ -864,6 +864,12 @@
     text-shadow: 1px 1px 0 #010814;
   }
 
+  #mode-toggle-label,
+  #theme-toggle-label {
+    min-inline-size: 8.5ch;
+    text-align: start;
+  }
+
   footer {
     z-index: 2;
     justify-self: center;
@@ -1154,6 +1160,12 @@
       &:nth-child(2) {
         margin-inline-end: 0;
       }
+    }
+
+    #mode-toggle-label,
+    #theme-toggle-label {
+      min-inline-size: 0;
+      text-align: center;
     }
 
     footer {
