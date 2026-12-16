@@ -270,8 +270,32 @@ export function initAtoll(): void {
     });
     document.addEventListener("pointerdown", (e) => !grid.contains(e.target as Node) && setScout(null, null));
 
+    const applyTheme = (cdrom: boolean): void => {
+      if (cdrom) document.documentElement.dataset.theme = "cdrom";
+      else delete document.documentElement.dataset.theme;
+      $("theme-toggle-btn").ariaPressed = String(cdrom);
+      for (const img of document.querySelectorAll<HTMLImageElement>("img[data-cdrom-src]")) {
+        const nextSrc = cdrom ? img.dataset.cdromSrc : img.dataset.hiSrc;
+        if (nextSrc && img.getAttribute("src") !== nextSrc) img.src = nextSrc;
+      }
+      try {
+        localStorage.setItem("atoll:theme", cdrom ? "cdrom" : "modern");
+      } catch {
+        // Storage unavailable.
+      }
+    };
+    applyTheme(document.documentElement.dataset.theme === "cdrom");
+
     const clicks: [string, () => void][] = [
       ["mode-toggle-btn", () => (state.board.mode === "daily" ? loadPractice() : loadDaily())],
+      [
+        "theme-toggle-btn",
+        () => {
+          const next = document.documentElement.dataset.theme !== "cdrom";
+          applyTheme(next);
+          announce(next ? "256-colour CD-ROM mode enabled." : "High-colour mode enabled.");
+        },
+      ],
       ["new-practice-btn", loadPractice],
       ["try-practice-btn", loadPractice],
       ["reset-dive-btn", abandonTry],

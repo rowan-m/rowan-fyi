@@ -13,12 +13,19 @@ import iconSvgUrl from "./assets/icon.svg?url";
 import previewImg from "./preview.jpg";
 import "./_style.css";
 
-const webpAssets = new Map(
-  Object.entries(import.meta.glob<{ default: ImageMetadata }>("./assets/*.webp", { eager: true })).map(
-    ([path, mod]) => [path.slice("./assets/".length, -".webp".length), mod.default],
-  ),
+const loadWebps = (glob: Record<string, { default: ImageMetadata }>, prefix: string) =>
+  new Map(Object.entries(glob).map(([path, mod]) => [path.slice(prefix.length, -".webp".length), mod.default]));
+
+const webpAssets = loadWebps(
+  import.meta.glob<{ default: ImageMetadata }>("./assets/*.webp", { eager: true }),
+  "./assets/",
+);
+const cdromAssets = loadWebps(
+  import.meta.glob<{ default: ImageMetadata }>("./assets/cdrom/*.webp", { eager: true }),
+  "./assets/cdrom/",
 );
 const asset = (name: string): ImageMetadata => webpAssets.get(name) as ImageMetadata;
+const cdromAsset = (name: string): ImageMetadata => cdromAssets.get(name) as ImageMetadata;
 
 const dynamicSpriteRules: readonly [string, string][] = [
   ['.reef-tile[data-kind="start"] .tile-sprite', "sprite-start"],
@@ -46,28 +53,39 @@ const [iconPng32, iconApple] = await Promise.all([
 ]);
 
 const assetCss = dynamicSpriteRules
-  .map(([selector, name]) => `${selector} {\n  background-image: url("${asset(name).src}");\n}`)
+  .map(
+    ([selector, name]) =>
+      `${selector} {\n  background-image: url("${asset(name).src}");\n}\n:root[data-theme="cdrom"] ${selector} {\n  background-image: url("${cdromAsset(name).src}");\n}`,
+  )
   .join("\n");
 const lagoonImg = asset("lagoon");
+const lagoonCdromImg = cdromAsset("lagoon");
 const crestImg = asset("totem-crest");
+const crestCdromImg = cdromAsset("totem-crest");
 const modalInvoker = (id: string) => ({ commandfor: id, command: "show-modal" }) as Record<string, string>;
 
 const TOTEMS: readonly {
   id: string;
-  src: ImageMetadata;
+  name: string;
   label: string;
   labelId?: string;
   attrs?: Record<string, string>;
 }[] = [
-  { id: "guide-btn", src: asset("totem-key"), label: "Reef Key", attrs: modalInvoker("guide-dialog") },
-  { id: "rules-btn", src: asset("totem-rules"), label: "Rules", attrs: modalInvoker("rules-dialog") },
-  { id: "stats-btn", src: asset("totem-log"), label: "Logbook" },
+  { id: "guide-btn", name: "totem-key", label: "Reef Key", attrs: modalInvoker("guide-dialog") },
+  { id: "rules-btn", name: "totem-rules", label: "Rules", attrs: modalInvoker("rules-dialog") },
+  { id: "stats-btn", name: "totem-log", label: "Logbook" },
   {
     id: "mode-toggle-btn",
-    src: asset("totem-mode"),
+    name: "totem-mode",
     label: "Practice",
     labelId: "mode-toggle-label",
     attrs: { "aria-label": "Switch to Practice mode" },
+  },
+  {
+    id: "theme-toggle-btn",
+    name: "totem-cdrom",
+    label: "CD-ROM",
+    attrs: { "aria-pressed": "false", "aria-label": "Toggle 256-colour CD-ROM mode" },
   },
 ];
 
@@ -111,6 +129,13 @@ const socialImageAlt =
   <link slot="head" rel="icon" type="image/svg+xml" href={iconSvgUrl} />
   <link slot="head" rel="icon" type="image/png" sizes="32x32" href={iconPng32.src} />
   <link slot="head" rel="apple-touch-icon" sizes="180x180" href={iconApple.src} />
+  <script slot="head" is:inline>
+    try {
+      if (localStorage.getItem("atoll:theme") === "cdrom") document.documentElement.dataset.theme = "cdrom";
+    } catch {
+      // Storage unavailable.
+    }
+  </script>
   <style slot="head" is:inline set:html={assetCss}></style>
 
   <body>
@@ -119,7 +144,15 @@ const socialImageAlt =
     <header>
       <div class="title-cartouche chiseled-plaque">
         <span class="crest-well" aria-hidden="true">
-          <img src={crestImg.src} width={crestImg.width} height={crestImg.height} alt="" class="crest-art" />
+          <img
+            src={crestImg.src}
+            data-hi-src={crestImg.src}
+            data-cdrom-src={crestCdromImg.src}
+            width={crestImg.width}
+            height={crestImg.height}
+            alt=""
+            class="crest-art"
+          />
         </span>
         <h1>ATOLL</h1>
         <p id="mode-badge" class="mode-badge">No. 14</p>
@@ -177,6 +210,8 @@ const socialImageAlt =
         <div class="lagoon-aperture">
           <img
             src={lagoonImg.src}
+            data-hi-src={lagoonImg.src}
+            data-cdrom-src={lagoonCdromImg.src}
             width={lagoonImg.width}
             height={lagoonImg.height}
             alt=""
@@ -247,14 +282,26 @@ const socialImageAlt =
     </main>
 
     <nav aria-label="Game controls">
-      {TOTEMS.map((t) => <button id={t.id} type="button" class="totem-btn" {...t.attrs}>
-        <span class="totem-pedestal chiseled-plaque" aria-hidden="true">
-          <img src={t.src.src} width={t.src.width} height={t.src.height} alt="" class="totem-art" />
-        </span>
-        <span id={t.labelId} class="totem-label">
-          {t.label}
-        </span>
-      </button>)}
+      {TOTEMS.map((t) => {
+        const img = asset(t.name);
+        const cdrom = cdromAsset(t.name);
+        return <button id={t.id} type="button" class="totem-btn" {...t.attrs}>
+          <span class="totem-pedestal chiseled-plaque" aria-hidden="true">
+            <img
+              src={img.src}
+              data-hi-src={img.src}
+              data-cdrom-src={cdrom.src}
+              width={img.width}
+              height={img.height}
+              alt=""
+              class="totem-art"
+            />
+          </span>
+          <span id={t.labelId} class="totem-label">
+            {t.label}
+          </span>
+        </button>;
+      })}
     </nav>
 
     <footer>
@@ -269,9 +316,12 @@ const socialImageAlt =
       <ul class="guide-list" role="list">
         {LEGEND_ITEMS.map(([sprite, name, val]) => {
           const img = asset(sprite);
+          const cdrom = cdromAsset(sprite);
           return <li>
             <img
               src={img.src}
+              data-hi-src={img.src}
+              data-cdrom-src={cdrom.src}
               width={img.width}
               height={img.height}
               alt=""
