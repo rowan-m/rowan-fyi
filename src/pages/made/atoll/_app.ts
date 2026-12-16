@@ -554,4 +554,8 @@ export function initAtoll(): void {
 
   bindEvents();
   loadDaily();
+  const initialStats = store.loadStats();
+  if (initialStats.played === 0 && Object.keys(initialStats.dailyRuns).length === 0) {
+    $<HTMLDialogElement>("rules-dialog").showModal();
+  }
 }

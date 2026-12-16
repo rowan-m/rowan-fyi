@@ -340,26 +340,82 @@ const socialImageAlt =
     <FolioDialog id="rules-dialog" title="How to Play" closeLabel="Close rules">
       <ol class="rules-steps">
         <li>
-          <strong>Goal:</strong> Sail from the center buoy to any corner <strong>Exit Pier</strong> with the highest
-          haul you can. If you run out of valid moves before docking, you’re <strong>stranded</strong> and keep only
-          half your points (with no Beacon bonus).
+          <div class="rules-visual rules-journey" aria-hidden="true">
+            {["sprite-start", "sprite-boat-e", "sprite-pier"].map((name, idx) => {
+              const img = asset(name);
+              const cdrom = cdromAsset(name);
+              return (
+                <>
+                  {idx > 0 && <span class="rules-arrow">→</span>}
+                  <img
+                    src={img.src}
+                    data-hi-src={img.src}
+                    data-cdrom-src={cdrom.src}
+                    width={img.width}
+                    height={img.height}
+                    alt=""
+                  />
+                </>
+              );
+            })}
+          </div>
+          <p>
+            <strong>Sail &amp; Dock:</strong> Start at the center buoy and reach any corner <strong>Exit Pier</strong
+            >{" "} with the biggest haul you can. Run out of moves and you’re <strong>stranded</strong> — keeping only
+            half your points (no Beacon bonus).
+          </p>
         </li>
         <li>
-          <strong>Exact Hops:</strong> Your current tile’s number (<code>1–4</code>) is the <strong>exact</strong>{" "}
-          distance you must jump in any of the 6 straight directions. You jump over water and sunken tiles, and every
-          tile sinks behind you when you leave (except <strong>Timber Rafts</strong>, which hold for 2 visits).
+          <div class="rules-visual rules-hop" aria-hidden="true">
+            <span class="mini-hex mini-hex--from">2</span>
+            <span class="mini-hex mini-hex--sunk">~</span>
+            <span class="mini-hex mini-hex--to">✓</span>
+            <span class="rules-hop-note">Leap 2 spaces over gaps</span>
+          </div>
+          <p>
+            <strong>Exact Hops:</strong> Your tile’s number (<code>1–4</code>) is the <strong>exact</strong> distance
+            you must jump in any of the 6 straight directions. Tiles sink when you leave them (except{" "}
+            <strong>Timber Rafts</strong>, which hold for 2 visits).
+          </p>
         </li>
         <li>
-          <strong>Collect &amp; Multiply:</strong> Grab <strong>Pearls (+60)</strong> and{" "}
-          <strong>Treasure Chests (+150)</strong> along the way, and hit a <strong>Tide Beacon (+50)</strong> to double
-          (<strong>×2</strong>) your haul when you dock.
+          <div class="rules-visual rules-loot" aria-hidden="true">
+            {[
+              ["sprite-pearl", "+60"],
+              ["sprite-gem", "+150"],
+              ["sprite-beacon", "+50 · ×2"],
+            ].map(([name, badge]) => {
+              const img = asset(name);
+              const cdrom = cdromAsset(name);
+              return <span class="loot-chip">
+                <img
+                  src={img.src}
+                  data-hi-src={img.src}
+                  data-cdrom-src={cdrom.src}
+                  width={img.width}
+                  height={img.height}
+                  alt=""
+                />
+                <span>{badge}</span>
+              </span>;
+            })}
+          </div>
+          <p>
+            <strong>Collect &amp; Multiply:</strong> Grab <strong>Pearls</strong> and <strong>Treasure Chests</strong>,
+            and light a <strong>Tide Beacon</strong> to double (<strong>×2</strong>) your docked haul.
+          </p>
         </li>
         <li>
-          <strong>Chase the Max:</strong> The highest possible score for the board is shown as <strong>MAX</strong> at
-          the top. Hover or tap tiles to preview where they lead, and retry as many times as you like — use{" "}
-          <strong>Prev Route</strong> to compare against your last attempt.
+          <p>
+            <strong>Chase the Max:</strong> Today’s highest possible score is shown as <strong>MAX</strong> up top.
+            Hover or tap tiles to preview where they lead, and retry freely — use <strong>Prev Route</strong> to compare
+            against your last attempt.
+          </p>
         </li>
       </ol>
+      <Fragment slot="actions">
+        <button type="submit" class="arch-btn arch-btn--brass" autofocus>Set Sail</button>
+      </Fragment>
     </FolioDialog>
 
     <LogbookDialog />
