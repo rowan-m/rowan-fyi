@@ -2,7 +2,7 @@
 export const prerender = true;
 
 import type { ImageMetadata } from "astro";
-import { getImage, Picture } from "astro:assets";
+import { getImage } from "astro:assets";
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import FolioDialog from "./_FolioDialog.astro";
 import { ROW_SIZES, START_INDEX } from "./_game";
@@ -19,15 +19,6 @@ const webpAssets = new Map(
   ),
 );
 const asset = (name: string): ImageMetadata => webpAssets.get(name) as ImageMetadata;
-
-async function buildSpriteRule(selector: string, name: string): Promise<string> {
-  const src = asset(name);
-  const [avifImg, webpImg] = await Promise.all([getImage({ src, format: "avif" }), getImage({ src, format: "webp" })]);
-  return `${selector} {
-  background-image: url("${webpImg.src}");
-  background-image: image-set(url("${avifImg.src}") type("image/avif"), url("${webpImg.src}") type("image/webp"));
-}`;
-}
 
 const dynamicSpriteRules: readonly [string, string][] = [
   ['.reef-tile[data-kind="start"] .tile-sprite', "sprite-start"],
@@ -49,13 +40,16 @@ const dynamicSpriteRules: readonly [string, string][] = [
   ['.player-boat[data-facing="SE"]::after', "sprite-boat-se"],
 ];
 
-const [iconPng32, iconApple, ...spriteCssRules] = await Promise.all([
+const [iconPng32, iconApple] = await Promise.all([
   getImage({ src: iconPngSrc, width: 32, height: 32, format: "png" }),
   getImage({ src: iconMaskableSrc, width: 180, height: 180, format: "png" }),
-  ...dynamicSpriteRules.map(([selector, name]) => buildSpriteRule(selector, name)),
 ]);
 
-const assetCss = spriteCssRules.join("\n");
+const assetCss = dynamicSpriteRules
+  .map(([selector, name]) => `${selector} {\n  background-image: url("${asset(name).src}");\n}`)
+  .join("\n");
+const lagoonImg = asset("lagoon");
+const crestImg = asset("totem-crest");
 const modalInvoker = (id: string) => ({ commandfor: id, command: "show-modal" }) as Record<string, string>;
 
 const TOTEMS: readonly {
@@ -125,15 +119,7 @@ const socialImageAlt =
     <header>
       <div class="title-cartouche chiseled-plaque">
         <span class="crest-well" aria-hidden="true">
-          <Picture
-            src={asset("totem-crest")}
-            formats={["avif"]}
-            fallbackFormat="webp"
-            widths={[88, 176]}
-            sizes="56px"
-            alt=""
-            class="crest-art"
-          />
+          <img src={crestImg.src} width={crestImg.width} height={crestImg.height} alt="" class="crest-art" />
         </span>
         <h1>ATOLL</h1>
         <p id="mode-badge" class="mode-badge">No. 14</p>
@@ -189,15 +175,13 @@ const socialImageAlt =
         ></progress>
 
         <div class="lagoon-aperture">
-          <Picture
-            src={asset("lagoon")}
-            formats={["avif"]}
-            fallbackFormat="webp"
-            widths={[560, 1024]}
-            sizes="(min-width: 900px) 920px, 95vw"
+          <img
+            src={lagoonImg.src}
+            width={lagoonImg.width}
+            height={lagoonImg.height}
             alt=""
+            aria-hidden="true"
             class="lagoon-bg-img"
-            pictureAttributes={{ "aria-hidden": "true" }}
             fetchpriority="high"
           />
           <div class="board-canvas">
@@ -265,15 +249,7 @@ const socialImageAlt =
     <nav aria-label="Game controls">
       {TOTEMS.map((t) => <button id={t.id} type="button" class="totem-btn" {...t.attrs}>
         <span class="totem-pedestal chiseled-plaque" aria-hidden="true">
-          <Picture
-            src={t.src}
-            formats={["avif"]}
-            fallbackFormat="webp"
-            widths={[72, 112]}
-            sizes="64px"
-            alt=""
-            class="totem-art"
-          />
+          <img src={t.src.src} width={t.src.width} height={t.src.height} alt="" class="totem-art" />
         </span>
         <span id={t.labelId} class="totem-label">
           {t.label}
@@ -291,21 +267,22 @@ const socialImageAlt =
 
     <FolioDialog id="guide-dialog" title="Reef Key" closeLabel="Close reef key">
       <ul class="guide-list" role="list">
-        {LEGEND_ITEMS.map(([sprite, name, val]) => <li>
-          <Picture
-            src={asset(sprite)}
-            formats={["avif"]}
-            fallbackFormat="webp"
-            width={72}
-            height={72}
-            alt=""
-            aria-hidden="true"
-            loading="lazy"
-            decoding="async"
-          />
-          <strong>{name}</strong>
-          <small>{val}</small>
-        </li>)}
+        {LEGEND_ITEMS.map(([sprite, name, val]) => {
+          const img = asset(sprite);
+          return <li>
+            <img
+              src={img.src}
+              width={img.width}
+              height={img.height}
+              alt=""
+              aria-hidden="true"
+              loading="lazy"
+              decoding="async"
+            />
+            <strong>{name}</strong>
+            <small>{val}</small>
+          </li>;
+        })}
       </ul>
     </FolioDialog>
 
