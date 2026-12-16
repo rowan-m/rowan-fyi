@@ -273,7 +273,10 @@ export function initAtoll(): void {
     const applyTheme = (cdrom: boolean): void => {
       if (cdrom) document.documentElement.dataset.theme = "cdrom";
       else delete document.documentElement.dataset.theme;
-      $("theme-toggle-btn").ariaPressed = String(cdrom);
+      const btn = $("theme-toggle-btn");
+      btn.ariaPressed = String(cdrom);
+      btn.ariaLabel = cdrom ? "Switch to hi-res mode" : "Switch to low-res mode";
+      $("theme-toggle-label").textContent = cdrom ? "Hi-Res" : "Low-Res";
       for (const img of document.querySelectorAll<HTMLImageElement>("img[data-cdrom-src]")) {
         const nextSrc = cdrom ? img.dataset.cdromSrc : img.dataset.hiSrc;
         if (nextSrc && img.getAttribute("src") !== nextSrc) img.src = nextSrc;
@@ -293,7 +296,7 @@ export function initAtoll(): void {
         () => {
           const next = document.documentElement.dataset.theme !== "cdrom";
           applyTheme(next);
-          announce(next ? "256-colour CD-ROM mode enabled." : "High-colour mode enabled.");
+          announce(next ? "Low-res mode enabled." : "Hi-res mode enabled.");
         },
       ],
       ["new-practice-btn", loadPractice],
