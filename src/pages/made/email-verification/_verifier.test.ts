@@ -570,6 +570,17 @@ describe("verifyEmailSubmission", () => {
       kbAlg: "ML-DSA-65",
     });
 
+    const mlDsa87Keys = generateKeyPairForAlg("ML-DSA-87");
+    const mlDsa87Jwk = { ...(mlDsa87Keys.publicKey.export({ format: "jwk" }) as JWK), kid: "mldsa87-k" };
+    const mlDsa87Token = await createSignedEvtPresentation({
+      issuerKey: mlDsa87Keys.privateKey,
+      issuerKid: "mldsa87-k",
+      evtAlg: "ML-DSA-87",
+      browserKeyPair: generateKeyPairForAlg("ML-DSA-87"),
+      cnfAlg: "ML-DSA-87",
+      kbAlg: "ML-DSA-87",
+    });
+
     const edToken = await createSignedEvtPresentation({ evtAlg: "Ed25519", cnfAlg: "Ed25519", kbAlg: "Ed25519" });
 
     // Classic allowlist rejects ML-DSA-44 at Step 5 while accepting classical Ed25519
@@ -597,7 +608,7 @@ describe("verifyEmailSubmission", () => {
     expect(classicAcceptsEd.errorMsg).toBe("");
     expect(classicAcceptsEd.result?.alg).toBe("Ed25519");
 
-    // PQC allowlist accepts ML-DSA-44 and ML-DSA-65 while rejecting classical Ed25519
+    // PQC allowlist accepts ML-DSA-44, ML-DSA-65, and classical fallbacks while rejecting unadvertised ML-DSA-87
     const pqcAccepts44 = await verifyEmailSubmission({
       submittedEmail: DEMO_EMAIL,
       rawToken: mlDsa44Token,
@@ -622,7 +633,7 @@ describe("verifyEmailSubmission", () => {
     expect(pqcAccepts65.errorMsg).toBe("");
     expect(pqcAccepts65.result?.alg).toBe("ML-DSA-65");
 
-    const pqcRejectsEd = await verifyEmailSubmission({
+    const pqcAcceptsEd = await verifyEmailSubmission({
       submittedEmail: DEMO_EMAIL,
       rawToken: edToken,
       expectedNonce: VALID_NONCE,
@@ -631,8 +642,20 @@ describe("verifyEmailSubmission", () => {
       resolveTxt: async () => [[VALID_DNS_RECORD]],
       fetchFn: createMockFetch(),
     });
-    expect(pqcRejectsEd.result).toBeNull();
-    expect(pqcRejectsEd.trace[4].status).toBe("failed");
+    expect(pqcAcceptsEd.errorMsg).toBe("");
+    expect(pqcAcceptsEd.result?.alg).toBe("Ed25519");
+
+    const pqcRejects87 = await verifyEmailSubmission({
+      submittedEmail: DEMO_EMAIL,
+      rawToken: mlDsa87Token,
+      expectedNonce: VALID_NONCE,
+      expectedAudience: RP_ORIGIN,
+      allowedAlgs: PQC_ALLOWED_ALGS,
+      resolveTxt: async () => [[VALID_DNS_RECORD]],
+      fetchFn: createMockFetch({ jwks: { keys: [mlDsa87Jwk] } }),
+    });
+    expect(pqcRejects87.result).toBeNull();
+    expect(pqcRejects87.trace[4].status).toBe("failed");
 
     // Custom nonceCookieName is reflected in missing-nonce error
     const missingPqcNonce = await verifyEmailSubmission({

@@ -18,10 +18,11 @@ export const CLASSICAL_ALLOWED_ALGS = [
   "PS512",
 ] as const;
 
-export const PQC_ALLOWED_ALGS = ["ML-DSA-44", "ML-DSA-65"] as const;
+export const PQC_ACCEPTED_ALGS = ["ML-DSA-44", "ML-DSA-65", "RS256", "ES256", "Ed25519"] as const;
+export const PQC_ALLOWED_ALGS = [...PQC_ACCEPTED_ALGS, "EdDSA"] as const;
 
 export const PQC_ACCEPTED_ALGS_HEADER_NAME = "Email-Verification-Accepted-Alg-Values";
-export const PQC_ACCEPTED_ALGS_HEADER_VALUE = PQC_ALLOWED_ALGS.join(", ");
+export const PQC_ACCEPTED_ALGS_HEADER_VALUE = PQC_ACCEPTED_ALGS.join(", ");
 
 export const ALLOWED_ASYMMETRIC_ALGS = ["ML-DSA-44", "ML-DSA-65", "ML-DSA-87", ...CLASSICAL_ALLOWED_ALGS] as const;
 

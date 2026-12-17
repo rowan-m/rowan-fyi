@@ -163,7 +163,7 @@ describe("EVP relying party form pages", () => {
     expect(docsBox).toContain('<a href="/made/email-verification/address/">Multi-field test form</a>');
   });
 
-  it("emits Email-Verification-Accepted-Alg-Values: ML-DSA-44, ML-DSA-65 header on /made/email-verification/pqc/ and cross-links", async () => {
+  it("emits Email-Verification-Accepted-Alg-Values with ML-DSA and classical fallbacks on /made/email-verification/pqc/ and cross-links", async () => {
     const container = await AstroContainer.create({ astroConfig: { site: TEST_SITE } });
     const response = await container.renderToResponse(PqcEmailVerificationPage, {
       request: new Request(PQC_URL),
@@ -171,9 +171,11 @@ describe("EVP relying party form pages", () => {
     });
     const html = await response.text();
 
-    expect(response.headers.get("Email-Verification-Accepted-Alg-Values")).toBe("ML-DSA-44, ML-DSA-65");
+    expect(response.headers.get("Email-Verification-Accepted-Alg-Values")).toBe(
+      "ML-DSA-44, ML-DSA-65, RS256, ES256, Ed25519",
+    );
     expect(html).not.toContain('http-equiv="Email-Verification-Accepted-Alg-Values"');
-    expect(html).toContain("Email-Verification-Accepted-Alg-Values: ML-DSA-44, ML-DSA-65");
+    expect(html).toContain("Email-Verification-Accepted-Alg-Values: ML-DSA-44, ML-DSA-65, RS256, ES256, Ed25519");
     expect(html).toContain('<a href="/made/email-verification/">Classic relying party demo</a>');
     expect(html).toContain('<a href="/made/email-provider/"');
     expect(html).toContain('<a href="/made/email-verification/address/">Multi-field test form</a>');

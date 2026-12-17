@@ -452,8 +452,9 @@ const {
       <div class="evp-box">
         <span class="evp-icon" aria-hidden="true">🌐</span>
         <div>
-          <strong>Browser:</strong> Requires {variant === "pqc" ? "Chrome 161+ (162+ for header)" : "Chrome 150+"}.
-          You're on <span id="ua-browser">[...]</span>:{" "} <strong><span id="ua-supported">[...]</span></strong>.
+          <strong>Browser:</strong> Requires Chrome
+          150+{variant === "pqc" ? " (161+ for ML-DSA, 162+ for header negotiation)" : ""}. You're on{" "}
+          <span id="ua-browser">[...]</span>:{" "} <strong><span id="ua-supported">[...]</span></strong>.
         </div>
       </div>
 
@@ -558,7 +559,7 @@ const {
     </p>
   </main>
 
-  <script is:inline define:vars={{ minChromeVersion: variant === "pqc" ? 161 : 150 }}>
+  <script is:inline>
     const form = document.getElementById("verify-form");
     const submitBtn = document.getElementById("submit-btn");
 
@@ -582,7 +583,7 @@ const {
     if (browserEl && supportedEl) {
       browserEl.textContent = isChrome ? `Chrome ${version}` : "an unsupported browser";
 
-      if (isChrome && version >= minChromeVersion) {
+      if (isChrome && version >= 150) {
         supportedEl.textContent = "supported";
         supportedEl.classList.add("ua-supported");
       } else {

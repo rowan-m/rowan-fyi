@@ -82,7 +82,7 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
   serverExpectation="Server verifies classical algorithms only (RS256, ES256, Ed25519, EdDSA). On Chrome 161+, issuers advertising ML-DSA-44 (like demo@rowan.fyi) will negotiate ML-DSA-44 and fail Step 5 here, demonstrating the breakage an unupdated site sees."
   siblingHref="/made/email-verification/pqc/"
   siblingLabel="Post-quantum (ML-DSA) demo"
-  siblingSummary="sends Email-Verification-Accepted-Alg-Values: ML-DSA-44, ML-DSA-65"
+  siblingSummary="sends Email-Verification-Accepted-Alg-Values: ML-DSA-44, ML-DSA-65, RS256, ES256, Ed25519"
   githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification"
   providerSignedIn={providerSignedIn}
   activeNonce={activeNonce}
