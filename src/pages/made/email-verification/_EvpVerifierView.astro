@@ -10,10 +10,10 @@ interface Props {
   description: string;
   pubDate: string;
   acceptedAlgsHeader: string | null;
-  serverExpectation: string;
+  verifiesSummary: string;
   siblingHref: string;
   siblingLabel: string;
-  siblingSummary: string;
+  siblingNote?: string;
   githubUrl: string;
   providerSignedIn: boolean;
   activeNonce: string;
@@ -30,10 +30,10 @@ const {
   description,
   pubDate,
   acceptedAlgsHeader,
-  serverExpectation,
+  verifiesSummary,
   siblingHref,
   siblingLabel,
-  siblingSummary,
+  siblingNote,
   githubUrl,
   providerSignedIn,
   activeNonce,
@@ -432,23 +432,6 @@ const {
         </div>
       )}
 
-      <div class="evp-box config">
-        <span class="evp-icon" aria-hidden="true">🔐</span>
-        <div class="evp-box-body">
-          <strong>Algorithm negotiation:</strong>{" "}
-          {acceptedAlgsHeader ? (
-            <span> Sends HTTP header <code>{acceptedAlgsHeader}</code>. </span>
-          ) : (
-            <span>
-              No <code>Email-Verification-Accepted-Alg-Values</code> header or <code>&lt;meta&gt;</code> tag sent
-              (classic behaviour).
-            </span>
-          )}
-          <p>{serverExpectation}</p>
-          <p><strong>Compare side-by-side:</strong> <a href={siblingHref}>{siblingLabel}</a> ({siblingSummary})</p>
-        </div>
-      </div>
-
       <div class="evp-box">
         <span class="evp-icon" aria-hidden="true">🌐</span>
         <div>
@@ -539,6 +522,22 @@ const {
     </div>}
 
     <div class="evp-boxes">
+      <div class="evp-box config">
+        <span class="evp-icon" aria-hidden="true">🔐</span>
+        <div class="evp-box-body">
+          <strong>Algorithms:</strong>{" "}
+          {acceptedAlgsHeader ? (
+            <span> Sends <code>{acceptedAlgsHeader}</code>. {verifiesSummary} </span>
+          ) : (
+            <span> No <code>Email-Verification-Accepted-Alg-Values</code> header. {verifiesSummary} </span>
+          )}
+          <p>
+            <strong>Compare:</strong> <a href={siblingHref}>{siblingLabel}</a>
+            {siblingNote ? ` (${siblingNote})` : ""}
+          </p>
+        </div>
+      </div>
+
       <div class="evp-box">
         <span class="evp-icon" aria-hidden="true">📖</span>
         <div>

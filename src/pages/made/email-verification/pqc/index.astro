@@ -56,10 +56,11 @@ if (Astro.request.method === "POST") {
     }
   } else {
     errorMsg =
-      "No verification token was sent by the browser. Likely causes: the email provider does not advertise a matching " +
-      "algorithm (for example, legacy EdDSA only on Chrome 162+), you typed the address instead of selecting it via " +
-      "Autofill, you are not signed in to the email provider, or you submitted before issuance finished. A real site " +
-      "should fall back to alternatives here, e.g. magic link or OTP in email.";
+      "No verification token was sent by the browser. Check the DevTools Issues panel for more information. Likely " +
+      "causes: the email provider does not advertise a matching algorithm (for example, legacy EdDSA only on Chrome " +
+      "162+), you typed the address instead of selecting it via Autofill, you are not signed in to the email " +
+      "provider, or you submitted before issuance finished. A real site should fall back to alternatives here, e.g. " +
+      "magic link or OTP in email.";
   }
 }
 
@@ -78,14 +79,14 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
   variant="pqc"
   title="Post-quantum relying party (ML-DSA) - Email Verification Protocol (EVP) demo"
   heading="Post-quantum relying party - Email Verification demo"
-  subtitle="Advertises ML-DSA-44, ML-DSA-65, and classical fallbacks via HTTP header and verifies both post-quantum (AKP) and classical tokens."
+  subtitle="Advertises ML-DSA and classical fallbacks via HTTP header."
   description="Demo of an Email Verification Protocol (EVP) Relying Party advertising ML-DSA-44, ML-DSA-65, RS256, ES256, and Ed25519 via Email-Verification-Accepted-Alg-Values"
   pubDate="2026-12-17"
   acceptedAlgsHeader={`${PQC_ACCEPTED_ALGS_HEADER_NAME}: ${PQC_ACCEPTED_ALGS_HEADER_VALUE}`}
-  serverExpectation="Server verifies ML-DSA-44, ML-DSA-65, and classical tokens (RS256, ES256, Ed25519, EdDSA). Chrome prefers ML-DSA-44 whenever an issuer supports it (like demo@rowan.fyi), and falls back to RS256/ES256/Ed25519 for classical issuers. Note: issuers advertising only legacy EdDSA will not match on Chrome 162+ when this header is sent."
+  verifiesSummary="Verifies ML-DSA-44, ML-DSA-65, and classical fallbacks."
   siblingHref="/made/email-verification/"
   siblingLabel="Classic relying party demo"
-  siblingSummary="no negotiation header; verifies classical algorithms only"
+  siblingNote="no header"
   githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification/pqc"
   providerSignedIn={providerSignedIn}
   activeNonce={activeNonce}

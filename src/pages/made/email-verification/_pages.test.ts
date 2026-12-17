@@ -62,6 +62,7 @@ describe("EVP relying party form pages", () => {
     });
 
     expect(html).toContain("No verification token was sent by the browser.");
+    expect(html).toContain("DevTools Issues panel");
     const emailInput = extractInputTagById(html, "email");
     expect(emailInput).not.toContain(SUBMITTED_EMAIL);
     expect(emailInput).not.toContain("value=");
@@ -88,6 +89,7 @@ describe("EVP relying party form pages", () => {
       partial: false,
     });
     expect(missingHtml).toContain("No verification token was sent by the browser.");
+    expect(missingHtml).toContain("DevTools Issues panel");
     expect(extractInputTagById(missingHtml, "email")).not.toContain("value=");
 
     const invalidHtml = await container.renderToString(PqcEmailVerificationPage, {
@@ -148,6 +150,7 @@ describe("EVP relying party form pages", () => {
     expect(html).not.toContain('http-equiv="Email-Verification-Accepted-Alg-Values"');
     expect(html).toContain('<a href="/made/email-verification/pqc/">Post-quantum (ML-DSA) demo</a>');
     expect(html).toContain('<a href="/made/email-provider/"');
+    expect(html.indexOf("<strong>Algorithms:</strong>")).toBeGreaterThan(html.indexOf("</form>"));
 
     const missingNonceHtml = await container.renderToString(EmailVerificationPage, {
       request: buildPostRequest(BASE_URL, { email: SUBMITTED_EMAIL, token: FAKE_STRUCTURALLY_VALID_TOKEN }),

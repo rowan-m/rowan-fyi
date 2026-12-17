@@ -53,10 +53,10 @@ if (Astro.request.method === "POST") {
     }
   } else {
     errorMsg =
-      "No verification token was sent by the browser. Likely causes: you typed the address instead of selecting it " +
-      "via Autofill, you are not signed in to the email provider, you submitted before the browser finished asking " +
-      "it, or the API is not active on this page. A real site should fall back to alternatives here, e.g. magic link " +
-      "or OTP in email.";
+      "No verification token was sent by the browser. Check the DevTools Issues panel for more information. Likely " +
+      "causes: you typed the address instead of selecting it via Autofill, you are not signed in to the email " +
+      "provider, you submitted before the browser finished asking it, or the API is not active on this page. A real " +
+      "site should fall back to alternatives here, e.g. magic link or OTP in email.";
   }
 }
 
@@ -75,14 +75,14 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
   variant="classic"
   title="Relying party - Email Verification Protocol (EVP) demo"
   heading="Relying party - Email Verification demo"
-  subtitle="Classic relying party behaviour: omits algorithm negotiation headers and verifies classical algorithms only."
+  subtitle="Classic behaviour: omits algorithm negotiation header and verifies classical algorithms only."
   description="Demo of an Email Verification Protocol (EVP) Relying Party using classic behaviour"
   pubDate="2026-06-18"
   acceptedAlgsHeader={null}
-  serverExpectation="Server verifies classical algorithms only (RS256, ES256, Ed25519, EdDSA). On Chrome 161+, issuers advertising ML-DSA-44 (like demo@rowan.fyi) will negotiate ML-DSA-44 and fail Step 5 here, demonstrating the breakage an unupdated site sees."
+  verifiesSummary="Verifies classical algorithms only (RS256, ES256, Ed25519, EdDSA)."
   siblingHref="/made/email-verification/pqc/"
   siblingLabel="Post-quantum (ML-DSA) demo"
-  siblingSummary="sends Email-Verification-Accepted-Alg-Values: ML-DSA-44, ML-DSA-65, RS256, ES256, Ed25519"
+  siblingNote="with header"
   githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification"
   providerSignedIn={providerSignedIn}
   activeNonce={activeNonce}

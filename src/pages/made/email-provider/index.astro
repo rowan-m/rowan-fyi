@@ -233,11 +233,8 @@ if (Astro.request.method === "POST") {
       <div class="evp-box">
         <span class="evp-icon" aria-hidden="true">🔐</span>
         <div>
-          <strong>Supported signing algorithms:</strong>{" "} <code>/.well-known/email-verification</code>
-          advertises{" "} <code>{JSON.stringify(PROVIDER_SIGNING_ALGS)}</code> (shuffled per request), supporting
-          post-quantum{" "} <code>ML-DSA-44</code> and <code>ML-DSA-65</code> (RFC 9964 <code>AKP</code> keys) alongside
-          classical algorithms during the transition.{" "} <a href="/.well-known/email-verification">Metadata JSON</a>
-          ·{" "}
+          <strong>Signing algorithms:</strong> Advertises <code>{PROVIDER_SIGNING_ALGS.join(", ")}</code> (shuffled per
+          request).{" "} <a href="/.well-known/email-verification">Metadata JSON</a> ·{" "}
           <a href="/made/email-provider/jwks">JWKS</a>
         </div>
       </div>
