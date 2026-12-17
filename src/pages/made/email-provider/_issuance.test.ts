@@ -8,10 +8,9 @@ import * as jose from "jose";
 import { createSignature, verifySignature } from "http-message-sig";
 import astroConfig from "../../../../astro.config.mjs";
 import {
-  CLASSICAL_PROVIDER_SIGNING_ALGS,
   ES256_PUBLIC_KEY_JWK,
-  ISSUER_ALGS_COOKIE,
   MLDSA44_PUBLIC_KEY_JWK,
+  MLDSA65_PUBLIC_KEY_JWK,
   PRIVATE_KEY_JWK,
   PROVIDER_SIGNING_ALGS,
   PUBLIC_JWKS,
@@ -349,7 +348,6 @@ describe("EVP Endpoint Unit Tests", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
-    expect(response.headers.get("vary")).toBe("Cookie");
     const data = (await response.json()) as {
       issuer: string;
       issuance_endpoint: string;
@@ -364,43 +362,10 @@ describe("EVP Endpoint Unit Tests", () => {
     expect(data.signing_alg_values_supported).toHaveLength(PROVIDER_SIGNING_ALGS.length);
     expect([...data.signing_alg_values_supported].sort()).toEqual([...PROVIDER_SIGNING_ALGS].sort());
     expect(data.signing_alg_values_supported).toContain("ML-DSA-44");
+    expect(data.signing_alg_values_supported).toContain("ML-DSA-65");
     expect(data.signing_alg_values_supported).not.toContain("EdDSA");
     expect(data.private_email_supported).toBe(false);
     expect(data.webauthn_supported).toBeUndefined();
-  });
-
-  test("discovery endpoint honors evp_issuer_algs cookie modes", async () => {
-    const mockUrl = new URL(DISCOVERY_URL);
-    const callDiscoveryWithCookie = async (cookieValue?: string) => {
-      return getDiscovery({
-        url: mockUrl,
-        request: new Request(mockUrl),
-        params: {},
-        props: {},
-        redirect: () => new Response(null, { status: 302 }),
-        locals: {},
-        cookies: {
-          get: (name: string) => (name === ISSUER_ALGS_COOKIE && cookieValue ? { value: cookieValue } : undefined),
-        } as unknown as APIContext["cookies"],
-      } as unknown as APIContext);
-    };
-
-    const pqcRes = await callDiscoveryWithCookie("pqc");
-    expect(pqcRes.status).toBe(200);
-    expect(pqcRes.headers.get("vary")).toBe("Cookie");
-    expect(pqcRes.headers.get("cache-control")).toContain("no-store");
-    const pqcData = (await pqcRes.json()) as { signing_alg_values_supported: string[] };
-    expect(pqcData.signing_alg_values_supported).toEqual(["ML-DSA-44"]);
-
-    const classicalRes = await callDiscoveryWithCookie("classical");
-    expect(classicalRes.status).toBe(200);
-    const classicalData = (await classicalRes.json()) as { signing_alg_values_supported: string[] };
-    expect([...classicalData.signing_alg_values_supported].sort()).toEqual([...CLASSICAL_PROVIDER_SIGNING_ALGS].sort());
-    expect(classicalData.signing_alg_values_supported).not.toContain("ML-DSA-44");
-
-    const invalidRes = await callDiscoveryWithCookie("unexpected-mode");
-    const invalidData = (await invalidRes.json()) as { signing_alg_values_supported: string[] };
-    expect([...invalidData.signing_alg_values_supported].sort()).toEqual([...PROVIDER_SIGNING_ALGS].sort());
   });
 
   test("web-identity well-known endpoint includes valid branding.icons", async () => {
@@ -474,6 +439,11 @@ describe("EVP Endpoint Unit Tests", () => {
       kid: "demo-key-mldsa44-2026",
       kty: "AKP",
       alg: "ML-DSA-44",
+    });
+    expect(data.keys.find((k) => k.kid === MLDSA65_PUBLIC_KEY_JWK.kid)).toMatchObject({
+      kid: "demo-key-mldsa65-2026",
+      kty: "AKP",
+      alg: "ML-DSA-65",
     });
     expect(data.keys.find((k) => k.kid === PUBLIC_KEY_JWK.kid)).toMatchObject({
       kid: "demo-key-2026",
@@ -1685,107 +1655,113 @@ describe("EVP Endpoint Unit Tests", () => {
     },
   );
 
-  test("issuance endpoint verifies Chrome ML-DSA-44 hwk format and signs ML-DSA-44 EVT end-to-end", async () => {
-    const keyPair = crypto.generateKeyPairSync("ml-dsa-44");
-    const browserPubJwk = keyPair.publicKey.export({ format: "jwk" }) as JWK & { pub: string };
-    const body = JSON.stringify({ email: DEMO_EMAIL });
-    const contentDigest = `sha-256=:${crypto.createHash("sha256").update(body, "utf8").digest("base64")}:`;
-    // Exact Chrome 161+ wire format for ML-DSA-44 Signature-Key header
-    const signatureKeyHeader = `sig=hwk;alg="ML-DSA-44";kty="AKP";pub="${browserPubJwk.pub}"`;
+  test.each([
+    { alg: "ML-DSA-44", kid: MLDSA44_PUBLIC_KEY_JWK.kid, minBytes: 8500, maxBytes: 12000 },
+    { alg: "ML-DSA-65", kid: MLDSA65_PUBLIC_KEY_JWK.kid, minBytes: 11500, maxBytes: 15000 },
+  ])(
+    "issuance endpoint verifies Chrome $alg hwk format and signs $alg EVT end-to-end",
+    async ({ alg, kid, minBytes, maxBytes }) => {
+      const keyPair = generateEphemeralKeyPair(alg);
+      const browserPubJwk = keyPair.publicKey.export({ format: "jwk" }) as JWK & { pub: string };
+      const body = JSON.stringify({ email: DEMO_EMAIL });
+      const contentDigest = `sha-256=:${crypto.createHash("sha256").update(body, "utf8").digest("base64")}:`;
+      // Exact Chrome 161+ wire format for ML-DSA Signature-Key header
+      const signatureKeyHeader = `sig=hwk;alg="${alg}";kty="AKP";pub="${browserPubJwk.pub}"`;
 
-    const requestLike = new Request(ISSUANCE_URL, {
-      method: "POST",
-      headers: {
-        "content-digest": contentDigest,
-        "signature-key": signatureKeyHeader,
-        cookie: ACTIVE_SESSION_COOKIE,
-      },
-    });
-    const sigResult = await createSignature(requestLike, {
-      label: "sig",
-      signer: {
-        algorithm: "ml-dsa-44",
-        sign: (data) => crypto.sign(undefined, data, keyPair.privateKey),
-      },
-      components: ["@method", "@authority", "@path", "content-digest", "signature-key", "cookie"],
-      parameters: {
-        created: Math.floor(Date.now() / 1000),
-        keyid: "sig",
-      },
-    });
-
-    const mockUrl = new URL(ISSUANCE_URL);
-    const response = await postIssuance({
-      url: mockUrl,
-      request: new Request(mockUrl, {
+      const requestLike = new Request(ISSUANCE_URL, {
         method: "POST",
         headers: {
-          "content-type": "application/json",
           "content-digest": contentDigest,
-          "sec-fetch-dest": "emailverification",
-          signature: sigResult.signature,
-          "signature-input": sigResult.signatureInput,
           "signature-key": signatureKeyHeader,
           cookie: ACTIVE_SESSION_COOKIE,
         },
-        body,
-      }),
-      params: {},
-      props: {},
-      redirect: () => new Response(null, { status: 302 }),
-      locals: {},
-      cookies: {
-        get: () => ({ value: "active" }),
-      } as unknown as APIContext["cookies"],
-    } as unknown as APIContext);
+      });
+      const sigResult = await createSignature(requestLike, {
+        label: "sig",
+        signer: {
+          algorithm: alg.toLowerCase(),
+          sign: (data) => crypto.sign(undefined, data, keyPair.privateKey),
+        },
+        components: ["@method", "@authority", "@path", "content-digest", "signature-key", "cookie"],
+        parameters: {
+          created: Math.floor(Date.now() / 1000),
+          keyid: "sig",
+        },
+      });
 
-    expect(response.status).toBe(200);
-    const { issuance_token: issuanceToken } = (await response.json()) as { issuance_token: string };
-    expect(issuanceToken.endsWith("~")).toBe(true);
+      const mockUrl = new URL(ISSUANCE_URL);
+      const response = await postIssuance({
+        url: mockUrl,
+        request: new Request(mockUrl, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "content-digest": contentDigest,
+            "sec-fetch-dest": "emailverification",
+            signature: sigResult.signature,
+            "signature-input": sigResult.signatureInput,
+            "signature-key": signatureKeyHeader,
+            cookie: ACTIVE_SESSION_COOKIE,
+          },
+          body,
+        }),
+        params: {},
+        props: {},
+        redirect: () => new Response(null, { status: 302 }),
+        locals: {},
+        cookies: {
+          get: () => ({ value: "active" }),
+        } as unknown as APIContext["cookies"],
+      } as unknown as APIContext);
 
-    const evtJwt = issuanceToken.split("~")[0];
-    const evtHeader = jose.decodeProtectedHeader(evtJwt);
-    expect(evtHeader).toMatchObject({
-      alg: "ML-DSA-44",
-      kid: MLDSA44_PUBLIC_KEY_JWK.kid,
-      typ: "evt+jwt",
-    });
+      expect(response.status).toBe(200);
+      const { issuance_token: issuanceToken } = (await response.json()) as { issuance_token: string };
+      expect(issuanceToken.endsWith("~")).toBe(true);
 
-    const sdHash = crypto.createHash("sha256").update(issuanceToken, "utf8").digest("base64url");
-    const nonce = "chrome-161-mldsa44-nonce";
-    const kbJwt = await signJwt(
-      {
-        aud: ISSUER_ORIGIN,
-        nonce,
-        iat: Math.floor(Date.now() / 1000),
-        sd_hash: sdHash,
-      },
-      { alg: "ML-DSA-44", typ: "kb+jwt" },
-      keyPair.privateKey,
-    );
+      const evtJwt = issuanceToken.split("~")[0];
+      const evtHeader = jose.decodeProtectedHeader(evtJwt);
+      expect(evtHeader).toMatchObject({
+        alg,
+        kid,
+        typ: "evt+jwt",
+      });
 
-    const outcome = await verifyEmailSubmission({
-      submittedEmail: DEMO_EMAIL,
-      rawToken: `${issuanceToken}${kbJwt}`,
-      expectedNonce: nonce,
-      expectedAudience: ISSUER_ORIGIN,
-      resolveTxt: async () => [["iss=rowan.fyi"]],
-      fetchFn: endpointFetch,
-    });
+      const sdHash = crypto.createHash("sha256").update(issuanceToken, "utf8").digest("base64url");
+      const nonce = `chrome-161-${alg.toLowerCase()}-nonce`;
+      const kbJwt = await signJwt(
+        {
+          aud: ISSUER_ORIGIN,
+          nonce,
+          iat: Math.floor(Date.now() / 1000),
+          sd_hash: sdHash,
+        },
+        { alg, typ: "kb+jwt" },
+        keyPair.privateKey,
+      );
 
-    expect(outcome.errorMsg).toBe("");
-    expect(outcome.result).toMatchObject({
-      email: DEMO_EMAIL,
-      alg: "ML-DSA-44",
-      kty: "AKP",
-    });
-    expect(outcome.result?.tokenBytes).toBeGreaterThan(8500);
-    expect(outcome.result?.tokenBytes).toBeLessThan(12000);
-  });
+      const outcome = await verifyEmailSubmission({
+        submittedEmail: DEMO_EMAIL,
+        rawToken: `${issuanceToken}${kbJwt}`,
+        expectedNonce: nonce,
+        expectedAudience: ISSUER_ORIGIN,
+        resolveTxt: async () => [["iss=rowan.fyi"]],
+        fetchFn: endpointFetch,
+      });
+
+      expect(outcome.errorMsg).toBe("");
+      expect(outcome.result).toMatchObject({
+        email: DEMO_EMAIL,
+        alg,
+        kty: "AKP",
+      });
+      expect(outcome.result?.tokenBytes).toBeGreaterThan(minBytes);
+      expect(outcome.result?.tokenBytes).toBeLessThan(maxBytes);
+    },
+  );
 
   test("issuance endpoint rejects invalid AKP Signature-Key headers and unsupported ML-DSA variants", async () => {
     const mlDsa44Keys = generateEphemeralKeyPair("ML-DSA-44");
-    const mlDsa65Keys = generateEphemeralKeyPair("ML-DSA-65");
+    const mlDsa87Keys = generateEphemeralKeyPair("ML-DSA-87");
     const okpKeys = generateEphemeralKeyPair("Ed25519");
     const mlDsa44Pub = mlDsa44Keys.publicKey.export({ format: "jwk" }) as JWK & { pub: string };
     const mockUrl = new URL(ISSUANCE_URL);
@@ -1860,9 +1836,9 @@ describe("EVP Endpoint Unit Tests", () => {
     } as unknown as APIContext);
     expect(okpMismatchRes.status).toBe(400);
 
-    // Unsupported ML-DSA-65 variant returns Signature-Error: error=unsupported_algorithm
-    const mlDsa65Pub = mlDsa65Keys.publicKey.export({ format: "jwk" }) as JWK & { pub: string };
-    const unsupportedVariant = await postWithSignatureKey(`sig=hwk;kty="AKP";alg="ML-DSA-65";pub="${mlDsa65Pub.pub}"`);
+    // Unsupported ML-DSA-87 variant returns Signature-Error: error=unsupported_algorithm
+    const mlDsa87Pub = mlDsa87Keys.publicKey.export({ format: "jwk" }) as JWK & { pub: string };
+    const unsupportedVariant = await postWithSignatureKey(`sig=hwk;kty="AKP";alg="ML-DSA-87";pub="${mlDsa87Pub.pub}"`);
     expect(unsupportedVariant.status).toBe(400);
     expect(unsupportedVariant.headers.get("Signature-Error")).toBe("error=unsupported_algorithm");
   });

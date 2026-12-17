@@ -1,0 +1,95 @@
+---
+export const prerender = false;
+
+import { randomUUID } from "node:crypto";
+import EvpVerifierView from "../_EvpVerifierView.astro";
+import {
+  EVP_ORIGIN_TRIAL_HEADER,
+  PQC_ACCEPTED_ALGS_HEADER_NAME,
+  PQC_ACCEPTED_ALGS_HEADER_VALUE,
+  PQC_ALLOWED_ALGS,
+  verifyEmailSubmission,
+  type TraceStep,
+  type VerificationResult,
+} from "../_verifier";
+
+Astro.response.headers.set("Origin-Trial", EVP_ORIGIN_TRIAL_HEADER);
+Astro.response.headers.set(PQC_ACCEPTED_ALGS_HEADER_NAME, PQC_ACCEPTED_ALGS_HEADER_VALUE);
+
+let verificationResult: VerificationResult | null = null;
+let errorMsg = "";
+let activeTrace: TraceStep[] | null = null;
+
+// Dedicated nonce cookie so the classic and PQC demos can be tested side-by-side in separate tabs.
+const nonceCookieName = "evp_rp_pqc_nonce";
+const expectedNonce = Astro.cookies.get(nonceCookieName)?.value;
+
+// Both demos are hosted on rowan.fyi, so this page can read the provider's session
+// cookie directly and show whether the prerequisite is met. A real relying party
+// could never do this: the provider is a different site, and bridging that separation
+// without leaking anything is precisely the problem this protocol exists to solve.
+const providerSignedIn = Astro.cookies.get("__session")?.value === "active";
+
+if (Astro.request.method === "POST") {
+  // Replay Protection: Consume and delete the nonce cookie immediately upon POST receipt.
+  Astro.cookies.delete(nonceCookieName, { path: "/" });
+
+  const formData = await Astro.request.formData();
+  const submittedEmail = ((formData.get("email") as string) || "").trim();
+  const rawToken = ((formData.get("token") as string) || "").trim();
+
+  if (rawToken) {
+    // Full 6-step token parsing, DNS delegation, discovery, and crypto checks live in ../_verifier.ts.
+    const outcome = await verifyEmailSubmission({
+      submittedEmail,
+      rawToken,
+      expectedNonce,
+      nonceCookieName,
+      expectedAudience: Astro.url.origin,
+      allowedAlgs: PQC_ALLOWED_ALGS,
+    });
+    verificationResult = outcome.result;
+    errorMsg = outcome.errorMsg;
+    activeTrace = outcome.trace;
+    if (errorMsg) {
+      Astro.logger.error(`PQC verification error: ${errorMsg}`);
+    }
+  } else {
+    errorMsg =
+      "No verification token was sent by the browser. Likely causes: the email provider does not yet advertise " +
+      "ML-DSA-44 or ML-DSA-65 (so Chrome 162+ found no shared algorithm), you typed the address instead of selecting " +
+      "it via Autofill, you are not signed in to the email provider, or you submitted before issuance finished. A real " +
+      "site should fall back to alternatives here, e.g. magic link or OTP in email.";
+  }
+}
+
+// Always generate a fresh nonce for the next page render
+const activeNonce = randomUUID();
+Astro.cookies.set(nonceCookieName, activeNonce, {
+  path: "/",
+  httpOnly: true,
+  secure: true,
+  sameSite: "lax",
+  maxAge: 300, // 5 minutes
+});
+---
+
+<EvpVerifierView
+  variant="pqc"
+  title="Post-quantum relying party (ML-DSA) - Email Verification Protocol (EVP) demo"
+  heading="Post-quantum relying party - Email Verification demo"
+  subtitle="Advertises ML-DSA-44 and ML-DSA-65 via HTTP header and verifies RFC 9964 AKP post-quantum tokens."
+  description="Demo of an Email Verification Protocol (EVP) Relying Party advertising ML-DSA-44 and ML-DSA-65 via Email-Verification-Accepted-Alg-Values"
+  pubDate="2026-12-17"
+  acceptedAlgsHeader={`${PQC_ACCEPTED_ALGS_HEADER_NAME}: ${PQC_ACCEPTED_ALGS_HEADER_VALUE}`}
+  serverExpectation="Server verifies ML-DSA-44 and ML-DSA-65 tokens only. Works with demo@rowan.fyi on Chrome 161+ (with header negotiation enforced from Chrome 162.0.8222.0+); issuers that only advertise legacy classical algorithms will return no token on Chrome 162+ or fail Step 5 on Chrome 161."
+  siblingHref="/made/email-verification/"
+  siblingLabel="Classic relying party demo"
+  siblingSummary="no negotiation header; verifies classical algorithms only"
+  githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification/pqc"
+  providerSignedIn={providerSignedIn}
+  activeNonce={activeNonce}
+  verificationResult={verificationResult}
+  errorMsg={errorMsg}
+  activeTrace={activeTrace}
+/>

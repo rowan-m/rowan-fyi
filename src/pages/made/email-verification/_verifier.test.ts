@@ -8,11 +8,12 @@ import {
   PUBLIC_JWKS,
   PUBLIC_KEY_JWK,
 } from "../email-provider/_keys";
-import { parseNegotiationConfig, sanitizeNegotiationAlgs } from "./_negotiation";
 import {
   ALLOWED_ASYMMETRIC_ALGS,
+  CLASSICAL_ALLOWED_ALGS,
   EVP_ORIGIN_TRIAL_HEADER,
   MAX_RAW_TOKEN_BYTES,
+  PQC_ALLOWED_ALGS,
   verifyEmailSubmission,
 } from "./_verifier";
 
@@ -546,49 +547,102 @@ describe("verifyEmailSubmission", () => {
       "failed",
     ]);
   });
-});
+  test("enforces page-specific allowedAlgs policies (classic vs PQC) and custom nonceCookieName", async () => {
+    const mlDsa44Keys = generateKeyPairForAlg("ML-DSA-44");
+    const mlDsa44Jwk = { ...(mlDsa44Keys.publicKey.export({ format: "jwk" }) as JWK), kid: "mldsa44-k" };
+    const mlDsa44Token = await createSignedEvtPresentation({
+      issuerKey: mlDsa44Keys.privateKey,
+      issuerKid: "mldsa44-k",
+      evtAlg: "ML-DSA-44",
+      browserKeyPair: generateKeyPairForAlg("ML-DSA-44"),
+      cnfAlg: "ML-DSA-44",
+      kbAlg: "ML-DSA-44",
+    });
 
-describe("parseNegotiationConfig & sanitizeNegotiationAlgs", () => {
-  test("defaults to omitted mode when no params or invalid alg_mode are passed", () => {
-    expect(parseNegotiationConfig(new URLSearchParams())).toEqual({
-      mode: "none",
-      value: null,
-      selectedAlgsValue: "ML-DSA-44, ML-DSA-65",
+    const mlDsa65Keys = generateKeyPairForAlg("ML-DSA-65");
+    const mlDsa65Jwk = { ...(mlDsa65Keys.publicKey.export({ format: "jwk" }) as JWK), kid: "mldsa65-k" };
+    const mlDsa65Token = await createSignedEvtPresentation({
+      issuerKey: mlDsa65Keys.privateKey,
+      issuerKid: "mldsa65-k",
+      evtAlg: "ML-DSA-65",
+      browserKeyPair: generateKeyPairForAlg("ML-DSA-65"),
+      cnfAlg: "ML-DSA-65",
+      kbAlg: "ML-DSA-65",
     });
-    expect(parseNegotiationConfig(new URLSearchParams("alg_mode=evil&algs=ML-DSA-44"))).toEqual({
-      mode: "none",
-      value: null,
-      selectedAlgsValue: "ML-DSA-44",
-    });
-  });
 
-  test("parses header and meta modes with presets, custom allowlisted lists, and fail-closed empty values", () => {
-    expect(parseNegotiationConfig(new URLSearchParams("alg_mode=header"))).toEqual({
-      mode: "header",
-      value: "ML-DSA-44, ML-DSA-65",
-      selectedAlgsValue: "ML-DSA-44, ML-DSA-65",
-    });
-    expect(parseNegotiationConfig(new URLSearchParams("alg_mode=meta&algs=RS256,ES256,Ed25519"))).toEqual({
-      mode: "meta",
-      value: "RS256, ES256, Ed25519",
-      selectedAlgsValue: "RS256, ES256, Ed25519",
-    });
-    expect(parseNegotiationConfig(new URLSearchParams("alg_mode=header&algs="))).toEqual({
-      mode: "header",
-      value: "",
-      selectedAlgsValue: "",
-    });
-    expect(parseNegotiationConfig(new URLSearchParams("alg_mode=meta&algs=empty"))).toEqual({
-      mode: "meta",
-      value: "",
-      selectedAlgsValue: "",
-    });
-  });
+    const edToken = await createSignedEvtPresentation({ evtAlg: "Ed25519", cnfAlg: "Ed25519", kbAlg: "Ed25519" });
 
-  test("strips non-allowlisted tokens, duplicates, header injection, and XSS payloads", () => {
-    expect(sanitizeNegotiationAlgs("ML-DSA-44, ML-DSA-44, RS256")).toBe("ML-DSA-44, RS256");
-    expect(sanitizeNegotiationAlgs("ML-DSA-44\r\nX-Injected: 1, RS256")).toBe("RS256");
-    expect(sanitizeNegotiationAlgs('"><script>alert(1)</script>')).toBe("");
-    expect(sanitizeNegotiationAlgs("EdDSA, HS256, none")).toBe("");
+    // Classic allowlist rejects ML-DSA-44 at Step 5 while accepting classical Ed25519
+    const classicRejectsPqc = await verifyEmailSubmission({
+      submittedEmail: DEMO_EMAIL,
+      rawToken: mlDsa44Token,
+      expectedNonce: VALID_NONCE,
+      expectedAudience: RP_ORIGIN,
+      allowedAlgs: CLASSICAL_ALLOWED_ALGS,
+      resolveTxt: async () => [[VALID_DNS_RECORD]],
+      fetchFn: createMockFetch({ jwks: { keys: [mlDsa44Jwk] } }),
+    });
+    expect(classicRejectsPqc.result).toBeNull();
+    expect(classicRejectsPqc.trace[4].status).toBe("failed");
+
+    const classicAcceptsEd = await verifyEmailSubmission({
+      submittedEmail: DEMO_EMAIL,
+      rawToken: edToken,
+      expectedNonce: VALID_NONCE,
+      expectedAudience: RP_ORIGIN,
+      allowedAlgs: CLASSICAL_ALLOWED_ALGS,
+      resolveTxt: async () => [[VALID_DNS_RECORD]],
+      fetchFn: createMockFetch(),
+    });
+    expect(classicAcceptsEd.errorMsg).toBe("");
+    expect(classicAcceptsEd.result?.alg).toBe("Ed25519");
+
+    // PQC allowlist accepts ML-DSA-44 and ML-DSA-65 while rejecting classical Ed25519
+    const pqcAccepts44 = await verifyEmailSubmission({
+      submittedEmail: DEMO_EMAIL,
+      rawToken: mlDsa44Token,
+      expectedNonce: VALID_NONCE,
+      expectedAudience: RP_ORIGIN,
+      allowedAlgs: PQC_ALLOWED_ALGS,
+      resolveTxt: async () => [[VALID_DNS_RECORD]],
+      fetchFn: createMockFetch({ jwks: { keys: [mlDsa44Jwk] } }),
+    });
+    expect(pqcAccepts44.errorMsg).toBe("");
+    expect(pqcAccepts44.result?.alg).toBe("ML-DSA-44");
+
+    const pqcAccepts65 = await verifyEmailSubmission({
+      submittedEmail: DEMO_EMAIL,
+      rawToken: mlDsa65Token,
+      expectedNonce: VALID_NONCE,
+      expectedAudience: RP_ORIGIN,
+      allowedAlgs: PQC_ALLOWED_ALGS,
+      resolveTxt: async () => [[VALID_DNS_RECORD]],
+      fetchFn: createMockFetch({ jwks: { keys: [mlDsa65Jwk] } }),
+    });
+    expect(pqcAccepts65.errorMsg).toBe("");
+    expect(pqcAccepts65.result?.alg).toBe("ML-DSA-65");
+
+    const pqcRejectsEd = await verifyEmailSubmission({
+      submittedEmail: DEMO_EMAIL,
+      rawToken: edToken,
+      expectedNonce: VALID_NONCE,
+      expectedAudience: RP_ORIGIN,
+      allowedAlgs: PQC_ALLOWED_ALGS,
+      resolveTxt: async () => [[VALID_DNS_RECORD]],
+      fetchFn: createMockFetch(),
+    });
+    expect(pqcRejectsEd.result).toBeNull();
+    expect(pqcRejectsEd.trace[4].status).toBe("failed");
+
+    // Custom nonceCookieName is reflected in missing-nonce error
+    const missingPqcNonce = await verifyEmailSubmission({
+      submittedEmail: DEMO_EMAIL,
+      rawToken: mlDsa44Token,
+      expectedNonce: undefined,
+      nonceCookieName: "evp_rp_pqc_nonce",
+      expectedAudience: RP_ORIGIN,
+      allowedAlgs: PQC_ALLOWED_ALGS,
+    });
+    expect(missingPqcNonce.errorMsg).toContain("evp_rp_pqc_nonce");
   });
 });
