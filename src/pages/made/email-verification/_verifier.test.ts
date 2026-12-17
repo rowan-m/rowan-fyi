@@ -1,8 +1,20 @@
 import crypto from "node:crypto";
 import { describe, expect, test } from "vitest";
 import { SignJWT, type JWK } from "jose";
-import { PRIVATE_KEY_JWK, PUBLIC_JWKS, PUBLIC_KEY_JWK } from "../email-provider/_keys";
-import { ALLOWED_ASYMMETRIC_ALGS, EVP_ORIGIN_TRIAL_HEADER, verifyEmailSubmission } from "./_verifier";
+import {
+  ES256_PRIVATE_KEY_JWK,
+  ES256_PUBLIC_KEY_JWK,
+  PRIVATE_KEY_JWK,
+  PUBLIC_JWKS,
+  PUBLIC_KEY_JWK,
+} from "../email-provider/_keys";
+import { parseNegotiationConfig, sanitizeNegotiationAlgs } from "./_negotiation";
+import {
+  ALLOWED_ASYMMETRIC_ALGS,
+  EVP_ORIGIN_TRIAL_HEADER,
+  MAX_RAW_TOKEN_BYTES,
+  verifyEmailSubmission,
+} from "./_verifier";
 
 const ISSUER_ORIGIN = "https://rowan.fyi";
 const RP_ORIGIN = "https://rp.example";
@@ -12,6 +24,12 @@ const VALID_DNS_RECORD = "iss=rowan.fyi";
 
 function generateKeyPairForAlg(alg: string): { publicKey: crypto.KeyObject; privateKey: crypto.KeyObject } {
   switch (alg) {
+    case "ML-DSA-44":
+      return crypto.generateKeyPairSync("ml-dsa-44");
+    case "ML-DSA-65":
+      return crypto.generateKeyPairSync("ml-dsa-65");
+    case "ML-DSA-87":
+      return crypto.generateKeyPairSync("ml-dsa-87");
     case "Ed25519":
     case "EdDSA":
       return crypto.generateKeyPairSync("ed25519");
@@ -304,6 +322,12 @@ describe("verifyEmailSubmission", () => {
 
     expect(outcome.errorMsg).toBe("");
     expect(outcome.result?.email).toBe(DEMO_EMAIL);
+    expect(outcome.result?.alg).toBe(alg);
+    expect(outcome.result?.tokenBytes).toBe(Buffer.byteLength(rawToken, "utf8"));
+    if (alg.startsWith("ML-DSA-")) {
+      expect(outcome.result?.kty).toBe("AKP");
+      expect(outcome.result?.tokenBytes).toBeGreaterThan(8500);
+    }
     expect(outcome.trace.map((s) => s.status)).toEqual([
       "success",
       "success",
@@ -312,6 +336,154 @@ describe("verifyEmailSubmission", () => {
       "success",
       "success",
     ]);
+  });
+
+  test("rejects EVT and KB-JWT algorithm mismatch while allowing EdDSA <-> Ed25519 normalization", async () => {
+    // Valid ES256 EVT paired with valid Ed25519 KB-JWT -> must fail Step 6
+    const es256IssuerKey = crypto.createPrivateKey({
+      key: ES256_PRIVATE_KEY_JWK as crypto.JsonWebKeyInput["key"],
+      format: "jwk",
+    });
+    const mismatchedToken = await createSignedEvtPresentation({
+      issuerKey: es256IssuerKey,
+      issuerKid: ES256_PUBLIC_KEY_JWK.kid,
+      evtAlg: "ES256",
+      browserKeyPair: generateKeyPairForAlg("Ed25519"),
+      cnfAlg: "Ed25519",
+      kbAlg: "Ed25519",
+    });
+    const mismatchOutcome = await verifyEmailSubmission({
+      submittedEmail: DEMO_EMAIL,
+      rawToken: mismatchedToken,
+      expectedNonce: VALID_NONCE,
+      expectedAudience: RP_ORIGIN,
+      resolveTxt: async () => [[VALID_DNS_RECORD]],
+      fetchFn: createMockFetch(),
+    });
+    expect(mismatchOutcome.result).toBeNull();
+    expect(mismatchOutcome.errorMsg).toMatch(/Algorithm mismatch/i);
+    expect(mismatchOutcome.trace.map((s) => s.status)).toEqual([
+      "success",
+      "success",
+      "success",
+      "success",
+      "success",
+      "failed",
+    ]);
+
+    // Valid ML-DSA-44 EVT paired with valid ML-DSA-65 KB-JWT -> must fail Step 6
+    const mlDsa44Issuer = generateKeyPairForAlg("ML-DSA-44");
+    const mlDsa65Browser = generateKeyPairForAlg("ML-DSA-65");
+    const mlDsa44IssuerJwk = {
+      ...(mlDsa44Issuer.publicKey.export({ format: "jwk" }) as JWK),
+      kid: "mldsa44-issuer",
+    };
+    const pqcMismatchToken = await createSignedEvtPresentation({
+      issuerKey: mlDsa44Issuer.privateKey,
+      issuerKid: "mldsa44-issuer",
+      evtAlg: "ML-DSA-44",
+      browserKeyPair: mlDsa65Browser,
+      cnfAlg: "ML-DSA-65",
+      kbAlg: "ML-DSA-65",
+    });
+    const pqcMismatchOutcome = await verifyEmailSubmission({
+      submittedEmail: DEMO_EMAIL,
+      rawToken: pqcMismatchToken,
+      expectedNonce: VALID_NONCE,
+      expectedAudience: RP_ORIGIN,
+      resolveTxt: async () => [[VALID_DNS_RECORD]],
+      fetchFn: createMockFetch({ jwks: { keys: [mlDsa44IssuerJwk] } }),
+    });
+    expect(pqcMismatchOutcome.result).toBeNull();
+    expect(pqcMismatchOutcome.errorMsg).toMatch(/Algorithm mismatch/i);
+    expect(pqcMismatchOutcome.trace[4].status).toBe("success");
+    expect(pqcMismatchOutcome.trace[5].status).toBe("failed");
+
+    // Legacy EdDSA EVT paired with Ed25519 KB-JWT -> must succeed
+    const edInteropToken = await createSignedEvtPresentation({
+      evtAlg: "EdDSA",
+      cnfAlg: "Ed25519",
+      kbAlg: "Ed25519",
+    });
+    const edInteropOutcome = await verifyEmailSubmission({
+      submittedEmail: DEMO_EMAIL,
+      rawToken: edInteropToken,
+      expectedNonce: VALID_NONCE,
+      expectedAudience: RP_ORIGIN,
+      resolveTxt: async () => [[VALID_DNS_RECORD]],
+      fetchFn: createMockFetch(),
+    });
+    expect(edInteropOutcome.errorMsg).toBe("");
+    expect(edInteropOutcome.result?.email).toBe(DEMO_EMAIL);
+  });
+
+  test("enforces token size limit and supports large AKP JWKS payloads", async () => {
+    const oversizedOutcome = await verifyEmailSubmission({
+      submittedEmail: DEMO_EMAIL,
+      rawToken: "a".repeat(MAX_RAW_TOKEN_BYTES + 1),
+      expectedNonce: VALID_NONCE,
+      expectedAudience: RP_ORIGIN,
+    });
+    expect(oversizedOutcome.result).toBeNull();
+    expect(oversizedOutcome.errorMsg).toMatch(/exceeds maximum allowed size/i);
+    expect(oversizedOutcome.trace[0].status).toBe("failed");
+
+    // Simulate a large (~80 KB) JWKS response with multiple ML-DSA-87 keys plus the active ML-DSA-44 key
+    const mlDsa44Keys = generateKeyPairForAlg("ML-DSA-44");
+    const activePubJwk = {
+      ...(mlDsa44Keys.publicKey.export({ format: "jwk" }) as JWK),
+      kid: "active-mldsa44",
+    };
+    const fillerPubJwk = generateKeyPairForAlg("ML-DSA-87").publicKey.export({ format: "jwk" }) as JWK;
+    const manyKeys = Array.from({ length: 24 }, (_, idx) => ({
+      ...fillerPubJwk,
+      kid: `rotated-mldsa87-${idx}`,
+    }));
+    manyKeys.push(activePubJwk);
+    expect(Buffer.byteLength(JSON.stringify({ keys: manyKeys }), "utf8")).toBeGreaterThan(70000);
+
+    const rawToken = await createSignedEvtPresentation({
+      issuerKey: mlDsa44Keys.privateKey,
+      issuerKid: "active-mldsa44",
+      evtAlg: "ML-DSA-44",
+      browserKeyPair: generateKeyPairForAlg("ML-DSA-44"),
+      cnfAlg: "ML-DSA-44",
+      kbAlg: "ML-DSA-44",
+    });
+    const outcome = await verifyEmailSubmission({
+      submittedEmail: DEMO_EMAIL,
+      rawToken,
+      expectedNonce: VALID_NONCE,
+      expectedAudience: RP_ORIGIN,
+      resolveTxt: async () => [[VALID_DNS_RECORD]],
+      fetchFn: createMockFetch({ jwks: { keys: manyKeys } }),
+    });
+    expect(outcome.errorMsg).toBe("");
+    expect(outcome.result?.alg).toBe("ML-DSA-44");
+  });
+
+  test("rejects AKP JWK missing alg parameter", async () => {
+    const mlDsa44Keys = generateKeyPairForAlg("ML-DSA-44");
+    const rawPubJwk = mlDsa44Keys.publicKey.export({ format: "jwk" }) as JWK & { pub: string };
+    const jwkWithoutAlg = { kty: "AKP", pub: rawPubJwk.pub, kid: "akp-no-alg" };
+    const rawToken = await createSignedEvtPresentation({
+      issuerKey: mlDsa44Keys.privateKey,
+      issuerKid: "akp-no-alg",
+      evtAlg: "ML-DSA-44",
+      browserKeyPair: generateKeyPairForAlg("ML-DSA-44"),
+      cnfAlg: "ML-DSA-44",
+      kbAlg: "ML-DSA-44",
+    });
+    const outcome = await verifyEmailSubmission({
+      submittedEmail: DEMO_EMAIL,
+      rawToken,
+      expectedNonce: VALID_NONCE,
+      expectedAudience: RP_ORIGIN,
+      resolveTxt: async () => [[VALID_DNS_RECORD]],
+      fetchFn: createMockFetch({ jwks: { keys: [jwkWithoutAlg] } }),
+    });
+    expect(outcome.result).toBeNull();
+    expect(outcome.trace[4].status).toBe("failed");
   });
 
   test("rejects JWK alg mismatch against JWT header alg in Step 5 and Step 6", async () => {
@@ -373,5 +545,50 @@ describe("verifyEmailSubmission", () => {
       "success",
       "failed",
     ]);
+  });
+});
+
+describe("parseNegotiationConfig & sanitizeNegotiationAlgs", () => {
+  test("defaults to omitted mode when no params or invalid alg_mode are passed", () => {
+    expect(parseNegotiationConfig(new URLSearchParams())).toEqual({
+      mode: "none",
+      value: null,
+      selectedAlgsValue: "ML-DSA-44, ML-DSA-65",
+    });
+    expect(parseNegotiationConfig(new URLSearchParams("alg_mode=evil&algs=ML-DSA-44"))).toEqual({
+      mode: "none",
+      value: null,
+      selectedAlgsValue: "ML-DSA-44",
+    });
+  });
+
+  test("parses header and meta modes with presets, custom allowlisted lists, and fail-closed empty values", () => {
+    expect(parseNegotiationConfig(new URLSearchParams("alg_mode=header"))).toEqual({
+      mode: "header",
+      value: "ML-DSA-44, ML-DSA-65",
+      selectedAlgsValue: "ML-DSA-44, ML-DSA-65",
+    });
+    expect(parseNegotiationConfig(new URLSearchParams("alg_mode=meta&algs=RS256,ES256,Ed25519"))).toEqual({
+      mode: "meta",
+      value: "RS256, ES256, Ed25519",
+      selectedAlgsValue: "RS256, ES256, Ed25519",
+    });
+    expect(parseNegotiationConfig(new URLSearchParams("alg_mode=header&algs="))).toEqual({
+      mode: "header",
+      value: "",
+      selectedAlgsValue: "",
+    });
+    expect(parseNegotiationConfig(new URLSearchParams("alg_mode=meta&algs=empty"))).toEqual({
+      mode: "meta",
+      value: "",
+      selectedAlgsValue: "",
+    });
+  });
+
+  test("strips non-allowlisted tokens, duplicates, header injection, and XSS payloads", () => {
+    expect(sanitizeNegotiationAlgs("ML-DSA-44, ML-DSA-44, RS256")).toBe("ML-DSA-44, RS256");
+    expect(sanitizeNegotiationAlgs("ML-DSA-44\r\nX-Injected: 1, RS256")).toBe("RS256");
+    expect(sanitizeNegotiationAlgs('"><script>alert(1)</script>')).toBe("");
+    expect(sanitizeNegotiationAlgs("EdDSA, HS256, none")).toBe("");
   });
 });

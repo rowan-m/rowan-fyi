@@ -2,9 +2,11 @@
 export const prerender = false;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import { getSigningAlgsForMode, ISSUER_ALGS_COOKIE, parseIssuerAlgMode, type IssuerAlgMode } from "./_keys";
 
 const cookieName = "__session";
 let isLoggedIn = Astro.cookies.get(cookieName)?.value === "active";
+let issuerAlgMode: IssuerAlgMode = parseIssuerAlgMode(Astro.cookies.get(ISSUER_ALGS_COOKIE)?.value);
 
 let triggerLoginStatusUpdate: "logged-in" | "logged-out" | null = null;
 
@@ -46,8 +48,29 @@ if (Astro.request.method === "POST") {
     isLoggedIn = false;
     triggerLoginStatusUpdate = "logged-out";
     Astro.response.headers.set("Set-Login", "logged-out");
+  } else if (action === "set-algs") {
+    const requestedMode = parseIssuerAlgMode(String(formData.get("mode") ?? ""));
+    if (requestedMode === "all") {
+      Astro.cookies.delete(ISSUER_ALGS_COOKIE, { path: "/" });
+    } else {
+      Astro.cookies.set(ISSUER_ALGS_COOKIE, requestedMode, {
+        path: "/",
+        httpOnly: true,
+        sameSite: "none",
+        secure: true,
+        maxAge: 3600,
+      });
+    }
+    issuerAlgMode = requestedMode;
   }
 }
+
+const activeAdvertisedAlgs = getSigningAlgsForMode(issuerAlgMode);
+const issuerModeOptions: Array<{ mode: IssuerAlgMode; label: string; detail: string }> = [
+  { mode: "all", label: "All (default)", detail: "ML-DSA-44, RS256, ES256, Ed25519" },
+  { mode: "pqc", label: "Post-quantum only", detail: "ML-DSA-44" },
+  { mode: "classical", label: "Classical only", detail: "RS256, ES256, Ed25519" },
+];
 ---
 
 <MetaOnlyLayout
@@ -149,6 +172,64 @@ if (Astro.request.method === "POST") {
       background-color: #004085;
     }
 
+    /* Algorithm Configuration Panel */
+    .alg-panel {
+      background-color: #f8f9fa;
+      border: 1px solid #dee2e6;
+      border-radius: 6px;
+      padding: 1rem 1.2rem;
+      margin-bottom: 1.25rem;
+    }
+    .alg-panel h2 {
+      font-size: 1.05em;
+      margin: 0 0 0.45rem;
+      color: #111;
+    }
+    .alg-panel p {
+      margin: 0.35rem 0 0.75rem;
+      font-size: 0.92em;
+      color: #444;
+    }
+    .alg-panel code {
+      background-color: rgba(0, 0, 0, 0.06);
+      padding: 0.1rem 0.3rem;
+      border-radius: 3px;
+      font-size: 0.92em;
+    }
+    .alg-toggle-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 0.65rem;
+    }
+    .alg-btn {
+      padding: 0.45rem 0.8rem;
+      border: 1px solid #adb5bd;
+      border-radius: 4px;
+      background-color: #fff;
+      color: #222;
+      font-family: inherit;
+      font-size: 0.88rem;
+      cursor: pointer;
+      transition:
+        background-color 0.15s,
+        border-color 0.15s;
+    }
+    .alg-btn:hover {
+      background-color: #e9ecef;
+    }
+    .alg-btn.active {
+      background-color: #0056b3;
+      border-color: #004085;
+      color: #fff;
+      font-weight: bold;
+    }
+    .alg-note {
+      font-size: 0.86em;
+      color: #555;
+      margin: 0;
+    }
+
     /* Info Boxes */
     .evp-boxes {
       display: flex;
@@ -218,6 +299,35 @@ if (Astro.request.method === "POST") {
         </form>
       </div>
     )}
+
+    <section class="alg-panel" aria-label="Advertised signing algorithms">
+      <h2>Advertised signing algorithms</h2>
+      <p>
+        <code>/.well-known/email-verification</code> currently advertises{" "}
+        <code>{JSON.stringify(activeAdvertisedAlgs)}</code> (via <code>evp_issuer_algs</code> cookie; default
+        includes{" "} <code>ML-DSA-44</code> alongside classical algorithms so Chrome 161+ automatically picks
+        post-quantum{" "} <code>ML-DSA-44</code>).{" "} <a href="/.well-known/email-verification">Metadata JSON</a> ·
+        <a href="/made/email-provider/jwks">JWKS</a>
+      </p>
+      <form method="POST" class="alg-toggle-group">
+        <input type="hidden" name="action" value="set-algs" />
+        {issuerModeOptions.map((option) => <button
+          type="submit"
+          name="mode"
+          value={option.mode}
+          class:list={["alg-btn", { active: issuerAlgMode === option.mode }]}
+          aria-pressed={issuerAlgMode === option.mode ? "true" : "false"}
+          title={option.detail}
+        >
+          {option.label}
+        </button>)}
+      </form>
+      <p class="alg-note">
+        Post-quantum <code>ML-DSA-44</code> uses RFC 9964 <code>AKP</code> keys and larger RFC 9421 request headers
+        (~5.5 KB vs ~0.5 KB for <code>Ed25519</code>). To test relying-party algorithm constraints in Chrome 162+, use
+        the{" "} <code>Email-Verification-Accepted-Alg-Values</code> controls on the relying party demo.
+      </p>
+    </section>
 
     <div class="evp-boxes">
       <div class="evp-box">

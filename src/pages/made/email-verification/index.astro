@@ -3,9 +3,35 @@ export const prerender = false;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import { randomUUID } from "node:crypto";
+import { NEGOTIATION_HEADER_NAME, NEGOTIATION_PRESETS, parseNegotiationConfig } from "./_negotiation";
 import { EVP_ORIGIN_TRIAL_HEADER, verifyEmailSubmission, type TraceStep, type VerificationResult } from "./_verifier";
 
 Astro.response.headers.set("Origin-Trial", EVP_ORIGIN_TRIAL_HEADER);
+
+const negotiation = parseNegotiationConfig(Astro.url.searchParams);
+if (negotiation.mode === "header" && negotiation.value !== null) {
+  Astro.response.headers.set(NEGOTIATION_HEADER_NAME, negotiation.value);
+}
+
+const hasPresetMatch = NEGOTIATION_PRESETS.some((p) => p.value === negotiation.selectedAlgsValue);
+const presetOptions = hasPresetMatch
+  ? NEGOTIATION_PRESETS
+  : [
+      ...NEGOTIATION_PRESETS,
+      { value: negotiation.selectedAlgsValue, label: `${negotiation.selectedAlgsValue} (custom)` },
+    ];
+
+const resetHref =
+  negotiation.mode === "none"
+    ? "./"
+    : `./?alg_mode=${negotiation.mode}&algs=${encodeURIComponent(negotiation.value ?? "")}`;
+
+let activeWirePreview: string | null = null;
+if (negotiation.mode === "header") {
+  activeWirePreview = `${NEGOTIATION_HEADER_NAME}: ${negotiation.value ?? ""}`;
+} else if (negotiation.mode === "meta") {
+  activeWirePreview = `<meta http-equiv="${NEGOTIATION_HEADER_NAME}" content="${negotiation.value ?? ""}">`;
+}
 
 let verificationResult: VerificationResult | null = null;
 let errorMsg = "";
@@ -68,6 +94,9 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
   description="Demo of an Email Verification Protocol (EVP) Relying Party"
   pubDate="2026-06-18"
 >
+  {negotiation.mode === "meta" && negotiation.value !== null && (
+    <meta slot="head" http-equiv={NEGOTIATION_HEADER_NAME} content={negotiation.value} />
+  )}
   <meta http-equiv="origin-trial" content={EVP_ORIGIN_TRIAL_HEADER} />
   <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site)} />
   <meta property="og:type" content="website" />
@@ -230,6 +259,104 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
     .evp-form button[type="submit"]:disabled {
       background-color: #6c757d;
       cursor: not-allowed;
+    }
+
+    /* Algorithm Negotiation Controls */
+    .neg-panel {
+      background-color: #f8f9fa;
+      border: 1px solid #dee2e6;
+      border-radius: 6px;
+      padding: 0.9rem 1.05rem;
+      margin-bottom: 1.35rem;
+    }
+    .neg-panel h2 {
+      font-size: 1em;
+      margin: 0 0 0.5rem;
+      color: #111;
+    }
+    .neg-form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      align-items: flex-end;
+      margin-bottom: 0.65rem;
+    }
+    .neg-field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+    .neg-field label {
+      font-size: 0.82em;
+      font-weight: bold;
+      color: #555;
+    }
+    .neg-field select {
+      padding: 0.42rem 0.6rem;
+      border: 1px solid #bbb;
+      border-radius: 4px;
+      background-color: #fff;
+      font-family: inherit;
+      font-size: 0.9rem;
+      color: #222;
+    }
+    .neg-apply {
+      padding: 0.45rem 0.95rem;
+      background-color: #0056b3;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      font-family: inherit;
+      font-size: 0.9rem;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .neg-apply:hover {
+      background-color: #004085;
+    }
+    .neg-reset {
+      font-size: 0.86em;
+      color: #0056b3;
+      align-self: center;
+    }
+    .neg-active {
+      margin: 0.45rem 0;
+      font-size: 0.86em;
+      color: #333;
+    }
+    .neg-active code {
+      display: inline-block;
+      margin-top: 0.2rem;
+      background-color: #fff;
+      border: 1px solid #dee2e6;
+      padding: 0.2rem 0.45rem;
+      border-radius: 3px;
+      word-break: break-all;
+    }
+    .neg-note {
+      margin: 0.4rem 0 0;
+      font-size: 0.84em;
+      color: #555;
+      line-height: 1.45;
+    }
+    .neg-note code {
+      background-color: rgba(0, 0, 0, 0.06);
+      padding: 0.08rem 0.28rem;
+      border-radius: 3px;
+      font-size: 0.92em;
+    }
+
+    .result-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1.25rem;
+      margin: 0.6rem 0 0;
+      font-size: 0.92em;
+    }
+    .result-meta code {
+      background-color: rgba(0, 0, 0, 0.07);
+      padding: 0.1rem 0.35rem;
+      border-radius: 3px;
     }
 
     /* Message Boxes */
@@ -455,6 +582,48 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
       </div>
     </div>
 
+    <section class="neg-panel" aria-label="Algorithm negotiation controls">
+      <h2>Algorithm negotiation (<code>{NEGOTIATION_HEADER_NAME}</code>)</h2>
+      <form method="GET" action="./" class="neg-form" id="neg-form">
+        <div class="neg-field">
+          <label for="alg-mode">Delivery</label>
+          <select id="alg-mode" name="alg_mode">
+            <option value="none" selected={negotiation.mode === "none"}>Omitted (default)</option>
+            <option value="header" selected={negotiation.mode === "header"}>HTTP response header</option>
+            <option value="meta" selected={negotiation.mode === "meta"}>&lt;head&gt; &lt;meta http-equiv&gt;</option>
+          </select>
+        </div>
+        <div class="neg-field">
+          <label for="alg-preset">Accepted algorithms</label>
+          <select id="alg-preset" name="algs">
+            {presetOptions.map((preset) => <option
+              value={preset.value}
+              selected={negotiation.selectedAlgsValue === preset.value}
+            >
+              {preset.label}
+            </option>)}
+          </select>
+        </div>
+        <button type="submit" class="neg-apply">Apply</button>
+        {negotiation.mode !== "none" && <a href="./" class="neg-reset"> Reset </a>}
+      </form>
+      <p class="neg-active">
+        <strong>Active config:</strong>{" "}
+        {activeWirePreview ? (
+          <code>{activeWirePreview}</code>
+        ) : (
+          <span>Omitted (no header or meta tag sent; browser picks its default preference order).</span>
+        )}
+      </p>
+      <p class="neg-note">
+        Chrome 161+ automatically negotiates post-quantum <code>ML-DSA-44</code> with issuers that advertise it
+        (like{" "} <code>demo@rowan.fyi</code>). Chrome 162 Canary adds RP-side <code>{NEGOTIATION_HEADER_NAME}</code>
+        (HTTP header from 162.0.8222.0; <code>&lt;meta http-equiv&gt;</code> in following Canary builds) — test
+        with{" "} <code>demo@rowan.fyi</code>. Leave delivery <strong>Omitted</strong> for <code>@gmail.com</code> while
+        Gmail advertises legacy <code>EdDSA</code> instead of fully-specified RFC 9864 identifiers.
+      </p>
+    </section>
+
     <form method="POST" id="verify-form" class="evp-form">
       <div class="form-group">
         <label for="email">Email address:</label>
@@ -469,12 +638,25 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
     {verificationResult && <div class="msg-box success">
       <h3>🎉 Email successfully verified!</h3>
       <p>Verified email as: <strong>{verificationResult.email}</strong></p>
+      <p class="result-meta">
+        <span>Algorithm: <code>{verificationResult.alg || "unknown"}</code></span>
+        <span>Key type: <code>{verificationResult.kty || "unknown"}</code></span>
+        <span>
+          Raw token size:{" "}
+          <code>
+            {verificationResult.tokenBytes.toLocaleString("en-US")} bytes
+            ({(verificationResult.tokenBytes / 1024).toFixed(1)} KB)
+          </code>
+        </span>
+      </p>
     </div>}
 
     {errorMsg && <div class="msg-box error">
       <h3>⚠️ Verification failed.</h3>
       <p>{errorMsg}</p>
-      <p>The browser only offers a token on a freshly loaded page, so <a href="./">start over</a> to try again.</p>
+      <p>
+        The browser only offers a token on a freshly loaded page, so <a href={resetHref}>start over</a> to try again.
+      </p>
     </div>}
 
     {activeTrace && <div class="trace-container">

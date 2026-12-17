@@ -3,9 +3,47 @@ import type { JWK } from "jose";
 
 // NOTE: this is a static demo for educational purposes only.
 // In a real application, you should generate and manage your keys securely.
-export const PROVIDER_SIGNING_ALGS = ["Ed25519", "ES256", "RS256"] as const;
+export const PROVIDER_SIGNING_ALGS = ["ML-DSA-44", "RS256", "ES256", "Ed25519"] as const;
+export const PQC_PROVIDER_SIGNING_ALGS = ["ML-DSA-44"] as const;
+export const CLASSICAL_PROVIDER_SIGNING_ALGS = ["RS256", "ES256", "Ed25519"] as const;
 export type ProviderSigningAlg = (typeof PROVIDER_SIGNING_ALGS)[number];
 export type AcceptedProviderSigningAlg = ProviderSigningAlg | "EdDSA";
+
+export const ISSUER_ALGS_COOKIE = "evp_issuer_algs";
+export const ISSUER_ALG_MODES = ["all", "pqc", "classical"] as const;
+export type IssuerAlgMode = (typeof ISSUER_ALG_MODES)[number];
+
+export function parseIssuerAlgMode(raw: string | undefined): IssuerAlgMode {
+  if (raw === "pqc" || raw === "classical") {
+    return raw;
+  }
+  return "all";
+}
+
+export function getSigningAlgsForMode(mode: IssuerAlgMode): readonly ProviderSigningAlg[] {
+  switch (mode) {
+    case "pqc":
+      return PQC_PROVIDER_SIGNING_ALGS;
+    case "classical":
+      return CLASSICAL_PROVIDER_SIGNING_ALGS;
+    case "all":
+    default:
+      return PROVIDER_SIGNING_ALGS;
+  }
+}
+
+export const MLDSA44_PUBLIC_KEY_JWK = {
+  kty: "AKP",
+  alg: "ML-DSA-44",
+  pub: "4fet0QcMQihONfkKeuEZSLdznvYPBQRmMsHLN9VY7wQodBCwKQOmWvZm6iYncbWy0yGMVs9Ug3nyPnf9mOpSGdBZxhnISpLSq6F7S4vHsXww1MkP0npgkCerAfp4sZ74QiB8UpXYJ1gUzfVSuPHg-ysljyShVHokgTR-xJ1zkCB-i_DaBRMS5oFD9PVPRxhgRDKMu4eCwkd8QN_Wd6syMwPWTKPeNadJQCNrg7zFJrsBXrKlP4kY_oTcz1RAzaOKwT44VtoDEWdP-gMJoP8Dyxpdui4s6f-5npEAiVq8udaOgmGv0tkH_0oX_zbswaKa-2noyyAltWOr9mi84HROoELu68UxiCjmhijykrGfjgq1sH-NGgRs3_SjMspV3zNJOB-3KvPKQv4GEN0yV_McLs2qqMed8suN_asXq4ooUA1KUMRMmAbdXFz_wrRl98r8nWaOZMKcHYjW2j28y1lXIcYKJZbTUqPbPMATaWmCC88ogi4DlS4S1LdEGfVhfCA2EL3LJVL9vD9_BzPnXix5c_tSvL_5UOfyjWgb0LwSJF08KgKyn_XJDV-i6MSqG3q56QHoJMcFilRQGrfwVR-YnhbiU2aNoX8m-gDJmQ-ByizfgnwivJaftE1_7vxzHVhXL7cTxMkAKkU8bcsG2dCqLsg0X7e79_JN9am-npkbmmxXFth6PN2ciQyyzqDw2mHQF5tTRd5V9CVlLT7IcfOqSZqwgZc45BKFCpxvxX2UCPfJ_PBxIhW5qBz3RgDIhALhSYSxJoMbkJwZvnany89iMeR0fZ41M4NJg1cKvhfZbaN3AmjR3jWu9NM8FoFnV7OKKw1pEn33eeDqsCOMCNvsnRKX3i1QN76QHnQl573tpaxVo4-J7k7kPbddwJX2HV6osOQafQQ_Wm5oFjkuwM8QeFXzJJzBWAPj9J2j_loC9VNP8yl9SuZC1JaPM0O3FvkbNlGMvyktHEpKW-4bUBwdfEyG-HPngmgef-Yzb2VD2vGjzninHPsLbgPwBffNQQX52XBpapfA9NvyAslecuwy7eAakBJpmfPQSG2l1tuze9HuNerQlnHnaBxKEGuOdge71ts-2e5vzjvEXoYZekp7s1e5oMW2KFXecSrOnEoye0_ePMsASxZzKp9QPF4tBzlK6xjERFqVvGV50U-9hvY0GjlhuE4CpTVj3nZ0e_0u7l9K_6jbL0F26RQPqVcij37cZP9SeaI22HlnFm8KowxNLTjrJO32XFYAT2A_-zzohyIh83amOIZ6R55B-jrR_2LgEpXtz411SZNQm2XHvFPezCmu3RxLB4nII4MjUAOdNeXFuc9Vxtba8y4tpD3RmzcXaGafWGF-Ih2l2GGCIXRyzuhHfFgtqAp5VTQFrGInq6AGs61KW8UQU8uJoQVpVPvRpmmx69NcHU9VucK5SM4SYSvp4M8ofnNgxdXqgXPVoygPDMBsDS5gVWwjEWx3MlCs_vZHTn-IDs5OfU6K-n2db7ETO-ccllMSqCXzpD-AFYrhjKPLPXVFK_PmULnoC90p24fMhIkbErYakmlv_fhmeQnktPSSib-g2FojFBkDEnRYc0FusDvgYXW3OkdIMIE0WLAFu_QqxyjPE3QmGqFbQe95Biq5NwFxznAKA79g_V931P7or3Fln-nO0it-bFaWTGzR1OB7jUHyxG3AMmv2FGwfEXevWMu1k4TcHXFzb1ZR-WHRn8vqgnqYLZ1-0a582-IegJ8jiqzKgkTeQyrDvA",
+  kid: "demo-key-mldsa44-2026",
+};
+
+// Demo only: store private keys securely in production; shown inline here for simplicity.
+export const MLDSA44_PRIVATE_KEY_JWK = {
+  ...MLDSA44_PUBLIC_KEY_JWK,
+  priv: "bW3rKlPZ_TfqdKjqpJTQwo0wOGhIptBhLCJ7NIeRlsM",
+};
 
 export const PUBLIC_KEY_JWK = {
   kty: "OKP",
@@ -54,7 +92,12 @@ export const RS256_PRIVATE_KEY_JWK = {
   qi: "TrCGuOqpY1wo6lJ9C3t-nZ_GRpxWRV2ZA_YGsoivOH9hXQlQhb8MA4VNQKMOZ3JfKiSagKX__rF-JkgurDi0Stm1OLLrvYWjq66HIJq6opyPA6AmiNAT39Aqe7gWAS3ExY9gtrYZdIIZ07fvp7afLq0jQMmizQJi5SZiLWueqXQ",
 };
 
-export const PUBLIC_JWKS: Array<JWK & { kid: string }> = [PUBLIC_KEY_JWK, ES256_PUBLIC_KEY_JWK, RS256_PUBLIC_KEY_JWK];
+export const PUBLIC_JWKS: Array<JWK & { kid: string }> = [
+  MLDSA44_PUBLIC_KEY_JWK,
+  PUBLIC_KEY_JWK,
+  ES256_PUBLIC_KEY_JWK,
+  RS256_PUBLIC_KEY_JWK,
+];
 
 export function shuffleSigningAlgorithms(
   algs: readonly ProviderSigningAlg[] = PROVIDER_SIGNING_ALGS,
@@ -84,6 +127,13 @@ export interface SigningKeySelection {
 export function getSigningKeyForAlgorithm(requestedAlg?: string): SigningKeySelection {
   const resolvedAlg = requestedAlg ?? pickRandomSigningAlgorithm();
   switch (resolvedAlg) {
+    case "ML-DSA-44":
+      return {
+        signingAlg: "ML-DSA-44",
+        kid: MLDSA44_PUBLIC_KEY_JWK.kid,
+        privateKeyJwk: MLDSA44_PRIVATE_KEY_JWK,
+        publicKeyJwk: MLDSA44_PUBLIC_KEY_JWK,
+      };
     case "Ed25519":
       return {
         signingAlg: "Ed25519",

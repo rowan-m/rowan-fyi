@@ -11,7 +11,7 @@ import type { APIRoute } from "astro";
  * To prevent manifest fingerprinting and satisfy WICG EVP specification Section 3.3,
  * this endpoint returns BOTH:
  * - provider_urls (for FedCM security validation)
- * - accounts_endpoint & login_url (fetched directly by EVP accounts validation)
+ * - accounts_endpoint, login_url, and optional branding.icons (fetched directly by EVP)
  */
 export const GET: APIRoute = async ({ url }) => {
   const origin = url.origin;
@@ -20,6 +20,14 @@ export const GET: APIRoute = async ({ url }) => {
       provider_urls: [`${origin}/made/email-provider/config.json`],
       accounts_endpoint: `${origin}/made/email-provider/accounts`,
       login_url: `${origin}/made/email-provider/`,
+      branding: {
+        icons: [
+          {
+            url: `${origin}/img/icon-128.png`,
+            size: 128,
+          },
+        ],
+      },
     }),
     {
       status: 200,

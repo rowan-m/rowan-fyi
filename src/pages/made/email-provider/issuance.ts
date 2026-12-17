@@ -8,11 +8,23 @@ import { parseDictionary } from "structured-headers";
 import crypto from "node:crypto";
 import { getSigningKeyForAlgorithm, PROVIDER_SIGNING_ALGS } from "./_keys";
 
+const ML_DSA_ALGS = new Set(["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"]);
 const ACCEPTED_SIGNATURE_KEY_ALGS = new Set<string>([...PROVIDER_SIGNING_ALGS, "EdDSA"]);
 const OKP_HTTP_SIG_ALGS = new Set(["ed25519", "Ed25519", "EdDSA"]);
 const EC_HTTP_SIG_ALGS = new Set(["es256", "ES256", "ecdsa-p256-sha256"]);
 const RSA_HTTP_SIG_ALGS = new Set(["rs256", "RS256", "rsa-v1_5-sha256"]);
-const HTTP_SIG_POLICY_ALGORITHMS = [...OKP_HTTP_SIG_ALGS, ...EC_HTTP_SIG_ALGS, ...RSA_HTTP_SIG_ALGS];
+const AKP_HTTP_SIG_ALGS_BY_ALG: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["ML-DSA-44", new Set(["ML-DSA-44", "ml-dsa-44"])],
+  ["ML-DSA-65", new Set(["ML-DSA-65", "ml-dsa-65"])],
+  ["ML-DSA-87", new Set(["ML-DSA-87", "ml-dsa-87"])],
+]);
+const AKP_HTTP_SIG_ALGS = [...AKP_HTTP_SIG_ALGS_BY_ALG.values()].flatMap((algs) => [...algs]);
+const HTTP_SIG_POLICY_ALGORITHMS = [
+  ...OKP_HTTP_SIG_ALGS,
+  ...EC_HTTP_SIG_ALGS,
+  ...RSA_HTTP_SIG_ALGS,
+  ...AKP_HTTP_SIG_ALGS,
+];
 
 function getStringParam(params: Map<string, unknown>, key: string): string | undefined {
   const value = params.get(key);
@@ -45,6 +57,17 @@ function validateBrowserJwk(jwk: JWK): string | null {
         return `Signature-Key 'alg' (${jwk.alg}) is incompatible with RSA key.`;
       }
       return null;
+    case "AKP":
+      if (!jwk.pub) {
+        return "Signature-Key AKP key must specify 'pub'.";
+      }
+      if (!jwk.alg) {
+        return "Signature-Key AKP key must specify 'alg'.";
+      }
+      if (!ML_DSA_ALGS.has(jwk.alg)) {
+        return `Signature-Key 'alg' (${jwk.alg}) is incompatible with AKP ML-DSA key.`;
+      }
+      return null;
     default:
       return `Unsupported key type '${String(jwk.kty)}' in Signature-Key header.`;
   }
@@ -52,6 +75,11 @@ function validateBrowserJwk(jwk: JWK): string | null {
 
 function resolveHttpSigAlgorithm(browserJwk: JWK, claimedAlgorithm: string | undefined): string {
   switch (browserJwk.kty) {
+    case "AKP": {
+      const akpAlg = browserJwk.alg ?? "ML-DSA-44";
+      const allowed = AKP_HTTP_SIG_ALGS_BY_ALG.get(akpAlg);
+      return claimedAlgorithm && allowed?.has(claimedAlgorithm) ? claimedAlgorithm : akpAlg.toLowerCase();
+    }
     case "EC":
       return claimedAlgorithm && EC_HTTP_SIG_ALGS.has(claimedAlgorithm) ? claimedAlgorithm : "ecdsa-p256-sha256";
     case "RSA":
@@ -119,11 +147,13 @@ function parseSignatureKeyJwk(signatureKeyHeader: string): ParsedSignatureKeyRes
     const y = getStringParam(params, "y");
     const n = getStringParam(params, "n");
     const e = getStringParam(params, "e");
+    const pub = getStringParam(params, "pub");
     if (crv) browserJwk.crv = crv;
     if (x) browserJwk.x = x;
     if (y) browserJwk.y = y;
     if (n) browserJwk.n = n;
     if (e) browserJwk.e = e;
+    if (pub) browserJwk.pub = pub;
 
     const jwkValidationError = validateBrowserJwk(browserJwk);
     if (jwkValidationError) {
