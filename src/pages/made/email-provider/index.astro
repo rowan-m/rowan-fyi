@@ -2,6 +2,7 @@
 export const prerender = false;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import { PROVIDER_SIGNING_ALGS } from "./_keys";
 
 const cookieName = "__session";
 let isLoggedIn = Astro.cookies.get(cookieName)?.value === "active";
@@ -148,6 +149,14 @@ if (Astro.request.method === "POST") {
     .btn-primary:hover {
       background-color: #004085;
     }
+    .btn-secondary {
+      background-color: #fff;
+      color: #0056b3;
+      border: 1px solid #0056b3;
+    }
+    .btn-secondary:hover {
+      background-color: #eef5ff;
+    }
 
     /* Info Boxes */
     .evp-boxes {
@@ -199,7 +208,8 @@ if (Astro.request.method === "POST") {
       <div class="status-panel logged-in">
         <p>✅ <strong>Signed in</strong> as <code>demo@rowan.fyi</code></p>
         <div class="panel-actions">
-          <a href="/made/email-verification/" class="btn btn-primary">Try relying party demo →</a>
+          <a href="/made/email-verification/" class="btn btn-primary">Classic relying party →</a>
+          <a href="/made/email-verification/pqc/" class="btn btn-secondary">Post-quantum (ML-DSA) relying party →</a>
           <form method="POST">
             <input type="hidden" name="action" value="logout" />
             <button type="submit" class="btn btn-danger">Log out</button>
@@ -221,6 +231,15 @@ if (Astro.request.method === "POST") {
 
     <div class="evp-boxes">
       <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">🔐</span>
+        <div>
+          <strong>Signing algorithms:</strong> Advertises <code>{PROVIDER_SIGNING_ALGS.join(", ")}</code> (shuffled per
+          request).{" "} <a href="/.well-known/email-verification">Metadata JSON</a> ·{" "}
+          <a href="/made/email-provider/jwks">JWKS</a>
+        </div>
+      </div>
+
+      <div class="evp-box">
         <span class="evp-icon" aria-hidden="true">⚙️</span>
         <div>
           <strong>How it works:</strong> Signing in sets a <code>SameSite=None</code> session cookie and calls{" "}
@@ -230,7 +249,11 @@ if (Astro.request.method === "POST") {
 
       <div class="evp-box">
         <span class="evp-icon" aria-hidden="true">🧪</span>
-        <div><strong>Relying party:</strong> <a href="/made/email-verification/">Try the demo</a></div>
+        <div>
+          <strong>Relying party demos:</strong>{" "} <a href="/made/email-verification/">Classic demo (no header)</a>
+          ·{" "} <a href="/made/email-verification/pqc/">Post-quantum demo</a> (sends{" "}
+          <code>Email-Verification-Accepted-Alg-Values</code> header)
+        </div>
       </div>
 
       <div class="evp-box">

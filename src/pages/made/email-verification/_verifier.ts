@@ -4,7 +4,7 @@ import net from "node:net";
 import { SdJwtInstance, decodeSdJwtSync } from "@sd-jwt/core";
 import { compactVerify, decodeProtectedHeader, importJWK, type JWK } from "jose";
 
-export const ALLOWED_ASYMMETRIC_ALGS = [
+export const CLASSICAL_ALLOWED_ALGS = [
   "Ed25519",
   "EdDSA",
   "ES256",
@@ -18,13 +18,36 @@ export const ALLOWED_ASYMMETRIC_ALGS = [
   "PS512",
 ] as const;
 
+export const PQC_ACCEPTED_ALGS = ["ML-DSA-44", "ML-DSA-65", "RS256", "ES256", "Ed25519"] as const;
+export const PQC_ALLOWED_ALGS = [...PQC_ACCEPTED_ALGS, "EdDSA"] as const;
+
+export const PQC_ACCEPTED_ALGS_HEADER_NAME = "Email-Verification-Accepted-Alg-Values";
+export const PQC_ACCEPTED_ALGS_HEADER_VALUE = PQC_ACCEPTED_ALGS.join(", ");
+
+export const ALLOWED_ASYMMETRIC_ALGS = ["ML-DSA-44", "ML-DSA-65", "ML-DSA-87", ...CLASSICAL_ALLOWED_ALGS] as const;
+
+export const MAX_RAW_TOKEN_BYTES = 32768;
+
 const ED_INTEROP_ALGS = new Set(["Ed25519", "EdDSA"]);
 
-function isJwkAlgCompatible(jwkAlg: string | undefined, headerAlg: string): boolean {
-  if (!jwkAlg || jwkAlg === headerAlg) {
+export function areTokenAlgorithmsMatching(evtAlg: string | undefined, kbAlg: string | undefined): boolean {
+  if (!evtAlg || !kbAlg) {
+    return false;
+  }
+  if (evtAlg === kbAlg) {
     return true;
   }
-  return ED_INTEROP_ALGS.has(jwkAlg) && ED_INTEROP_ALGS.has(headerAlg);
+  return ED_INTEROP_ALGS.has(evtAlg) && ED_INTEROP_ALGS.has(kbAlg);
+}
+
+function isJwkAlgCompatible(jwk: JWK, headerAlg: string): boolean {
+  if (jwk.kty === "AKP") {
+    return typeof jwk.alg === "string" && jwk.alg === headerAlg;
+  }
+  if (!jwk.alg || jwk.alg === headerAlg) {
+    return true;
+  }
+  return ED_INTEROP_ALGS.has(jwk.alg) && ED_INTEROP_ALGS.has(headerAlg);
 }
 
 // Public Chrome Origin Trial enrollment value for https://rowan.fyi (sent in Origin-Trial header and meta tag).
@@ -37,6 +60,7 @@ export interface VerifyEvtOptions {
   expectedIssuer?: string;
   expectedNonce: string;
   expectedAudience: string;
+  allowedAlgs?: readonly string[];
   maxAgeSeconds?: number;
   clockSkewSeconds?: number;
   onIssuerVerified?: () => void;
@@ -46,6 +70,9 @@ export interface VerificationResult {
   email: string;
   evt: Record<string, unknown>;
   kb: Record<string, unknown>;
+  alg: string;
+  kty: string;
+  tokenBytes: number;
 }
 
 export interface TraceStep {
@@ -62,7 +89,9 @@ export interface VerifySubmissionOptions {
   submittedEmail: string;
   rawToken: string;
   expectedNonce?: string;
+  nonceCookieName?: string;
   expectedAudience: string;
+  allowedAlgs?: readonly string[];
   resolveTxt?: (hostname: string) => Promise<string[][]>;
   fetchFn?: typeof fetch;
 }
@@ -173,7 +202,7 @@ export function isSafeIssuerUrl(urlStr: string, isProd = import.meta.env.PROD): 
 export async function readBoundedJson<T = Record<string, unknown>>(
   response: Response,
   url: string,
-  maxBytes = 65536,
+  maxBytes = 131072,
 ): Promise<T> {
   const contentLength = response.headers.get("content-length");
   if (contentLength && Number(contentLength) > maxBytes) {
@@ -201,25 +230,26 @@ export function sdJwtHasher(data: string | ArrayBuffer | Uint8Array, alg: string
 async function verifyIssuerSignatureWithJwks(
   token: string,
   jwksKeys: Array<JWK & { kid?: string; alg?: string }>,
-): Promise<boolean> {
+  allowedAlgs: readonly string[],
+): Promise<{ verified: boolean; alg?: string }> {
   const { alg, kid, typ } = decodeProtectedHeader(token);
-  if (!alg || typ !== "evt+jwt") {
-    return false;
+  if (!alg || typ !== "evt+jwt" || !allowedAlgs.includes(alg)) {
+    return { verified: false };
   }
   const keysToTry = kid ? jwksKeys.filter((k) => k.kid === kid) : jwksKeys;
   for (const jwk of keysToTry) {
-    if (!isJwkAlgCompatible(jwk.alg, alg)) {
+    if (!isJwkAlgCompatible(jwk, alg)) {
       continue;
     }
     try {
       const pubKey = await importJWK(jwk, jwk.alg || alg);
-      await compactVerify(token, pubKey);
-      return true;
+      await compactVerify(token, pubKey, { algorithms: [...allowedAlgs] });
+      return { verified: true, alg };
     } catch {
       continue;
     }
   }
-  return false;
+  return { verified: false };
 }
 
 /**
@@ -230,31 +260,36 @@ async function verifyIssuerSignatureWithJwks(
 export async function verifyEvtAndKbJwt(
   options: VerifyEvtOptions,
 ): Promise<{ payload: Record<string, unknown>; kbPayload: Record<string, unknown> }> {
+  const allowedAlgs = options.allowedAlgs ?? ALLOWED_ASYMMETRIC_ALGS;
   const maxAgeSeconds = options.maxAgeSeconds ?? 300;
   const skewSeconds = options.clockSkewSeconds ?? 60;
+  let evtHeaderAlg: string | undefined;
+  let kbHeaderAlg: string | undefined;
 
   const sdJwt = new SdJwtInstance({
     hasher: sdJwtHasher,
     verifier: async (data, sig) => {
-      const matched = await verifyIssuerSignatureWithJwks(`${data}.${sig}`, options.jwksKeys);
-      if (matched) {
+      const { verified, alg } = await verifyIssuerSignatureWithJwks(`${data}.${sig}`, options.jwksKeys, allowedAlgs);
+      if (verified) {
+        evtHeaderAlg = alg;
         options.onIssuerVerified?.();
       }
-      return matched;
+      return verified;
     },
     kbVerifier: async (data, sig, payload) => {
       try {
-        const browserJwk = payload.cnf?.jwk;
+        const browserJwk = payload.cnf?.jwk as JWK | undefined;
         if (!browserJwk) {
           return false;
         }
         const token = `${data}.${sig}`;
         const { alg } = decodeProtectedHeader(token);
-        if (!alg || !isJwkAlgCompatible(browserJwk.alg, alg)) {
+        if (!alg || !allowedAlgs.includes(alg) || !isJwkAlgCompatible(browserJwk, alg)) {
           return false;
         }
-        const pubKey = await importJWK(browserJwk as JWK, browserJwk.alg || alg);
-        await compactVerify(token, pubKey);
+        const pubKey = await importJWK(browserJwk, browserJwk.alg || alg);
+        await compactVerify(token, pubKey, { algorithms: [...allowedAlgs] });
+        kbHeaderAlg = alg;
         return true;
       } catch {
         return false;
@@ -266,12 +301,18 @@ export async function verifyEvtAndKbJwt(
     expectedIssuer: options.expectedIssuer,
     keyBindingNonce: options.expectedNonce,
     expectedKeyBindingAudience: options.expectedAudience,
-    allowedIssuerAlgorithms: [...ALLOWED_ASYMMETRIC_ALGS],
-    allowedKeyBindingAlgorithms: [...ALLOWED_ASYMMETRIC_ALGS],
+    allowedIssuerAlgorithms: [...allowedAlgs],
+    allowedKeyBindingAlgorithms: [...allowedAlgs],
     maxAgeSeconds,
     keyBindingMaxAgeSeconds: maxAgeSeconds,
     skewSeconds,
   });
+
+  if (!areTokenAlgorithmsMatching(evtHeaderAlg, kbHeaderAlg)) {
+    throw new Error(
+      `Algorithm mismatch: EVT header alg ('${evtHeaderAlg ?? "unknown"}') does not match KB-JWT header alg ('${kbHeaderAlg ?? "unknown"}').`,
+    );
+  }
 
   return {
     payload: result.payload as Record<string, unknown>,
@@ -318,7 +359,13 @@ function createInitialTrace(): TraceStep[] {
 }
 
 function parseTokenStep(rawToken: string, step: TraceStep) {
-  step.inputSent = { rawToken };
+  const tokenBytes = Buffer.byteLength(rawToken, "utf8");
+  step.inputSent = { rawToken, tokenBytes };
+
+  if (tokenBytes > MAX_RAW_TOKEN_BYTES) {
+    step.status = "failed";
+    throw new Error(`Token exceeds maximum allowed size of ${MAX_RAW_TOKEN_BYTES} bytes (${tokenBytes} bytes).`);
+  }
 
   let decodedSdJwt;
   try {
@@ -345,6 +392,10 @@ function parseTokenStep(rawToken: string, step: TraceStep) {
   }
 
   step.outputReceived = {
+    tokenBytes,
+    evtAlg: decodedSdJwt.jwt.header.alg,
+    kbAlg: decodedSdJwt.kbJwt.header.alg,
+    holderKeyType: evtPayload.cnf?.jwk?.kty,
     evtJwtDecodedHeader: decodedSdJwt.jwt.header,
     evtJwtDecodedPayload: evtPayload,
     kbJwtDecodedHeader: decodedSdJwt.kbJwt.header,
@@ -353,13 +404,14 @@ function parseTokenStep(rawToken: string, step: TraceStep) {
   };
   step.status = "success";
 
-  return { decodedSdJwt, kbJwt: decodedSdJwt.kbJwt, evtPayload, iss };
+  return { decodedSdJwt, kbJwt: decodedSdJwt.kbJwt, evtPayload, iss, tokenBytes };
 }
 
 function validateSessionClaimsStep(
   submittedEmail: string,
   evtPayload: EvtPayload,
   expectedNonce: string | undefined,
+  nonceCookieName: string,
   step: TraceStep,
 ): string {
   step.inputSent = {
@@ -372,7 +424,7 @@ function validateSessionClaimsStep(
   if (!expectedNonce) {
     step.status = "failed";
     throw new Error(
-      "Security Exception: Missing or expired session nonce cookie ('evp_rp_nonce'). Please reload the page and try again.",
+      `Security Exception: Missing or expired session nonce cookie ('${nonceCookieName}'). Please reload the page and try again.`,
     );
   }
 
@@ -518,15 +570,23 @@ export async function verifyEmailSubmission(options: VerifySubmissionOptions): P
   const fetchFn = options.fetchFn ?? fetch;
 
   try {
-    const { decodedSdJwt, kbJwt, evtPayload, iss } = parseTokenStep(options.rawToken, step1);
-    const verifiedNonce = validateSessionClaimsStep(options.submittedEmail, evtPayload, options.expectedNonce, step2);
+    const { decodedSdJwt, kbJwt, evtPayload, iss, tokenBytes } = parseTokenStep(options.rawToken, step1);
+    const verifiedNonce = validateSessionClaimsStep(
+      options.submittedEmail,
+      evtPayload,
+      options.expectedNonce,
+      options.nonceCookieName ?? "evp_rp_nonce",
+      step2,
+    );
     await verifyDnsDelegationStep(options.submittedEmail, iss, resolveTxt, step3);
     const jwksKeys = await fetchIssuerJwksStep(iss, fetchFn, step4);
 
-    step5.inputSent = { signingAlg: decodedSdJwt.jwt.header.alg };
+    const allowedAlgs = options.allowedAlgs ?? ALLOWED_ASYMMETRIC_ALGS;
+    step5.inputSent = { signingAlg: decodedSdJwt.jwt.header.alg, allowedAlgs: [...allowedAlgs] };
     step6.inputSent = {
       cnf: evtPayload.cnf,
       kbSigningAlg: kbJwt.header.alg,
+      holderKeyType: evtPayload.cnf?.jwk?.kty,
       expectedAudience: options.expectedAudience,
       expectedNonce: verifiedNonce,
     };
@@ -539,6 +599,7 @@ export async function verifyEmailSubmission(options: VerifySubmissionOptions): P
         expectedIssuer: iss,
         expectedNonce: verifiedNonce,
         expectedAudience: options.expectedAudience,
+        allowedAlgs,
         onIssuerVerified: () => {
           issuerSigVerified = true;
         },
@@ -558,6 +619,9 @@ export async function verifyEmailSubmission(options: VerifySubmissionOptions): P
           email: verified.payload.email as string,
           evt: verified.payload,
           kb: verified.kbPayload,
+          alg: String(decodedSdJwt.jwt.header.alg ?? ""),
+          kty: String(evtPayload.cnf?.jwk?.kty ?? ""),
+          tokenBytes,
         },
         errorMsg: "",
         trace,
