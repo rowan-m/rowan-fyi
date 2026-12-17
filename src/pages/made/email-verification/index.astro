@@ -4,8 +4,8 @@ export const prerender = false;
 import { randomUUID } from "node:crypto";
 import EvpVerifierView from "./_EvpVerifierView.astro";
 import {
-  CLASSICAL_ALLOWED_ALGS,
   EVP_ORIGIN_TRIAL_HEADER,
+  PQC_ALLOWED_ALGS,
   verifyEmailSubmission,
   type TraceStep,
   type VerificationResult,
@@ -43,7 +43,7 @@ if (Astro.request.method === "POST") {
       expectedNonce,
       nonceCookieName,
       expectedAudience: Astro.url.origin,
-      allowedAlgs: CLASSICAL_ALLOWED_ALGS,
+      allowedAlgs: PQC_ALLOWED_ALGS,
     });
     verificationResult = outcome.result;
     errorMsg = outcome.errorMsg;
@@ -75,11 +75,11 @@ Astro.cookies.set(nonceCookieName, activeNonce, {
   variant="classic"
   title="Relying party - Email Verification Protocol (EVP) demo"
   heading="Relying party - Email Verification demo"
-  subtitle="Classic behaviour: omits algorithm negotiation header and verifies classical algorithms only."
-  description="Demo of an Email Verification Protocol (EVP) Relying Party using classic behaviour"
+  subtitle="Omits the algorithm negotiation header; verifies ML-DSA and classical tokens."
+  description="Demo of an Email Verification Protocol (EVP) Relying Party omitting the algorithm negotiation header"
   pubDate="2026-06-18"
   acceptedAlgsHeader={null}
-  verifiesSummary="Verifies classical algorithms only (RS256, ES256, Ed25519, EdDSA)."
+  verifiesSummary="Verifies ML-DSA-44, ML-DSA-65, and classical algorithms."
   siblingHref="/made/email-verification/pqc/"
   siblingLabel="Post-quantum (ML-DSA) demo"
   siblingNote="with header"
