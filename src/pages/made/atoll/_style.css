@@ -1122,12 +1122,27 @@
     }
   }
 
+  .share-receipt {
+    margin: 0.55rem 0 0;
+    padding: 0.55rem 0.7rem;
+    border: 1.5px solid #b8aa8a;
+    border-inline-start: 3px solid var(--brass-mid);
+    background: #faf6ec;
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 0.84rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+
   .share-row {
     margin-top: 0.55rem;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.55rem;
+    gap: 0.5rem;
   }
 
   .share-status {

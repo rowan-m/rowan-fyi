@@ -73,6 +73,9 @@ describe("Atoll social sharing card and metadata", () => {
     expect(extractMetaContent(html, "name", "apple-mobile-web-app-status-bar-style")).toBe("black-translucent");
     expect(extractMetaContent(html, "name", "apple-mobile-web-app-title")).toBe("Atoll");
     expect(html).toContain('id="theme-toggle-btn"');
+    expect(html).toContain('id="results-receipt"');
+    expect(html).toContain('id="receipt-copy-btn"');
+    expect(html).toContain('id="receipt-share-btn"');
     expect(html).toContain("data-cdrom-src=");
     expect(html.match(/class="reef-tile"/g)).toHaveLength(37);
   });

@@ -53,6 +53,24 @@ function curvedPath(from: number, to: number, shift: number): string {
   return `M ${a.x} ${a.y} Q ${(a.x + b.x) / 2 - ((b.y - a.y) / len) * bend} ${(a.y + b.y) / 2 + ((b.x - a.x) / len) * bend} ${b.x} ${b.y}`;
 }
 
+function canNativeShare(): boolean {
+  if (typeof navigator.share !== "function") return false;
+  if (typeof navigator.canShare !== "function") return true;
+  try {
+    return navigator.canShare({ title: "Atoll", text: "Atoll" });
+  } catch {
+    return false;
+  }
+}
+
+function selectElementText(el: Element): void {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
 export function initAtoll(): void {
   const grid = $("reef-grid");
   const tiles = [...grid.querySelectorAll<HTMLButtonElement>(".reef-tile")];
@@ -75,6 +93,7 @@ export function initAtoll(): void {
   let lastPointer = "mouse";
   let resultsTimer = 0;
   let countdownTimer = 0;
+  let shareStatusTimer = 0;
   let practiceCounter = 0;
 
   const playing = (): boolean => state.status === "playing";
@@ -328,9 +347,11 @@ export function initAtoll(): void {
           render();
         },
       ],
+      ["receipt-copy-btn", () => void copyReceipt()],
       ["receipt-share-btn", () => void shareReceipt()],
     ];
     for (const [id, fn] of clicks) $(id).addEventListener("click", fn);
+    $("receipt-share-btn").hidden = !canNativeShare();
 
     // Fallbacks for browsers without dialog[closedby] or invoker commands.
     if (!("closedBy" in HTMLDialogElement.prototype)) {
@@ -349,7 +370,10 @@ export function initAtoll(): void {
       }
     }
 
-    $<HTMLDialogElement>("results-dialog").addEventListener("close", () => window.clearInterval(countdownTimer));
+    $<HTMLDialogElement>("results-dialog").addEventListener("close", () => {
+      window.clearInterval(countdownTimer);
+      window.clearTimeout(shareStatusTimer);
+    });
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible" || state.board.mode !== "daily") return;
@@ -481,6 +505,27 @@ export function initAtoll(): void {
 
   /* ---------- Logbook & sharing ---------- */
 
+  function setShareStatus(msg: string): void {
+    window.clearTimeout(shareStatusTimer);
+    const status = $("share-status");
+    status.textContent = msg;
+    if (msg) {
+      shareStatusTimer = window.setTimeout(() => {
+        status.textContent = "";
+      }, 3000);
+    }
+  }
+
+  function buildShareData(): { title: string; text: string } | null {
+    const best = store.bestAttempt(attempts);
+    if (!best) return null;
+    const target = game.replayRoute(state.board, best.moves);
+    return {
+      title: game.shareTitle(target),
+      text: game.formatShareReceipt(target, attempts.length),
+    };
+  }
+
   function openResults(): void {
     window.clearTimeout(resultsTimer);
     const stats = store.loadStats();
@@ -488,7 +533,8 @@ export function initAtoll(): void {
     $("results-dive-section").hidden = !best;
 
     if (best) {
-      const header = playing() ? game.replayRoute(state.board, best.moves) : state;
+      const bestState = game.replayRoute(state.board, best.moves);
+      const header = playing() ? bestState : state;
       const rank = game.getRankTitle(header.status, header.efficiencyPct);
       $("results-title").textContent = rank.title;
       $("results-subtitle").textContent = rank.summary;
@@ -501,15 +547,17 @@ export function initAtoll(): void {
           : `${bestLine} · ${plural(best.hops, "hop")} · ${triesLabel}${bestTag}`;
       $("results-max-num").textContent = `Max: ${game.formatScore(state.board.solution.maxScore)} pts`;
       $<HTMLProgressElement>("results-efficiency-bar").value = header.efficiencyPct;
+      $("results-receipt").textContent = game.formatShareReceipt(bestState, attempts.length);
     } else {
       $("results-title").textContent = "Captain’s Logbook";
+      $("results-receipt").textContent = "";
     }
 
     $("stats-played").textContent = String(stats.played);
     $("stats-escaped").textContent = stats.played > 0 ? `${Math.round((stats.escaped / stats.played) * 100)}%` : "0%";
     $("stats-streak").textContent = String(stats.currentStreak);
     $("stats-best").textContent = game.formatScore(stats.bestScore);
-    $("share-status").textContent = "";
+    setShareStatus("");
 
     const nextBtn = $("results-next-btn");
     nextBtn.hidden = playing() && state.moves.length === 0;
@@ -532,23 +580,33 @@ export function initAtoll(): void {
     if (!dialog.open) dialog.showModal();
   }
 
-  async function shareReceipt(): Promise<void> {
-    const best = store.bestAttempt(attempts);
-    if (!best) return;
-    const target = game.replayRoute(state.board, best.moves);
-    const text = game.formatShareReceipt(target, attempts.length);
-    const status = $("share-status");
+  async function copyReceipt(): Promise<void> {
+    const data = buildShareData();
+    if (!data) return;
     try {
-      if (typeof navigator.share === "function") {
-        await navigator.share({ title: game.shareTitle(target), text });
-        status.textContent = "Shared!";
+      if (typeof navigator.clipboard?.writeText === "function") {
+        await navigator.clipboard.writeText(data.text);
+        setShareStatus("Copied to clipboard!");
         return;
       }
-      await navigator.clipboard.writeText(text);
-      status.textContent = "Copied to clipboard!";
+    } catch {
+      // Fall back to selecting the receipt preview.
+    }
+    selectElementText($("results-receipt"));
+    setShareStatus("Selected — press Ctrl/Cmd+C to copy.");
+  }
+
+  async function shareReceipt(): Promise<void> {
+    const data = buildShareData();
+    if (!data || typeof navigator.share !== "function") return;
+    try {
+      // Trailing newline prevents OS share-sheet copy actions that split off a
+      // trailing URL from discarding the rest of the receipt text.
+      await navigator.share({ title: data.title, text: `${data.text}\n` });
+      setShareStatus("Shared!");
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
-      status.textContent = "Could not share.";
+      setShareStatus("Could not share.");
     }
   }
 
