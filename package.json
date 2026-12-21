@@ -16,6 +16,7 @@
     "lint:sonar": "eslint src -c eslint.sonar.config.js",
     "preview": "astro preview",
     "standard-site:sync": "node scripts/sync-standard-site.mjs",
+    "start": "node ./server.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "typecheck": "astro sync && tsc --noEmit"

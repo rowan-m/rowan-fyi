@@ -18,14 +18,16 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 
-# Copy build outputs (both server entrypoint and client assets)
+# Copy build outputs and server entrypoint
 COPY --from=build /app/dist ./dist
+COPY --from=build /app/server.mjs ./server.mjs
+COPY --from=build /app/src/utils/trailing-slash.ts ./src/utils/trailing-slash.ts
 
 # Set standard environment variables for Cloud Run
 ENV HOST=0.0.0.0
 ENV PORT=8080
 EXPOSE 8080
 
-# Run the standalone Node.js server as a non-root user
+# Run the Node.js server as a non-root user
 USER node
-CMD ["node", "./dist/server/entry.mjs"]
+CMD ["node", "./server.mjs"]
