@@ -2,9 +2,11 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import cookieIcon from "./assets/cookie.png";
 ---
 
 <MetaOnlyLayout title="Cross-site form submission" description="Cross-site form submission test (archived).">
+  <link rel="icon" href={cookieIcon.src} />
   <style is:inline>
     body {
       font-family: sans-serif;
