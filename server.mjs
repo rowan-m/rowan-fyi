@@ -38,7 +38,11 @@ export function createServerHandler(astroHandler) {
  */
 export async function loadAstroHandler() {
   process.env.ASTRO_NODE_AUTOSTART = "disabled";
-  const { handler } = await import("./dist/server/entry.mjs");
+  const entryUrl = new URL("./dist/server/entry.mjs", import.meta.url).href;
+  const { handler } =
+    /** @type {{ handler: (req: http.IncomingMessage, res: http.ServerResponse) => void | Promise<void> }} */ (
+      await import(entryUrl)
+    );
   return createServerHandler(handler);
 }
 
