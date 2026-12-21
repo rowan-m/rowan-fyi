@@ -49,7 +49,9 @@ jobs:
         with:
           context: .
           push: true
-          tags: europe-west1-docker.pkg.dev/rowan-fyi/rowan-fyi-repo/rowan-fyi:latest
+          tags: |
+            europe-west1-docker.pkg.dev/rowan-fyi/rowan-fyi-repo/rowan-fyi:${{ github.sha }}
+            europe-west1-docker.pkg.dev/rowan-fyi/rowan-fyi-repo/rowan-fyi:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -58,6 +60,6 @@ jobs:
         with:
           service: "rowan-fyi"
           region: "europe-west1"
-          image: "europe-west1-docker.pkg.dev/rowan-fyi/rowan-fyi-repo/rowan-fyi:latest"
+          image: "europe-west1-docker.pkg.dev/rowan-fyi/rowan-fyi-repo/rowan-fyi:${{ github.sha }}"
           revision_traffic: "LATEST=100"
           flags: "--concurrency=250"
