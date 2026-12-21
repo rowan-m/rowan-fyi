@@ -9,6 +9,7 @@ import Comments from "@/assets/icons/comments.svg";
 
 import ShareButton from "@/components/ShareButton.astro";
 import SocialComments from "@/components/SocialComments.astro";
+import { getStandardSiteDocumentUri, STANDARD_SITE_PUBLICATION_URI } from "@/utils/standard-site";
 
 interface Props {
   post: CollectionEntry<"posts">;
@@ -26,6 +27,7 @@ const { post } = Astro.props;
 const { Content } = await render(post);
 const canonicalUrl = new URL(Astro.url.pathname, Astro.site).toString();
 const socialImageUrl = new URL(post.data.image?.src ?? "img/og-preview.png", Astro.site);
+const standardSiteDocumentUri = getStandardSiteDocumentUri(post.id, post.data.pubDate, post.data.standardSiteDoc);
 
 const articleData = {
   "@context": "https://schema.org",
@@ -49,12 +51,8 @@ const articleData = {
   <head>
     <DefaultHead title={post.data.title + " | rowan.fyi"} description={post.data.description} />
     <script is:inline type="application/ld+json" set:html={JSON.stringify(articleData)}></script>
-    {post.data.standardSiteDoc && (
-      <link
-        rel="site.standard.document"
-        href={`at://did:plc:7dtviror2bcs32dnngqsf7ay/site.standard.document/${post.data.standardSiteDoc}`}
-      />
-    )}
+    <link rel="site.standard.document" href={standardSiteDocumentUri} />
+    <link rel="site.standard.publication" href={STANDARD_SITE_PUBLICATION_URI} />
     <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site)} />
     <meta property="og:type" content="article" />
     <meta property="og:title" content={post.data.title} />

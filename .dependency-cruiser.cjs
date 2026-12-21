@@ -42,6 +42,7 @@ module.exports = {
       },
       to: {
         path: "^src/utils/",
+        pathNot: "[.](?:spec|test)[.](?:js|mjs|cjs|jsx|ts|mts|cts|tsx)$",
         reachable: false,
       },
     },

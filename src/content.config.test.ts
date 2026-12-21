@@ -72,6 +72,18 @@ describe("collections.posts.schema", () => {
     }
   });
 
+  test("rejects post with invalid standardSiteDoc TID format", () => {
+    const invalidPost = {
+      ...validPost,
+      standardSiteDoc: "not-a-valid-tid",
+    };
+    const result = zodSchema.safeParse(invalidPost);
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0].path).toEqual(["standardSiteDoc"]);
+    }
+  });
+
   test("rejects post missing title", () => {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { title, ...postWithoutTitle } = validPost;
