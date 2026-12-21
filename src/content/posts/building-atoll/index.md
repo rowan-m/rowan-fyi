@@ -4,6 +4,8 @@ image: preview.jpg
 imageAlt: "1990s Eyewitness-style white cover titled Building Atoll, featuring a brass nautical astrolabe framing a turquoise coral lagoon flanked by a nautilus shell, pearl clam, treasure chest, CD-ROM disc, beacon lantern, and timber raft"
 description: "Trying to build a daily browser game with Antigravity that's actually fun to play, with a '90s CD-ROM look to match."
 pubDate: 2026-12-21
+blueskyUrl: https://bsky.app/profile/rowan.fyi/post/3n56hj24hqs25
+mastodonUrl: https://mastodon.social/@rowan_m/117824125850958056
 tags:
   - games
   - ai
