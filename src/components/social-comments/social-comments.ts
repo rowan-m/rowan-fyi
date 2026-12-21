@@ -41,7 +41,7 @@ class SocialCommentsWidget extends LitElement {
 
     .loading {
       font-style: italic;
-      color: var(--sec-fg, #666);
+      color: var(--main-muted-fg, #666);
     }
 
     .error {
@@ -84,7 +84,7 @@ class SocialCommentsWidget extends LitElement {
 
     .comment-author-handle {
       font-size: 0.8rem;
-      color: var(--sec-fg, #666);
+      color: var(--main-muted-fg, #666);
       text-decoration: none;
     }
 
@@ -105,11 +105,11 @@ class SocialCommentsWidget extends LitElement {
 
     .comment-meta {
       font-size: 0.75rem;
-      color: var(--sec-fg, #666);
+      color: var(--main-muted-fg, #666);
     }
 
     .comment-meta a {
-      color: var(--sec-fg, #666);
+      color: var(--main-muted-fg, #666);
       text-decoration: none;
     }
 
