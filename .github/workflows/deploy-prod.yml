@@ -63,3 +63,8 @@ jobs:
           image: "europe-west1-docker.pkg.dev/rowan-fyi/rowan-fyi-repo/rowan-fyi:${{ github.sha }}"
           revision_traffic: "LATEST=100"
           flags: "--concurrency=250"
+
+      - name: Sync Standard.site records to ATProto
+        env:
+          ATPROTO_APP_PASSWORD: ${{ secrets.ATPROTO_APP_PASSWORD }}
+        run: npm run standard-site:sync -- --write
