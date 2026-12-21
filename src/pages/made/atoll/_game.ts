@@ -7,6 +7,12 @@ export const TOTAL_CELLS = 37;
 export const START_INDEX = 18;
 export const PIER_INDICES = [0, 3, 33, 36] as const;
 export const ATOLL_URL = "https://rowan.fyi/made/atoll/";
+export const ATOLL_DESCRIPTION =
+  "Sail across a 37-hex lagoon of sinking islets—collect pearls and treasure chests, trigger Tide Beacons, and dock at a corner pier before getting stranded.";
+export const SOLVER_MAX_NODES = 250_000;
+
+export const plural = (n: number, unit: string): string => `${n} ${unit}${n === 1 ? "" : "s"}`;
+export const pluralTries = (n: number): string => (n <= 1 ? "1 try" : `${n} tries`);
 
 export const HEX_DIRECTIONS = [
   [1, 0],
@@ -314,8 +320,12 @@ export function getRankTitle(status: DiveStatus, efficiencyPct: number): { title
 }
 
 export function routeToSegments(route: number[]): { from: number; to: number }[] {
-  const froms = [START_INDEX, ...route];
-  return route.map((to, i) => ({ from: froms.at(i) ?? START_INDEX, to }));
+  let prev = START_INDEX;
+  return route.map((to) => {
+    const from = prev;
+    prev = to;
+    return { from, to };
+  });
 }
 
 export const replayRoute = (board: GeneratedBoard, route: number[]): GameState =>
@@ -389,36 +399,73 @@ function buildCandidateCells(rng: () => number): BoardCell[] {
   });
 }
 
-export function solveBoard(cells: readonly BoardCell[], maxNodes = 25_000): BoardSolution | null {
-  const edges = cells.map((cell) => {
-    if (cell.jump <= 0) return [];
-    const list: number[] = [];
-    for (const [dq, dr] of HEX_DIRECTIONS) {
-      const to = axialToIndex(cell.q + dq * cell.jump, cell.r + dr * cell.jump);
-      if (to !== undefined && (cells.at(to)?.maxDurability ?? 0) > 0) list.push(to);
-    }
-    return list;
+interface SolverNode {
+  index: number;
+  bit: bigint;
+  points: number;
+  isPier: boolean;
+  isBeacon: boolean;
+  isRaft: boolean;
+  prioHi: number;
+  prioLo: number;
+  edgesHi: SolverNode[];
+  edgesLo: SolverNode[];
+}
+
+function buildSolverGraph(cells: readonly BoardCell[]): { nodes: SolverNode[]; deadMask: bigint } {
+  let deadMask = 0n;
+  const nodes: SolverNode[] = cells.map((cell) => {
+    const bit = 1n << BigInt(cell.index);
+    if (cell.maxDurability <= 0) deadMask |= bit;
+    const basePrio = MOVE_PRIORITY.get(cell.kind) ?? 1;
+    return {
+      index: cell.index,
+      bit,
+      points: cell.points,
+      isPier: cell.kind === "pier",
+      isBeacon: cell.kind === "beacon",
+      isRaft: cell.kind === "raft",
+      prioHi: cell.kind === "pier" ? 4.5 : basePrio,
+      prioLo: cell.kind === "pier" ? 2.5 : basePrio,
+      edgesHi: [],
+      edgesLo: [],
+    };
   });
 
-  const durability = cells.map((c) => c.maxDurability);
-  const collected = cells.map((_, i) => i === START_INDEX);
+  for (const cell of cells) {
+    if (cell.jump <= 0) continue;
+    const node = nodes.at(cell.index);
+    if (!node) continue;
+    const list: SolverNode[] = [];
+    for (const [dq, dr] of HEX_DIRECTIONS) {
+      const to = axialToIndex(cell.q + dq * cell.jump, cell.r + dr * cell.jump);
+      if (to === undefined) continue;
+      const target = nodes.at(to);
+      if (target && (deadMask & target.bit) === 0n) list.push(target);
+    }
+    node.edgesHi = [...list].sort((a, b) => b.prioHi - a.prioHi);
+    node.edgesLo = [...list].sort((a, b) => b.prioLo - a.prioLo);
+  }
+
+  return { nodes, deadMask };
+}
+
+export function solveBoard(cells: readonly BoardCell[], maxNodes = SOLVER_MAX_NODES): BoardSolution | null {
+  const { nodes: solverNodes, deadMask: initialDeadMask } = buildSolverGraph(cells);
+  let deadMask = initialDeadMask;
+  let raftUsedMask = 0n;
+  let collectedMask = 1n << BigInt(START_INDEX);
   const path: number[] = [];
   let remPoints = cells.reduce((sum, c) => sum + c.points, 0);
   let remBeacons = cells.filter((c) => c.kind === "beacon").length;
-  let nodes = 0;
+  let visited = 0;
   let bestScore = -1;
   let minHops = Infinity;
   let optimalMoves: number[] = [];
   let escapeRouteCount = 0;
 
-  const moveRank = (to: number, raw: number): number => {
-    const kind = cells.at(to)?.kind;
-    if (kind === "pier") return raw >= 200 ? 4.5 : 2.5;
-    return collected.at(to) ? 0 : (MOVE_PRIORITY.get(kind) ?? 1);
-  };
-
-  function visit(to: number, cell: BoardCell, raw: number, beacons: number): void {
-    if (cell.kind === "pier") {
+  function visit(next: SolverNode, raw: number, beacons: number): void {
+    if (next.isPier) {
       escapeRouteCount++;
       const score = raw * (1 + beacons);
       if (score > bestScore || (score === bestScore && path.length < minHops)) {
@@ -428,47 +475,47 @@ export function solveBoard(cells: readonly BoardCell[], maxNodes = 25_000): Boar
       }
       return;
     }
-    const fresh = !collected.at(to);
-    const pts = fresh ? cell.points : 0;
-    const bcn = fresh && cell.kind === "beacon" ? 1 : 0;
+    const fresh = (collectedMask & next.bit) === 0n;
+    const pts = fresh ? next.points : 0;
+    const bcn = fresh && next.isBeacon ? 1 : 0;
     if (fresh) {
-      collected.fill(true, to, to + 1);
+      collectedMask |= next.bit;
       remPoints -= pts;
       remBeacons -= bcn;
     }
-    dfs(to, raw + pts, beacons + bcn);
+    dfs(next, raw + pts, beacons + bcn);
     if (fresh) {
-      collected.fill(false, to, to + 1);
+      collectedMask ^= next.bit;
       remPoints += pts;
       remBeacons += bcn;
     }
   }
 
-  function dfs(pos: number, raw: number, beacons: number): void {
-    if (++nodes > maxNodes || path.length >= 36) return;
+  function dfs(node: SolverNode, raw: number, beacons: number): void {
+    if (++visited > maxNodes) return;
     const maxPossible = (raw + remPoints) * (1 + beacons + remBeacons);
     if (maxPossible < bestScore || (maxPossible === bestScore && path.length + 1 >= minHops)) return;
 
-    const prevDur = durability.at(pos) ?? 0;
-    durability.fill(Math.max(0, prevDur - 1), pos, pos + 1);
+    const prevDead = deadMask;
+    const prevRaftUsed = raftUsedMask;
+    if (node.isRaft && (raftUsedMask & node.bit) === 0n) raftUsedMask |= node.bit;
+    else deadMask |= node.bit;
 
-    const nexts = (edges.at(pos) ?? [])
-      .filter((to) => (durability.at(to) ?? 0) > 0)
-      .sort((a, b) => moveRank(b, raw) - moveRank(a, raw));
-
-    for (const to of nexts) {
-      if (nodes > maxNodes) break;
-      const cell = cells.at(to);
-      if (!cell) continue;
-      path.push(to);
-      visit(to, cell, raw, beacons);
+    const nexts = raw >= 200 ? node.edgesHi : node.edgesLo;
+    for (const next of nexts) {
+      if (visited > maxNodes) break;
+      if ((deadMask & next.bit) !== 0n) continue;
+      path.push(next.index);
+      visit(next, raw, beacons);
       path.pop();
     }
 
-    durability.fill(prevDur, pos, pos + 1);
+    deadMask = prevDead;
+    raftUsedMask = prevRaftUsed;
   }
 
-  dfs(START_INDEX, 0, 0);
+  const startNode = solverNodes.at(START_INDEX);
+  if (startNode) dfs(startNode, 0, 0);
   return escapeRouteCount > 0 ? { maxScore: bestScore, minHopsForMax: minHops, optimalMoves, escapeRouteCount } : null;
 }
 
@@ -479,13 +526,13 @@ function generateFromSeed(seedKey: string): Pick<GeneratedBoard, "cells" | "solu
     const sol = solveBoard(cells, 12_000);
     if (!sol) continue;
     if (sol.maxScore >= 500 && sol.minHopsForMax >= 5 && sol.escapeRouteCount >= 3) {
-      return { cells, solution: solveBoard(cells, 250_000) ?? sol };
+      return { cells, solution: solveBoard(cells, SOLVER_MAX_NODES) ?? sol };
     }
     if (!fallback || sol.maxScore > fallback.solution.maxScore) fallback = { cells, solution: sol };
   }
   if (fallback) return fallback;
   const cells = buildCandidateCells(createMulberry32(fnv1aHash(`${seedKey}#fallback`)));
-  const solution = solveBoard(cells, 250_000) ?? {
+  const solution = solveBoard(cells, SOLVER_MAX_NODES) ?? {
     maxScore: 0,
     minHopsForMax: 0,
     optimalMoves: [],
@@ -538,8 +585,8 @@ export function formatShareReceipt(state: GameState, totalTries = 1): string {
   const score = `${formatScore(state.finalScore)}/${formatScore(state.board.solution.maxScore)}`;
   const pct = state.efficiencyPct;
   const title = `#${shareTitle(state)}`;
-  const hops = state.moves.length === 1 ? "1 hop" : `${state.moves.length} hops`;
-  const tries = totalTries <= 1 ? "1 try" : `${totalTries} tries`;
+  const hops = plural(state.moves.length, "hop");
+  const tries = pluralTries(totalTries);
   const trail = formatAttemptTrail(
     state.board.cells,
     state.moves.map((m) => m.to),

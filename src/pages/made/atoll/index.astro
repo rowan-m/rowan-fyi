@@ -2,14 +2,15 @@
 export const prerender = true;
 
 import type { ImageMetadata } from "astro";
+import type { HTMLAttributes } from "astro/types";
 import { getImage } from "astro:assets";
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import FolioDialog from "./_FolioDialog.astro";
-import { ROW_SIZES, START_INDEX } from "./_game";
+import { ATOLL_DESCRIPTION, ROW_SIZES, START_INDEX } from "./_game";
 import LogbookDialog from "./_LogbookDialog.astro";
 import iconMaskableSrc from "./assets/icon-maskable.png";
 import iconPngSrc from "./assets/icon.png";
-import iconSvgUrl from "./assets/icon.svg?url";
+import iconSvgUrl from "./assets/icon.svg?url&no-inline";
 import previewImg from "./preview.jpg";
 import "./_style.css";
 
@@ -27,49 +28,60 @@ const cdromAssets = loadWebps(
 const asset = (name: string): ImageMetadata => webpAssets.get(name) as ImageMetadata;
 const cdromAsset = (name: string): ImageMetadata => cdromAssets.get(name) as ImageMetadata;
 
-const dynamicSpriteRules: readonly [string, string][] = [
-  ['.reef-tile[data-kind="start"] .tile-sprite', "sprite-start"],
-  ['.reef-tile[data-kind="pier"] .tile-sprite', "sprite-pier"],
-  ['.reef-tile[data-kind="stone"] .tile-sprite', "sprite-stone-2"],
-  ['.reef-tile[data-kind="pearl"] .tile-sprite', "sprite-pearl"],
-  ['.reef-tile[data-kind="raft"] .tile-sprite', "sprite-raft"],
-  ['.reef-tile[data-kind="beacon"] .tile-sprite', "sprite-beacon"],
-  ['.reef-tile[data-kind="gem"] .tile-sprite', "sprite-gem"],
-  ['.reef-tile[data-kind="stone"][data-tier="1"] .tile-sprite', "sprite-stone-1"],
-  ['.reef-tile[data-kind="stone"][data-tier="3"] .tile-sprite', "sprite-stone-3"],
-  ['.reef-tile[data-kind="stone"][data-tier="4"] .tile-sprite', "sprite-stone-4"],
-  ['.reef-tile[data-kind="raft"]:is([data-durability="1"], [data-durability="0"]) .tile-sprite', "sprite-raft-worn"],
-  ['.player-boat[data-facing="E"]::after', "sprite-boat-e"],
-  ['.player-boat[data-facing="NE"]::after', "sprite-boat-ne"],
-  ['.player-boat[data-facing="NW"]::after', "sprite-boat-nw"],
-  ['.player-boat[data-facing="W"]::after', "sprite-boat-w"],
-  ['.player-boat[data-facing="SW"]::after', "sprite-boat-sw"],
-  ['.player-boat[data-facing="SE"]::after', "sprite-boat-se"],
-];
+const SPRITE_NAMES = [
+  "sprite-start",
+  "sprite-pier",
+  "sprite-stone-1",
+  "sprite-stone-2",
+  "sprite-stone-3",
+  "sprite-stone-4",
+  "sprite-pearl",
+  "sprite-raft",
+  "sprite-raft-worn",
+  "sprite-beacon",
+  "sprite-gem",
+  "sprite-boat-e",
+  "sprite-boat-ne",
+  "sprite-boat-nw",
+  "sprite-boat-w",
+  "sprite-boat-sw",
+  "sprite-boat-se",
+  "totem-crest",
+  "totem-key",
+  "totem-rules",
+  "totem-log",
+  "totem-mode",
+  "totem-cdrom",
+] as const;
 
-const [iconPng32, iconApple] = await Promise.all([
-  getImage({ src: iconPngSrc, width: 32, height: 32, format: "png" }),
-  getImage({ src: iconMaskableSrc, width: 180, height: 180, format: "png" }),
-]);
-
-const assetCss = dynamicSpriteRules
-  .map(
-    ([selector, name]) =>
-      `${selector} {\n  background-image: url("${asset(name).src}");\n}\n:root[data-theme="cdrom"] ${selector} {\n  background-image: url("${cdromAsset(name).src}");\n}`,
-  )
-  .join("\n");
 const lagoonImg = asset("lagoon");
 const lagoonCdromImg = cdromAsset("lagoon");
-const crestImg = asset("totem-crest");
-const crestCdromImg = cdromAsset("totem-crest");
-const modalInvoker = (id: string) => ({ commandfor: id, command: "show-modal" }) as Record<string, string>;
+
+const [iconPng32, iconApple, lagoon480, lagoon768] = await Promise.all([
+  getImage({ src: iconPngSrc, width: 32, height: 32, format: "png" }),
+  getImage({ src: iconMaskableSrc, width: 180, height: 180, format: "png" }),
+  getImage({ src: lagoonImg, width: 480, height: 480, format: "webp", quality: 80 }),
+  getImage({ src: lagoonImg, width: 768, height: 768, format: "webp", quality: 80 }),
+]);
+
+const hiVars = [
+  `--sp-lagoon:url("${lagoonImg.src}")`,
+  ...SPRITE_NAMES.map((name) => `--sp-${name}:url("${asset(name).src}")`),
+].join(";");
+const cdromVars = [
+  `--sp-lagoon:url("${lagoonCdromImg.src}")`,
+  ...SPRITE_NAMES.map((name) => `--sp-${name}:url("${cdromAsset(name).src}")`),
+].join(";");
+const assetCss = `@layer components{:root{${hiVars}}@media(max-width:900px){:root{--sp-lagoon:url("${lagoon768.src}")}}@media(max-width:520px){:root{--sp-lagoon:url("${lagoon480.src}")}}:root[data-theme="cdrom"]{${cdromVars}}}`;
+
+const modalInvoker = (id: string): HTMLAttributes<"button"> => ({ commandfor: id, command: "show-modal" });
 
 const TOTEMS: readonly {
   id: string;
   name: string;
   label: string;
   labelId?: string;
-  attrs?: Record<string, string>;
+  attrs?: HTMLAttributes<"button">;
 }[] = [
   { id: "guide-btn", name: "totem-key", label: "Reef Key", attrs: modalInvoker("guide-dialog") },
   { id: "rules-btn", name: "totem-rules", label: "Rules", attrs: modalInvoker("rules-dialog") },
@@ -115,7 +127,7 @@ const socialImageAlt =
 
 <MetaOnlyLayout
   title="Atoll"
-  description="Sail across a 37-hex lagoon of sinking islets—collect pearls and treasure chests, trigger Tide Beacons, and dock at a corner pier before getting stranded."
+  description={ATOLL_DESCRIPTION}
   pubDate="2026-12-14"
   socialTitle="Atoll — Daily Hexagonal Lagoon Puzzle"
   image={previewImg}
@@ -124,18 +136,43 @@ const socialImageAlt =
 >
   <link slot="head" rel="manifest" href="/made/atoll/manifest.json" />
   <meta slot="head" name="theme-color" content="#021026" />
-  <meta slot="head" name="apple-mobile-web-app-capable" content="yes" />
+  <meta slot="head" name="mobile-web-app-capable" content="yes" />
   <meta slot="head" name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta slot="head" name="apple-mobile-web-app-title" content="Atoll" />
   <link slot="head" rel="icon" type="image/svg+xml" href={iconSvgUrl} />
   <link slot="head" rel="icon" type="image/png" sizes="32x32" href={iconPng32.src} />
   <link slot="head" rel="apple-touch-icon" sizes="180x180" href={iconApple.src} />
-  <script slot="head" is:inline>
+  <script
+    slot="head"
+    is:inline
+    define:vars={{
+      lagoon480Url: lagoon480.src,
+      lagoon768Url: lagoon768.src,
+      lagoon1024Url: lagoonImg.src,
+      lagoonCdromUrl: lagoonCdromImg.src,
+    }}
+  >
+    let cdrom = false;
     try {
-      if (localStorage.getItem("atoll:theme") === "cdrom") document.documentElement.dataset.theme = "cdrom";
+      cdrom = localStorage.getItem("atoll:theme") === "cdrom";
     } catch {
       // Storage unavailable.
     }
+    if (cdrom) document.documentElement.dataset.theme = "cdrom";
+    const link = document.createElement("link");
+    link.rel = "preload";
+    link.as = "image";
+    link.fetchPriority = "high";
+    if (cdrom) {
+      link.href = lagoonCdromUrl;
+    } else if (matchMedia("(max-width: 520px)").matches) {
+      link.href = lagoon480Url;
+    } else if (matchMedia("(max-width: 900px)").matches) {
+      link.href = lagoon768Url;
+    } else {
+      link.href = lagoon1024Url;
+    }
+    document.head.appendChild(link);
   </script>
   <style slot="head" is:inline set:html={assetCss}></style>
 
@@ -145,18 +182,10 @@ const socialImageAlt =
     <header>
       <div class="title-cartouche chiseled-plaque">
         <span class="crest-well" aria-hidden="true">
-          <img
-            src={crestImg.src}
-            data-hi-src={crestImg.src}
-            data-cdrom-src={crestCdromImg.src}
-            width={crestImg.width}
-            height={crestImg.height}
-            alt=""
-            class="crest-art"
-          />
+          <span class="crest-art"></span>
         </span>
         <h1>ATOLL</h1>
-        <p id="mode-badge" class="mode-badge">No. 14</p>
+        <p id="mode-badge" class="mode-badge">No. —</p>
       </div>
 
       <div class="chiseled-plaque">
@@ -165,7 +194,10 @@ const socialImageAlt =
           <strong id="stat-score-value" class="haul-value">0</strong>
           <span id="haul-target-note" class="haul-max">/ — MAX</span>
         </div>
-        <span id="stat-multiplier" class="fresnel-lens" aria-label="Active escape multiplier" hidden>×2</span>
+        <span id="stat-multiplier" class="fresnel-lens" hidden>
+          <span class="visually-hidden">Escape multiplier </span>
+          <span id="stat-multiplier-value">×2</span>
+        </span>
       </div>
     </header>
 
@@ -177,7 +209,7 @@ const socialImageAlt =
       <div class="tide-barometer chiseled-plaque">
         <span id="dive-pill" class="tide-chip">Try #1</span>
         <span id="sails-pill" class="tide-sails">0 Hops</span>
-        <span id="tide-pill" class="tide-forecast" data-urgent="false" hidden></span>
+        <span id="tide-pill" class="tide-forecast" hidden></span>
       </div>
 
       <div class="astrolabe">
@@ -209,21 +241,24 @@ const socialImageAlt =
         ></progress>
 
         <div class="lagoon-aperture">
-          <img
-            src={lagoonImg.src}
-            data-hi-src={lagoonImg.src}
-            data-cdrom-src={lagoonCdromImg.src}
-            width={lagoonImg.width}
-            height={lagoonImg.height}
-            alt=""
-            aria-hidden="true"
-            class="lagoon-bg-img"
-            fetchpriority="high"
-          />
           <div class="board-canvas">
-            <div id="reef-grid" class="reef-grid" role="grid" aria-label="Atoll hexagonal reef board">
-              {PRE_RENDERED_ROWS.map((rowIndices) => <div class="reef-row" role="row">
-                {rowIndices.map((tileIdx) => <div class="reef-cell" role="gridcell">
+            <div
+              id="reef-grid"
+              class="reef-grid"
+              role="grid"
+              aria-label="Atoll hexagonal reef board"
+              aria-rowcount={String(ROW_SIZES.length)}
+            >
+              {PRE_RENDERED_ROWS.map((rowIndices, rowIdx) => <div
+                class="reef-row"
+                role="row"
+                aria-rowindex={String(rowIdx + 1)}
+              >
+                {rowIndices.map((tileIdx, colIdx) => <div
+                  class="reef-cell"
+                  role="gridcell"
+                  aria-colindex={String(colIdx + 1)}
+                >
                   <button
                     type="button"
                     class="reef-tile"
@@ -249,9 +284,7 @@ const socialImageAlt =
               </g>
             </svg>
 
-            <div id="boat-carrier" class="boat-carrier" aria-hidden="true">
-              <div id="player-boat" class="player-boat" data-facing="SE"></div>
-            </div>
+            <div id="player-boat" class="player-boat" data-facing="SE" aria-hidden="true"></div>
           </div>
         </div>
       </div>
@@ -283,26 +316,14 @@ const socialImageAlt =
     </main>
 
     <nav aria-label="Game controls">
-      {TOTEMS.map((t) => {
-        const img = asset(t.name);
-        const cdrom = cdromAsset(t.name);
-        return <button id={t.id} type="button" class="totem-btn" {...t.attrs}>
-          <span class="totem-pedestal chiseled-plaque" aria-hidden="true">
-            <img
-              src={img.src}
-              data-hi-src={img.src}
-              data-cdrom-src={cdrom.src}
-              width={img.width}
-              height={img.height}
-              alt=""
-              class="totem-art"
-            />
-          </span>
-          <span id={t.labelId} class="totem-label">
-            {t.label}
-          </span>
-        </button>;
-      })}
+      {TOTEMS.map((t) => <button id={t.id} type="button" class="totem-btn" {...t.attrs}>
+        <span class="totem-pedestal chiseled-plaque" aria-hidden="true">
+          <span class="totem-art" style={`--sprite:var(--sp-${t.name})`} />
+        </span>
+        <span id={t.labelId} class="totem-label">
+          {t.label}
+        </span>
+      </button>)}
     </nav>
 
     <footer>
@@ -315,49 +336,24 @@ const socialImageAlt =
 
     <FolioDialog id="guide-dialog" title="Reef Key" closeLabel="Close reef key">
       <ul class="guide-list" role="list">
-        {LEGEND_ITEMS.map(([sprite, name, val]) => {
-          const img = asset(sprite);
-          const cdrom = cdromAsset(sprite);
-          return <li>
-            <img
-              src={img.src}
-              data-hi-src={img.src}
-              data-cdrom-src={cdrom.src}
-              width={img.width}
-              height={img.height}
-              alt=""
-              aria-hidden="true"
-              loading="lazy"
-              decoding="async"
-            />
-            <strong>{name}</strong>
-            <small>{val}</small>
-          </li>;
-        })}
+        {LEGEND_ITEMS.map(([sprite, name, val]) => <li>
+          <span class="sprite-icon" style={`--sprite:var(--sp-${sprite})`} aria-hidden="true" />
+          <strong>{name}</strong>
+          <small>{val}</small>
+        </li>)}
       </ul>
     </FolioDialog>
 
     <FolioDialog id="rules-dialog" title="How to Play" closeLabel="Close rules">
       <ol class="rules-steps">
         <li>
-          <div class="rules-visual rules-journey" aria-hidden="true">
-            {["sprite-start", "sprite-boat-e", "sprite-pier"].map((name, idx) => {
-              const img = asset(name);
-              const cdrom = cdromAsset(name);
-              return (
-                <>
-                  {idx > 0 && <span class="rules-arrow">→</span>}
-                  <img
-                    src={img.src}
-                    data-hi-src={img.src}
-                    data-cdrom-src={cdrom.src}
-                    width={img.width}
-                    height={img.height}
-                    alt=""
-                  />
-                </>
-              );
-            })}
+          <div class="rules-visual" aria-hidden="true">
+            {["sprite-start", "sprite-boat-e", "sprite-pier"].map((name, idx) => (
+              <>
+                {idx > 0 && <span class="rules-arrow">→</span>}
+                <span class="sprite-icon" style={`--sprite:var(--sp-${name})`} />
+              </>
+            ))}
           </div>
           <p>
             <strong>Sail &amp; Dock:</strong> Start at the center buoy and reach any corner <strong>Exit Pier</strong
@@ -366,7 +362,7 @@ const socialImageAlt =
           </p>
         </li>
         <li>
-          <div class="rules-visual rules-hop" aria-hidden="true">
+          <div class="rules-visual" aria-hidden="true">
             <span class="mini-hex mini-hex--from">2</span>
             <span class="mini-hex mini-hex--sunk">~</span>
             <span class="mini-hex mini-hex--to">✓</span>
@@ -379,26 +375,15 @@ const socialImageAlt =
           </p>
         </li>
         <li>
-          <div class="rules-visual rules-loot" aria-hidden="true">
+          <div class="rules-visual" aria-hidden="true">
             {[
               ["sprite-pearl", "+60"],
               ["sprite-gem", "+150"],
               ["sprite-beacon", "+50 · ×2"],
-            ].map(([name, badge]) => {
-              const img = asset(name);
-              const cdrom = cdromAsset(name);
-              return <span class="loot-chip">
-                <img
-                  src={img.src}
-                  data-hi-src={img.src}
-                  data-cdrom-src={cdrom.src}
-                  width={img.width}
-                  height={img.height}
-                  alt=""
-                />
-                <span>{badge}</span>
-              </span>;
-            })}
+            ].map(([name, badge]) => <span class="loot-chip">
+              <span class="sprite-icon" style={`--sprite:var(--sp-${name})`} />
+              <span>{badge}</span>
+            </span>)}
           </div>
           <p>
             <strong>Collect &amp; Multiply:</strong> Grab <strong>Pearls</strong> and <strong>Treasure Chests</strong>,
@@ -414,7 +399,7 @@ const socialImageAlt =
         </li>
       </ol>
       <Fragment slot="actions">
-        <button type="submit" class="arch-btn arch-btn--brass" autofocus>Set Sail</button>
+        <button type="submit" class="arch-btn arch-btn--brass">Set Sail</button>
       </Fragment>
     </FolioDialog>
 

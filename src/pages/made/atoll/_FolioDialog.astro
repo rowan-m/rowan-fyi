@@ -7,21 +7,20 @@ interface Props {
 }
 
 const { id, title, titleId = `${id}-title`, closeLabel } = Astro.props;
-const dialogAttrs = { closedby: "any" } as Record<string, string>;
 ---
 
-<dialog {id} aria-labelledby={titleId} {...dialogAttrs}>
+<dialog {id} aria-labelledby={titleId} closedby="any">
   <div class="folio-head">
     <h2 id={titleId}>{title}</h2>
     <form method="dialog">
-      <button type="submit" class="arch-btn arch-btn--brass dialog-x" aria-label={closeLabel}>✕</button>
+      <button type="submit" class="arch-btn arch-btn--brass dialog-x" aria-label={closeLabel} autofocus>✕</button>
     </form>
   </div>
   <div class="dialog-body">
     <slot />
     <form method="dialog" class="dialog-actions">
       <slot name="actions">
-        <button type="submit" class="arch-btn arch-btn--brass" autofocus>Close</button>
+        <button type="submit" class="arch-btn arch-btn--brass">Close</button>
       </slot>
     </form>
   </div>

@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import sharp from "sharp";
@@ -25,9 +26,8 @@ function extractMetaContent(html: string, attrName: "property" | "name", key: st
 
 describe("Atoll social sharing card and metadata", () => {
   it("provides a crisp 1200x630 JPEG preview under 250 KB for universal link unfurling", async () => {
-    const image = sharp(PREVIEW_PATH);
-    const metadata = await image.metadata();
-    const { size } = await image.toBuffer({ resolveWithObject: false }).then((buf) => ({ size: buf.byteLength }));
+    const metadata = await sharp(PREVIEW_PATH).metadata();
+    const { size } = fs.statSync("src/pages/made/atoll/preview.jpg");
 
     expect(metadata.format).toBe("jpeg");
     expect(metadata.width).toBe(1200);
@@ -69,14 +69,23 @@ describe("Atoll social sharing card and metadata", () => {
       "width=device-width, initial-scale=1, viewport-fit=cover",
     );
     expect(extractMetaContent(html, "name", "theme-color")).toBe("#021026");
-    expect(extractMetaContent(html, "name", "apple-mobile-web-app-capable")).toBe("yes");
+    expect(extractMetaContent(html, "name", "mobile-web-app-capable")).toBe("yes");
     expect(extractMetaContent(html, "name", "apple-mobile-web-app-status-bar-style")).toBe("black-translucent");
     expect(extractMetaContent(html, "name", "apple-mobile-web-app-title")).toBe("Atoll");
     expect(html).toContain('id="theme-toggle-btn"');
     expect(html).toContain('id="results-receipt"');
     expect(html).toContain('id="receipt-copy-btn"');
     expect(html).toContain('id="receipt-share-btn"');
-    expect(html).toContain("data-cdrom-src=");
+    expect(html).toContain(':root[data-theme="cdrom"]');
+    expect(html).toContain("--sp-lagoon:");
+    expect(html).toContain("No. —");
+    expect(html).not.toContain("No. 14");
+    expect(html).not.toContain('id="boat-carrier"');
+    expect(html).toContain('id="player-boat"');
+    expect(html).toContain('aria-rowcount="7"');
+    expect(html).toContain('aria-rowindex="1"');
+    expect(html).toContain('aria-colindex="1"');
+    expect(html).not.toContain("data:image/svg+xml");
     expect(html.match(/class="reef-tile"/g)).toHaveLength(37);
   });
 
@@ -84,7 +93,9 @@ describe("Atoll social sharing card and metadata", () => {
     const { GET } = await import("./manifest.json");
     const response = await GET({} as Parameters<typeof GET>[0]);
     expect(response.headers.get("Content-Type")).toContain("application/manifest+json");
-    const manifest = (await response.json()) as {
+    const rawManifest = await response.text();
+    expect(rawManifest).not.toContain("\n");
+    const manifest = JSON.parse(rawManifest) as {
       id: string;
       name: string;
       start_url: string;

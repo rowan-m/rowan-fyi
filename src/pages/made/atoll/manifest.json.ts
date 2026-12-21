@@ -1,26 +1,25 @@
 import type { APIRoute } from "astro";
 import { getImage } from "astro:assets";
+import { ATOLL_DESCRIPTION } from "./_game";
 import iconMaskableSrc from "./assets/icon-maskable.png";
 import iconPngSrc from "./assets/icon.png";
+import iconSvgUrl from "./assets/icon.svg?url&no-inline";
 import screenshotNarrowImg from "./assets/screenshot-narrow.jpg";
 import previewImg from "./preview.jpg";
 
 export const prerender = true;
 
 export const GET: APIRoute = async () => {
-  const [icon192, icon512, maskable192, maskable512] = await Promise.all([
+  const [icon192, maskable192] = await Promise.all([
     getImage({ src: iconPngSrc, width: 192, height: 192, format: "png" }),
-    getImage({ src: iconPngSrc, width: 512, height: 512, format: "png" }),
     getImage({ src: iconMaskableSrc, width: 192, height: 192, format: "png" }),
-    getImage({ src: iconMaskableSrc, width: 512, height: 512, format: "png" }),
   ]);
 
   const manifest = {
     id: "/made/atoll/",
     name: "Atoll",
     short_name: "Atoll",
-    description:
-      "Sail across a 37-hex lagoon of sinking islets—collect pearls and treasure chests, trigger Tide Beacons, and dock at a corner pier before getting stranded.",
+    description: ATOLL_DESCRIPTION,
     dir: "ltr",
     lang: "en",
     start_url: "/made/atoll/",
@@ -33,9 +32,10 @@ export const GET: APIRoute = async () => {
     categories: ["games", "puzzle"],
     icons: [
       { src: icon192.src, sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: icon512.src, sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: iconPngSrc.src, sizes: "512x512", type: "image/png", purpose: "any" },
       { src: maskable192.src, sizes: "192x192", type: "image/png", purpose: "maskable" },
-      { src: maskable512.src, sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: iconMaskableSrc.src, sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: iconSvgUrl, sizes: "any", type: "image/svg+xml", purpose: "any" },
     ],
     screenshots: [
       {
@@ -55,7 +55,7 @@ export const GET: APIRoute = async () => {
     ],
   };
 
-  return new Response(JSON.stringify(manifest, null, 2), {
+  return new Response(JSON.stringify(manifest), {
     headers: { "Content-Type": "application/manifest+json; charset=utf-8" },
   });
 };
