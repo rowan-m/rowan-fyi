@@ -1,975 +1,1120 @@
 ---
 export const prerender = true;
+
+import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import icon144 from "./assets/icon-144x144.png";
 import ogImage from "./assets/screenshot-wide-1.jpg";
-import mandelVert from "./mandel.vert.glsl?raw";
-import mandelFrag from "./mandel.frag.glsl?raw";
-import samplerVert from "./sampler.vert.glsl?raw";
-import samplerFrag from "./sampler.frag.glsl?raw";
-
-const icon144Src = typeof icon144 === "string" ? icon144 : icon144.src;
-const ogImageSrc = typeof ogImage === "string" ? ogImage : ogImage.src;
 ---
 
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" href={icon144Src} />
+<MetaOnlyLayout
+  title="Fractious"
+  description="Explore infinite fractals in the Mandelbrot set. Discover beautiful downloadable images and share locations with friends—all with simple, fun controls."
+  pubDate="2021-02-26"
+  image={ogImage}
+>
+  <Fragment slot="head">
+    <link rel="icon" type="image/png" href={icon144.src} />
     <link rel="manifest" href="/made/fractious/manifest.json" />
     <meta name="theme-color" content="#3d5b88" />
-    <meta
-      name="description"
-      content="Explore infinite fractals in the Mandelbrot set. Discover beautiful downloadable images and share locations with friends—all with simple, fun controls."
-    />
+  </Fragment>
 
-    <meta property="og:url" content="https://rowan.fyi/made/fractious/" />
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content="Fractious" />
-    <meta
-      property="og:description"
-      content="Explore infinite fractals in the Mandelbrot set. Discover beautiful downloadable images and share locations with friends—all with simple, fun controls."
-    />
-    <meta property="og:image" content={new URL(ogImageSrc, "https://rowan.fyi").href} />
+  <style is:inline>
+    :root {
+      --font-size: 0.75rem;
+    }
 
-    <title>Fractious</title>
-    <style is:inline>
-      :root {
-        --font-size: 0.7rem;
-      }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: sans-serif;
+      font-size: var(--font-size);
+      overflow: hidden;
+      background-color: black;
+      color: oldlace;
+    }
 
-      body {
-        margin: 0;
-        padding: 0;
-        font-family: sans-serif;
-        font-size: var(--font-size);
-        overflow: hidden;
-        background-color: black;
-      }
+    header {
+      background-color: rgba(0, 0, 0, 0.45);
+      color: oldlace;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.35rem 0.75rem;
+      padding: 0.25rem 0.5rem;
+    }
 
-      header {
-        background-color: rgba(0, 0, 0, 0.2);
-        color: oldlace;
-        display: flex;
-        justify-content: space-between;
-        padding: 0.2rem 0.4rem 0.1rem 0.4rem;
-      }
+    h1 {
+      font-size: var(--font-size);
+      font-weight: 400;
+      margin: 0;
+      padding: 0;
+    }
 
-      h1 {
-        font-size: var(--font-size);
-        font-weight: 100;
-        margin: 0;
-        padding: 0;
-      }
+    .header-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.35rem 0.75rem;
+    }
 
-      .version {
-        font-style: italic;
-        font-weight: 100;
-        color: silver;
-      }
+    .version {
+      font-style: italic;
+      font-weight: 100;
+      color: silver;
+    }
 
-      a {
-        color: palegoldenrod;
-      }
+    a {
+      color: palegoldenrod;
+    }
 
-      .render-area {
-        position: absolute;
-        top: 0;
-        bottom: 0;
-        left: 0;
-        right: 0;
-        user-select: none;
-        touch-action: none;
-        z-index: -10;
-      }
+    a:focus-visible,
+    button:focus-visible,
+    input:focus-visible {
+      outline: 2px solid palegoldenrod;
+      outline-offset: 2px;
+    }
 
-      canvas {
-        position: relative;
-        width: 100%;
-        height: 100%;
-        z-index: -30;
-      }
+    .render-area {
+      position: absolute;
+      inset: 0;
+      user-select: none;
+      touch-action: none;
+      z-index: -10;
+      display: grid;
+      place-items: center;
+    }
 
-      .pin {
-        position: absolute;
-        width: 0px;
-        height: 0px;
-        top: 50%;
-        left: 50%;
-        right: 50%;
-        display: flex;
-        justify-content: center;
-        align-content: flex-end;
-      }
+    canvas {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      z-index: -30;
+    }
 
+    .webgl-fallback {
+      position: relative;
+      z-index: 5;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid palegoldenrod;
+      border-radius: 0.5rem;
+      padding: 1.25rem 1.5rem;
+      max-width: 26rem;
+      text-align: center;
+      font-size: 0.95rem;
+      line-height: 1.5;
+      color: oldlace;
+    }
+
+    .pin {
+      position: absolute;
+      width: 0;
+      height: 0;
+      top: 50%;
+      left: 50%;
+      display: flex;
+      justify-content: center;
+      align-content: flex-end;
+      pointer-events: none;
+    }
+
+    .pinpoint {
+      position: relative;
+      display: inline-block;
+      align-self: flex-end;
+      font-size: 28px;
+      text-shadow: -2px -2px 4px rgba(0, 0, 0, 0.8);
+      user-select: none;
+      touch-action: none;
+      transition:
+        opacity 100ms ease,
+        transform 100ms ease-in;
+      opacity: 0.001;
+      transform: translateY(-40px);
+    }
+
+    .pinpoint.moving {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
       .pinpoint {
-        position: relative;
-        display: inline-block;
-        align-self: flex-end;
-        font-size: 28px;
-        text-shadow: -2px -2px 4px rgba(0, 0, 0, 0.8);
-        user-select: none;
-        touch-action: none;
-        transition:
-          opacity 100ms ease,
-          transform 100ms ease-in;
-        opacity: 0.001;
-        transform: translateY(-40px);
+        transition: none;
       }
+    }
 
-      .pinpoint.moving {
-        opacity: 1;
-        transform: translateY(0);
+    .stats {
+      background-color: rgba(0, 0, 0, 0.45);
+      color: oldlace;
+      padding: 0.15rem 0.5rem 0.25rem;
+    }
+
+    .stats > form {
+      display: flex;
+      flex-flow: row wrap;
+      font-family: monospace;
+    }
+
+    .stats label {
+      border: 1px solid oldlace;
+      padding: 0.2rem 0.2rem;
+      margin: 0.1rem 0.15rem 0 0;
+      font-size: var(--font-size);
+    }
+
+    .stats input {
+      color: oldlace;
+      background-color: rgba(0, 0, 0, 0.35);
+      border: none;
+      font-family: monospace;
+      font-size: var(--font-size);
+    }
+
+    input[name="centerx"],
+    input[name="centery"],
+    input[name="zoom"] {
+      width: 22ch;
+    }
+
+    input[name="iterations"] {
+      width: 6ch;
+    }
+
+    input[name="hue"],
+    input[name="huestep"] {
+      width: 8ch;
+    }
+
+    footer {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+    }
+
+    .controls {
+      position: relative;
+      background-color: rgba(0, 0, 0, 0.45);
+    }
+
+    .controls form {
+      display: flex;
+      flex-flow: row wrap;
+      justify-content: space-evenly;
+      align-items: center;
+      align-content: center;
+    }
+
+    .controls fieldset {
+      display: flex;
+      flex-flow: column nowrap;
+      align-items: center;
+      align-content: center;
+      margin: 0.4rem;
+      font-size: 16px;
+      border: none;
+      padding: 0;
+    }
+
+    .icon {
+      display: inline-block;
+      margin: 0.3rem;
+      user-select: none;
+    }
+
+    .controls button,
+    .controls a {
+      font-size: 28px;
+      padding: 0;
+      margin: 0;
+      background: none;
+      border: 1px solid transparent;
+      text-shadow: -2px -2px 4px rgba(0, 0, 0, 0.5);
+      user-select: none;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .controls button:hover,
+    .controls a:hover {
+      border-color: rgba(255, 166, 0, 0.65);
+      border-radius: 4px;
+    }
+
+    .controls button:focus-visible,
+    .controls a:focus-visible {
+      border-color: palegoldenrod;
+      border-radius: 4px;
+    }
+  </style>
+
+  <header>
+    <h1>Fractious</h1>
+    <div class="header-links">
+      <span class="version">v20260108a</span>
+      <a href="https://rowan.fyi/">🌐 rowan.fyi</a>
+      <a href="https://bsky.app/profile/rowan.fyi" target="_blank" rel="noopener">🦋 @rowan.fyi</a>
+      <a href="https://mastodon.social/@rowan_m" target="_blank" rel="noopener">🦣 @rowan_m@mastodon.social</a>
+      <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/fractious" target="_blank" rel="noopener"
+        >🐙 Code on GitHub</a
+      >
+    </div>
+  </header>
+
+  <main>
+    <div class="render-area">
+      <canvas height="512" width="512" draggable="false"></canvas>
+    </div>
+    <div class="pin" aria-hidden="true">
+      <span class="pinpoint">📍</span>
+    </div>
+    <nav class="stats" aria-label="Fractal parameters">
+      <form autocomplete="off">
+        <label>📍x:<input type="number" name="centerx" step=".1" aria-label="Center X coordinate" /></label>
+        <label>📍y:<input type="number" name="centery" step=".1" aria-label="Center Y coordinate" /></label>
+        <label>🔎10^<input type="number" name="zoom" step=".1" aria-label="Zoom exponent base 10" /></label>
+        <label>⚙️<input type="number" name="iterations" step="1" min="1" max="10000" aria-label="Iterations" /></label>
+        <label>🎨<input type="number" name="hue" step=".1" aria-label="Base hue" /></label>
+        <label>🌈<input type="number" name="huestep" step=".1" aria-label="Colour cycling step" /></label>
+      </form>
+    </nav>
+  </main>
+
+  <footer>
+    <nav class="controls" aria-label="Fractal navigation controls">
+      <form>
+        <fieldset>
+          <button type="button" class="incdec" name="incy" title="Move up" aria-label="Move up">🔼</button>
+          <span>
+            <button type="button" class="incdec" name="decx" title="Move left" aria-label="Move left">◀️</button>
+            <span class="icon" aria-hidden="true">📍</span>
+            <button type="button" class="incdec" name="incx" title="Move right" aria-label="Move right">▶️</button>
+          </span>
+          <button type="button" class="incdec" name="decy" title="Move down" aria-label="Move down">🔽</button>
+        </fieldset>
+        <fieldset>
+          <button type="button" class="incdec" name="inczoom" title="Zoom in" aria-label="Zoom in">🔼</button>
+          <span class="icon" aria-hidden="true">🔎</span>
+          <button type="button" class="incdec" name="deczoom" title="Zoom out" aria-label="Zoom out">🔽</button>
+        </fieldset>
+        <fieldset>
+          <button
+            type="button"
+            class="incdec"
+            name="inciterations"
+            title="Increase iterations / detail"
+            aria-label="Increase iterations"
+          >
+            🔼
+          </button>
+          <span class="icon" aria-hidden="true">⚙️</span>
+          <button
+            type="button"
+            class="incdec"
+            name="deciterations"
+            title="Decrease iterations / detail"
+            aria-label="Decrease iterations"
+          >
+            🔽
+          </button>
+        </fieldset>
+        <fieldset>
+          <button
+            type="button"
+            class="incdec"
+            name="inchuestep"
+            title="Increase colour cycling"
+            aria-label="Increase colour cycling"
+          >
+            🔼
+          </button>
+          <span>
+            <button
+              type="button"
+              class="incdec"
+              name="dechue"
+              title="Shift colours left"
+              aria-label="Shift colours left"
+            >
+              ◀️
+            </button>
+            <span class="icon" aria-hidden="true">🎨</span>
+            <button
+              type="button"
+              class="incdec"
+              name="inchue"
+              title="Shift colours right"
+              aria-label="Shift colours right"
+            >
+              ▶️
+            </button>
+          </span>
+          <button
+            type="button"
+            class="incdec"
+            name="dechuestep"
+            title="Decrease colour cycling"
+            aria-label="Decrease colour cycling"
+          >
+            🔽
+          </button>
+        </fieldset>
+        <fieldset>
+          <button
+            type="button"
+            class="fullscreen"
+            title="Toggle fullscreen display"
+            aria-label="Toggle fullscreen display"
+          >
+            ⏫
+          </button>
+        </fieldset>
+        <fieldset>
+          <button type="button" class="saveimage" title="Download screenshot" aria-label="Download screenshot">
+            🖼️
+          </button>
+        </fieldset>
+        <fieldset>
+          <a href="./" title="Reset view" aria-label="Reset view">🔁</a>
+        </fieldset>
+      </form>
+    </nav>
+  </footer>
+
+  <script>
+    import {
+      clampIterations,
+      clampZoom,
+      computeDragResolution,
+      computeWheelZoom,
+      createDefaultConfig,
+      exponent10ToZoom,
+      formatScreenshotFilename,
+      MAX_ITERATIONS,
+      MIN_ITERATIONS,
+      normalizeHue,
+      parseFractiousParams,
+      zoomToExponent10,
+      type FractiousConfig,
+    } from "./_config";
+    import mandelFrag from "./mandel.frag.glsl?raw";
+    import mandelVert from "./mandel.vert.glsl?raw";
+    import samplerFrag from "./sampler.frag.glsl?raw";
+    import samplerVert from "./sampler.vert.glsl?raw";
+
+    type ControlKey =
+      | "incx"
+      | "decx"
+      | "incy"
+      | "decy"
+      | "inczoom"
+      | "deczoom"
+      | "inciterations"
+      | "deciterations"
+      | "inchue"
+      | "dechue"
+      | "inchuestep"
+      | "dechuestep";
+
+    const KEY_TO_BUTT: Readonly<Record<string, ControlKey>> = {
+      KeyW: "incy",
+      KeyS: "decy",
+      KeyD: "incx",
+      KeyA: "decx",
+      KeyQ: "deczoom",
+      KeyE: "inczoom",
+      KeyX: "inciterations",
+      KeyZ: "deciterations",
+      KeyV: "inchue",
+      KeyC: "dechue",
+      KeyB: "dechuestep",
+      KeyN: "inchuestep",
+    };
+
+    function isControlKey(value: string): value is ControlKey {
+      return [
+        "incx",
+        "decx",
+        "incy",
+        "decy",
+        "inczoom",
+        "deczoom",
+        "inciterations",
+        "deciterations",
+        "inchue",
+        "dechue",
+        "inchuestep",
+        "dechuestep",
+      ].includes(value);
+    }
+
+    interface PointerTracker {
+      init: { x: number; y: number; zoom: number };
+      center: { id: number; initx: number; inity: number; x: number; y: number };
+      zoom: { id: number | null; initx: number; inity: number; initdist: number; x: number; y: number; dist: number };
+    }
+
+    const fullscreenBtn = document.querySelector<HTMLButtonElement>(".fullscreen");
+    fullscreenBtn?.addEventListener("click", () => {
+      if (!document.fullscreenElement) {
+        void document.documentElement.requestFullscreen?.();
+      } else if (document.exitFullscreen) {
+        void document.exitFullscreen();
       }
+    });
 
-      .stats {
-        background-color: rgba(0, 0, 0, 0.2);
-        color: oldlace;
-        padding: 0rem 0.4rem 0.2rem 0.4rem;
+    document.documentElement.addEventListener("fullscreenchange", () => {
+      if (fullscreenBtn) {
+        fullscreenBtn.textContent = document.fullscreenElement ? "⏬" : "⏫";
       }
+    });
 
-      .stats > form {
-        display: flex;
-        flex-flow: row wrap;
-        font-family: monospace;
-      }
+    const saveImageBtn = document.querySelector<HTMLButtonElement>(".saveimage");
+    saveImageBtn?.addEventListener("click", () => {
+      const canvas = document.querySelector<HTMLCanvasElement>("canvas");
+      if (!canvas) return;
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = formatScreenshotFilename(new Date());
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }, "image/png");
+    });
 
-      .stats label {
-        border: 1px solid oldlace;
-        padding: 0.2rem 0.1rem 0.2rem 0.1rem;
-        margin: 0.1rem 0.1rem 0 0;
-        font-size: var(--font-size);
-      }
+    class Fractious {
+      private config: FractiousConfig = createDefaultConfig();
+      private butts: Record<ControlKey, boolean> = {
+        incx: false,
+        decx: false,
+        incy: false,
+        decy: false,
+        inczoom: false,
+        deczoom: false,
+        inciterations: false,
+        deciterations: false,
+        inchue: false,
+        dechue: false,
+        inchuestep: false,
+        dechuestep: false,
+      };
+      private buttsPressed = false;
+      private controlRafId: number | null = null;
+      private lastControlTime = 0;
 
-      .stats input {
-        color: oldlace;
-        background-color: rgba(0, 0, 0, 0.2);
-        border: none;
-        font-family: monospace;
-        font-size: var(--font-size);
-      }
+      private readonly maxops = 8_000_000;
+      private rendering = false;
+      private dirty = false;
+      private renderRafId: number | null = null;
+      private wheelTimerId: number | null = null;
+      private scrolling = false;
 
-      input[name="centerx"],
-      input[name="centery"],
-      input[name="zoom"] {
-        width: 22ch;
-      }
+      private cvs: HTMLCanvasElement;
+      private gl: WebGL2RenderingContext | null = null;
+      private mandelTexProg: WebGLProgram | null = null;
+      private samplerProg: WebGLProgram | null = null;
+      private framebuffer: WebGLFramebuffer | null = null;
+      private texture: WebGLTexture | null = null;
+      private tmpTexture: WebGLTexture | null = null;
 
-      input[name="iterations"] {
-        width: 6ch;
-      }
+      private uniforms: {
+        aspect: WebGLUniformLocation | null;
+        center: WebGLUniformLocation | null;
+        centerD: WebGLUniformLocation | null;
+        iterations: WebGLUniformLocation | null;
+        zoom: WebGLUniformLocation | null;
+        hue: WebGLUniformLocation | null;
+        huestep: WebGLUniformLocation | null;
+      } | null = null;
 
-      input[name="hue"],
-      input[name="huestep"] {
-        width: 8ch;
-      }
+      private w = 512;
+      private h = 512;
+      private passes = 1;
+      private pass = 0;
+      private slice = { height: 512, aspect: 1, mid: 0, offset: 0, centery: 0 };
+      private reqt = 0;
+      private pointers: PointerTracker | null = null;
 
-      footer {
-        position: absolute;
-        bottom: 0;
-        left: 0;
-        right: 0;
-      }
+      private stats: Record<"centerx" | "centery" | "zoom" | "iterations" | "hue" | "huestep", HTMLInputElement | null>;
+      private pinpoint: HTMLElement | null;
+      private renderArea: HTMLElement | null;
 
-      .controls {
-        position: relative;
-        background-color: rgba(0, 0, 0, 0.2);
-      }
-
-      .controls form {
-        display: flex;
-        flex-flow: row wrap;
-        justify-content: space-evenly;
-        align-items: center;
-        align-content: center;
-      }
-
-      .controls fieldset {
-        display: flex;
-        flex-flow: column nowrap;
-        align-items: center;
-        align-content: center;
-        margin: 0.5rem;
-        font-size: 16px;
-        border: none;
-        padding: 0;
-      }
-
-      .icon {
-        display: inline-block;
-        margin: 0.3rem;
-        user-select: none;
-      }
-
-      .controls button,
-      .controls a {
-        font-size: 28px;
-        padding: 0;
-        margin: 0;
-        background: none;
-        border: none;
-        text-shadow: -2px -2px 4px rgba(0, 0, 0, 0.5);
-        border: 1px solid rgba(255, 166, 0, 0);
-        user-select: none;
-        text-decoration: none;
-      }
-
-      .controls button:focus,
-      .controls button:hover,
-      .controls a:hover {
-        border: 1px solid rgba(255, 166, 0, 0.5);
-        border-radius: 4px;
-        outline: none;
-      }
-    </style>
-    <meta property="article:published_time" content="2021-02-26" />
-  </head>
-  <body>
-    <header>
-      <h1>Fractious</h1>
-      <div>
-        <span class="version">v20260108a</span>
-        <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/fractious">🧑‍💻 Code</a>
-        <a href="https://bsky.app/profile/rowan.fyi">🦋 rowan.fyi</a>
-        <a href="https://mastodon.social/@rowan_m">🦣 rowan_m@mastodon.social</a>
-      </div>
-    </header>
-    <main>
-      <div class="render-area">
-        <canvas height="512" width="512" draggable="false"></canvas>
-      </div>
-      <div class="pin">
-        <span class="pinpoint">📍</span>
-      </div>
-      <nav class="stats">
-        <form>
-          <label>📍x:<input type="number" name="centerx" step=".1" /></label>
-          <label>📍y:<input type="number" name="centery" step=".1" /></label>
-          <label>🔎10^<input type="number" name="zoom" step=".1" /></label>
-          <label>⚙️<input type="number" name="iterations" step="1" /></label>
-          <label>🎨<input type="number" name="hue" step=".1" /></label>
-          <label>🌈<input type="number" name="huestep" step=".1" /></label>
-        </form>
-      </nav>
-    </main>
-    <footer>
-      <nav class="controls">
-        <form>
-          <fieldset>
-            <button type="button" class="incdec" name="incy" title="Move up">🔼</button>
-            <span>
-              <button type="button" class="incdec" name="decx" title="Move left">◀️</button>
-              <span class="icon">📍</span>
-              <button type="button" class="incdec" name="incx" title="Move right">▶️</button>
-            </span>
-            <button type="button" class="incdec" name="decy" title="Move down">🔽</button>
-          </fieldset>
-          <fieldset>
-            <button type="button" class="incdec" name="inczoom" title="Zoom in">🔼</button>
-            <span class="icon">🔎</span>
-            <button type="button" class="incdec" name="deczoom" title="Zoom out">🔽</button>
-          </fieldset>
-          <fieldset>
-            <button type="button" class="incdec" name="inciterations" title="Increase iterations / detail">🔼</button>
-            <span class="icon">⚙️</span>
-            <button type="button" class="incdec" name="deciterations" title="Decrease iterations / detail">🔽</button>
-          </fieldset>
-          <fieldset>
-            <button type="button" class="incdec" name="inchuestep" title="Increase colour cycling">🔼</button>
-            <span>
-              <button type="button" class="incdec" name="dechue" title="Shift colours">◀️</button>
-              <span class="icon">🎨</span>
-              <button type="button" class="incdec" name="inchue" title="Shift colours">▶️</button>
-            </span>
-            <button type="button" class="incdec" name="dechuestep" title="Decrease colour cycling">🔽</button>
-          </fieldset>
-          <fieldset>
-            <button type="button" class="fullscreen" title="Toggle fullscreen display">⏫</button>
-          </fieldset>
-          <fieldset>
-            <a href="#" class="saveimage" title="Download screenshot">🖼️</a>
-          </fieldset>
-          <fieldset>
-            <a href="./" class="" title="Reset">🔁</a>
-          </fieldset>
-        </form>
-      </nav>
-    </footer>
-    <script is:inline define:vars={{ mandelVert, mandelFrag, samplerVert, samplerFrag }}>
-      "use strict";
-
-      if (location.protocol !== "https:" && location.hostname !== "localhost") {
-        location.protocol = "https:";
-      }
-
-      document.querySelector(".fullscreen").addEventListener("click", () => {
-        if (!document.fullscreenElement) {
-          document.documentElement.requestFullscreen();
-        } else if (document.exitFullscreen) {
-          document.exitFullscreen();
+      constructor() {
+        const canvas = document.querySelector<HTMLCanvasElement>("canvas");
+        if (!canvas) {
+          throw new Error("Fractious canvas element missing");
         }
-      });
+        this.cvs = canvas;
+        this.pinpoint = document.querySelector<HTMLElement>(".pinpoint");
+        this.renderArea = document.querySelector<HTMLElement>(".render-area");
+        this.stats = {
+          centerx: document.querySelector<HTMLInputElement>('input[name="centerx"]'),
+          centery: document.querySelector<HTMLInputElement>('input[name="centery"]'),
+          zoom: document.querySelector<HTMLInputElement>('input[name="zoom"]'),
+          iterations: document.querySelector<HTMLInputElement>('input[name="iterations"]'),
+          hue: document.querySelector<HTMLInputElement>('input[name="hue"]'),
+          huestep: document.querySelector<HTMLInputElement>('input[name="huestep"]'),
+        };
 
-      document.documentElement.addEventListener("fullscreenchange", () => {
-        if (!document.fullscreenElement) {
-          document.querySelector(".fullscreen").textContent = "⏫";
-        } else if (document.exitFullscreen) {
-          document.querySelector(".fullscreen").textContent = "⏬";
-        }
-      });
+        const contextAttrs: WebGLContextAttributes = {
+          alpha: true,
+          antialias: false,
+          depth: false,
+          desynchronized: true,
+          powerPreference: "high-performance",
+          premultipliedAlpha: true,
+          preserveDrawingBuffer: true,
+          stencil: false,
+        };
+        this.gl = this.cvs.getContext("webgl2", contextAttrs);
+      }
 
-      document.querySelector(".saveimage").addEventListener("click", (e) => {
-        const d = new Date();
-        const timestamp =
-          "" + d.getFullYear() + d.getMonth() + d.getDay() + d.getHours() + d.getMinutes() + d.getSeconds();
-        e.target.download = `fractious-${timestamp}.png`;
-        e.target.href = document
-          .querySelector("canvas")
-          .toDataURL("image/png")
-          .replace("image/png", "image/octet-stream");
-        history.pushState(null, "Fractious", window.location);
-      });
+      private showFallback(message: string): void {
+        if (!this.renderArea) return;
+        this.cvs.remove();
+        const banner = document.createElement("div");
+        banner.className = "webgl-fallback";
+        banner.setAttribute("role", "status");
+        banner.textContent = message;
+        this.renderArea.appendChild(banner);
+      }
 
-      class Fractious {
-        constructor() {
-          this.config = {
-            aspect: 1,
-            center: { x: -1.7891458354168943, y: 0 },
-            iterations: 256,
-            resolution: 1, // reduce for super resolution
-            zoom: Math.exp(2),
-            hue: 0.6,
-            huestep: 1.0,
-          };
+      private updateFromUrl(): void {
+        const raw = window.location.search || window.location.hash;
+        this.config = parseFractiousParams(raw, this.config);
+      }
 
-          this.butts = {
-            incx: false,
-            decx: false,
-            incy: false,
-            decy: false,
-            inczoom: false,
-            deczoom: false,
-            inciterations: false,
-            deciterations: false,
-            inchue: false,
-            dechue: false,
-            inchuestep: false,
-            dechuestep: false,
-          };
-          this.key2butt = {
-            KeyW: "incy",
-            KeyS: "decy",
-            KeyD: "incx",
-            KeyA: "decx",
-            KeyQ: "deczoom",
-            KeyE: "inczoom",
-            KeyX: "inciterations",
-            KeyZ: "deciterations",
-            KeyV: "inchue",
-            KeyC: "dechue",
-            KeyB: "dechuestep",
-            KeyN: "inchuestep",
-          };
-          this.buttsPressed = false;
+      start(): void {
+        this.updateFromUrl();
+        this.updateStats();
 
-          this.maxops = 8000000;
-          this.rendering = false;
-          this.dirty = false;
-
-          this.maxZoom = Math.exp(-25);
-          this.bind();
-          this.setup();
+        if (!this.gl) {
+          this.showFallback(
+            "WebGL2 is unavailable in this browser or device, so Fractious cannot render the Mandelbrot set.",
+          );
+          return;
         }
 
-        bind() {
-          this.handleButtDown = this.handleButtDown.bind(this);
-          this.handleButtUp = this.handleButtUp.bind(this);
-          this.handleButtsPressed = this.handleButtsPressed.bind(this);
-          this.handleKeyDown = this.handleKeyDown.bind(this);
-          this.handleKeyUp = this.handleKeyUp.bind(this);
-          this.handlePanMove = this.handlePanMove.bind(this);
-          this.handlePanStart = this.handlePanStart.bind(this);
-          this.handlePanStop = this.handlePanStop.bind(this);
-          this.handleResize = this.handleResize.bind(this);
-          this.handleChange = this.handleChange.bind(this);
-          this.handleWheel = this.handleWheel.bind(this);
-          this.handleWheelEnd = this.handleWheelEnd.bind(this);
-          this.render = this.render.bind(this);
-          this.requestRender = this.requestRender.bind(this);
+        const gl = this.gl;
+        gl.disable(gl.DEPTH_TEST);
+
+        try {
+          this.mandelTexProg = this.createProgram(mandelVert, mandelFrag);
+          this.samplerProg = this.createProgram(samplerVert, samplerFrag);
+        } catch {
+          this.showFallback("WebGL2 shader compilation failed on this device.");
+          return;
         }
 
-        setup() {
-          this.cvs = document.querySelector("canvas");
-          this.gl = this.cvs.getContext("webgl2", {
-            alpha: true,
-            antialias: false,
-            depth: true,
-            desynchronized: true,
-            failIfMajorPerformanceCaveat: true,
-            powerPreference: "high-performance",
-            premultipliedAlpha: true,
-            preserveDrawingBuffer: true,
-            stencil: false,
+        gl.useProgram(this.mandelTexProg);
+        this.uniforms = {
+          aspect: gl.getUniformLocation(this.mandelTexProg, "aspect"),
+          center: gl.getUniformLocation(this.mandelTexProg, "center"),
+          centerD: gl.getUniformLocation(this.mandelTexProg, "centerD"),
+          iterations: gl.getUniformLocation(this.mandelTexProg, "iterations"),
+          zoom: gl.getUniformLocation(this.mandelTexProg, "zoom"),
+          hue: gl.getUniformLocation(this.mandelTexProg, "hue"),
+          huestep: gl.getUniformLocation(this.mandelTexProg, "huestep"),
+        };
+
+        this.updateHistory();
+        this.handleResize();
+
+        window.addEventListener("resize", this.handleResize, { passive: true });
+        document.addEventListener("keydown", this.handleKeyDown, { passive: true });
+        document.addEventListener("keyup", this.handleKeyUp, { passive: true });
+        document.addEventListener("visibilitychange", this.handleVisibilityChange);
+
+        document.querySelectorAll<HTMLButtonElement>(".incdec").forEach((butt) => {
+          butt.addEventListener("pointerdown", this.handleButtDown, { passive: true });
+          butt.addEventListener("pointerup", this.handleButtUp, { passive: true });
+          butt.addEventListener("pointercancel", this.handleButtUp, { passive: true });
+          butt.addEventListener("pointerout", this.handleButtUp, { passive: true });
+          butt.addEventListener("contextmenu", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
           });
+        });
 
-          this.mandelTexProg = this.gl.createProgram();
-          this.samplerProg = this.gl.createProgram();
-          this.gl.disable(this.gl.DEPTH_TEST);
-
-          this.stats = {
-            centerx: document.querySelector('input[name="centerx"]'),
-            centery: document.querySelector('input[name="centery"]'),
-            zoom: document.querySelector('input[name="zoom"]'),
-            iterations: document.querySelector('input[name="iterations"]'),
-            hue: document.querySelector('input[name="hue"]'),
-            huestep: document.querySelector('input[name="huestep"]'),
-          };
-
-          this.pinpoint = document.querySelector(".pinpoint");
-          this.renderArea = document.querySelector(".render-area");
-          this.reqt = 0;
+        for (const input of Object.values(this.stats)) {
+          input?.addEventListener("change", this.handleChange);
         }
 
-        updateFromUrl() {
-          const params = window.location.search ? window.location.search : window.location.hash.substring(1);
-          const urlParams = new URLSearchParams(params);
-          urlParams.forEach(function (value, key) {
-            switch (key) {
-              case "x":
-                this.config.center.x = parseFloat(value);
-                break;
-              case "y":
-                this.config.center.y = parseFloat(value);
-                break;
-              case "i":
-                this.config.iterations = parseInt(value, 10);
-                break;
-              case "h":
-                this.config.hue = parseFloat(value);
-                break;
-              case "s":
-                this.config.huestep = parseFloat(value);
-                break;
-              case "z":
-                this.config.zoom = Math.max(this.maxZoom, parseFloat(value));
-                break;
-            }
-          }, this);
+        this.renderArea?.addEventListener("wheel", this.handleWheel, { passive: true });
+        this.renderArea?.addEventListener("pointerdown", this.handlePanStart, { passive: true });
+        this.renderArea?.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        });
+      }
+
+      private createShader(source: string, type: number): WebGLShader {
+        const gl = this.gl!;
+        const shader = gl.createShader(type);
+        if (!shader) throw new Error("Failed to create shader");
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+          const info = gl.getShaderInfoLog(shader) ?? "Shader compile error";
+          gl.deleteShader(shader);
+          throw new Error(info);
+        }
+        return shader;
+      }
+
+      private createProgram(vertSrc: string, fragSrc: string): WebGLProgram {
+        const gl = this.gl!;
+        const program = gl.createProgram();
+        if (!program) throw new Error("Failed to create WebGL program");
+        const vert = this.createShader(vertSrc, gl.VERTEX_SHADER);
+        const frag = this.createShader(fragSrc, gl.FRAGMENT_SHADER);
+        gl.attachShader(program, vert);
+        gl.attachShader(program, frag);
+        gl.linkProgram(program);
+        gl.deleteShader(vert);
+        gl.deleteShader(frag);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+          const info = gl.getProgramInfoLog(program) ?? "Program link error";
+          gl.deleteProgram(program);
+          throw new Error(info);
+        }
+        return program;
+      }
+
+      private createTexture(): void {
+        const gl = this.gl;
+        if (!gl || !this.samplerProg) return;
+
+        if (this.texture) {
+          this.tmpTexture = this.texture;
         }
 
-        start() {
-          {
-            this.gl.attachShader(this.mandelTexProg, this.createShader(mandelVert, this.gl.VERTEX_SHADER));
-            this.gl.attachShader(this.mandelTexProg, this.createShader(mandelFrag, this.gl.FRAGMENT_SHADER));
-            this.gl.linkProgram(this.mandelTexProg);
+        if (!this.framebuffer) {
+          this.framebuffer = gl.createFramebuffer();
+        }
 
-            if (!this.gl.getProgramParameter(this.mandelTexProg, this.gl.LINK_STATUS)) {
-              throw new Error(this.gl.getProgramInfoLog(this.mandelTexProg));
-            }
+        this.texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, this.texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, this.w, this.h, 0, gl.RGB, gl.UNSIGNED_BYTE, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
-            this.gl.attachShader(this.samplerProg, this.createShader(samplerVert, this.gl.VERTEX_SHADER));
-            this.gl.attachShader(this.samplerProg, this.createShader(samplerFrag, this.gl.FRAGMENT_SHADER));
-            this.gl.linkProgram(this.samplerProg);
+        if (this.tmpTexture) {
+          gl.useProgram(this.samplerProg);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+          gl.bindTexture(gl.TEXTURE_2D, this.tmpTexture);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.texture, 0);
+          gl.viewport(0, 0, this.w, this.h);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+          gl.deleteTexture(this.tmpTexture);
+          this.tmpTexture = null;
+        }
+      }
 
-            if (!this.gl.getProgramParameter(this.samplerProg, this.gl.LINK_STATUS)) {
-              throw new Error(this.gl.getProgramInfoLog(this.samplerProg));
-            }
+      private updateStats(): void {
+        if (this.stats.centerx) this.stats.centerx.value = String(this.config.center.x);
+        if (this.stats.centery) this.stats.centery.value = String(this.config.center.y);
+        if (this.stats.zoom) this.stats.zoom.value = zoomToExponent10(this.config.zoom).toFixed(4);
+        if (this.stats.iterations) this.stats.iterations.value = String(this.config.iterations);
+        if (this.stats.hue) this.stats.hue.value = this.config.hue.toFixed(3);
+        if (this.stats.huestep) this.stats.huestep.value = this.config.huestep.toFixed(3);
+      }
 
-            this.gl.useProgram(this.mandelTexProg);
-            this.initUniforms();
-            this.updateFromUrl();
-            this.updateHistory();
-            this.updateStats();
+      private updateHistory(): void {
+        const params = `?x=${this.config.center.x}&y=${this.config.center.y}&i=${this.config.iterations}&h=${this.config.hue.toFixed(3)}&s=${this.config.huestep.toFixed(3)}&z=${this.config.zoom}`;
+        history.replaceState({ config: this.config }, "Fractious", window.location.pathname + params);
+      }
 
-            this.handleResize(null);
-
-            window.addEventListener("resize", this.handleResize, {
-              passive: true,
-            });
-            document.addEventListener("keydown", this.handleKeyDown, {
-              passive: true,
-            });
-            document.addEventListener("keyup", this.handleKeyUp, {
-              passive: true,
-            });
-
-            document.querySelectorAll(".incdec").forEach((butt) => {
-              butt.addEventListener("pointerdown", this.handleButtDown, {
-                passive: true,
-              });
-              butt.addEventListener("pointerup", this.handleButtUp, {
-                passive: true,
-              });
-              butt.addEventListener("pointerout", this.handleButtUp, {
-                passive: true,
-              });
-              butt.addEventListener("contextmenu", (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                return false;
-              });
-            });
-
-            for (const [, input] of Object.entries(this.stats)) {
-              input.addEventListener("change", this.handleChange);
-            }
-
-            this.renderArea.addEventListener("wheel", this.handleWheel, { passive: true });
-            this.renderArea.addEventListener("pointerdown", this.handlePanStart, {
-              passive: true,
-            });
-            this.renderArea.addEventListener("contextmenu", (e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              return false;
-            });
-            document.querySelector("canvas").addEventListener("contextmenu", (e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              return false;
-            });
+      private handleVisibilityChange = (): void => {
+        if (document.hidden) {
+          if (this.renderRafId !== null) {
+            window.cancelAnimationFrame(this.renderRafId);
+            this.renderRafId = null;
+          }
+          if (this.controlRafId !== null) {
+            window.cancelAnimationFrame(this.controlRafId);
+            this.controlRafId = null;
+          }
+        } else {
+          if (this.dirty && !this.rendering) {
+            this.renderRafId = window.requestAnimationFrame(this.render);
+          }
+          if (this.buttsPressed) {
+            this.scheduleControlLoop();
           }
         }
+      };
 
-        createShader(source, type) {
-          const shader = this.gl.createShader(type);
-          this.gl.shaderSource(shader, source);
-          this.gl.compileShader(shader);
+      private handleResize = (): void => {
+        if (!this.gl) return;
+        const rect = this.cvs.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        this.w = Math.max(1, Math.floor((rect.width * dpr) / this.config.resolution));
+        this.h = Math.max(1, Math.floor((rect.height * dpr) / this.config.resolution));
+        this.cvs.width = this.w;
+        this.cvs.height = this.h;
+        this.config.aspect = this.h / this.w;
+        this.createTexture();
+        this.requestRender();
+      };
 
-          if (!this.gl.getShaderParameter(shader, this.gl.COMPILE_STATUS)) {
-            throw new Error(this.gl.getShaderInfoLog(shader));
+      private requestRender = (): void => {
+        if (!this.gl) return;
+        this.dirty = true;
+        this.passes = Math.max(1, Math.ceil((this.w * this.h * this.config.iterations) / this.maxops));
+        this.pass = 0;
+        this.slice = {
+          height: this.h / this.passes,
+          aspect: this.h / this.passes / this.w,
+          mid: Math.floor(this.passes / 2),
+          offset: this.passes % 2 === 0 ? 0.5 : 0,
+          centery: this.config.center.y,
+        };
+
+        if (!this.rendering && !document.hidden && this.renderRafId === null) {
+          this.renderRafId = window.requestAnimationFrame(this.render);
+        }
+
+        const now = performance.now();
+        if (now - this.reqt > 200) {
+          this.updateStats();
+          this.reqt = now;
+        }
+      };
+
+      private render = (): void => {
+        this.renderRafId = null;
+        const gl = this.gl;
+        if (!gl || !this.mandelTexProg || !this.samplerProg || !this.uniforms || this.rendering || !this.dirty) {
+          return;
+        }
+
+        this.rendering = true;
+        this.slice.centery =
+          this.config.center.y +
+          ((this.pass - this.slice.mid + this.slice.offset) / this.passes) * this.config.zoom * this.config.aspect;
+
+        gl.useProgram(this.mandelTexProg);
+        const cxHi = Math.fround(this.config.center.x);
+        const cyHi = Math.fround(this.slice.centery);
+        gl.uniform2f(this.uniforms.center, cxHi, cyHi);
+        gl.uniform2f(this.uniforms.centerD, this.config.center.x - cxHi, this.slice.centery - cyHi);
+        gl.uniform1f(this.uniforms.zoom, this.config.zoom);
+        gl.uniform1i(this.uniforms.iterations, this.config.iterations);
+        gl.uniform1f(this.uniforms.hue, this.config.hue);
+        gl.uniform1f(this.uniforms.huestep, this.config.huestep);
+        gl.uniform1f(this.uniforms.aspect, this.slice.aspect);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.texture, 0);
+        gl.viewport(0, Math.ceil(this.slice.height * this.pass), this.w, Math.ceil(this.slice.height));
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        gl.useProgram(this.samplerProg);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindTexture(gl.TEXTURE_2D, this.texture);
+        gl.viewport(0, 0, this.w, this.h);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        this.rendering = false;
+
+        if (this.pass >= this.passes - 1) {
+          this.dirty = false;
+          this.updateStats();
+        } else {
+          this.pass++;
+          if (!document.hidden) {
+            this.renderRafId = window.requestAnimationFrame(this.render);
           }
+        }
+      };
 
-          return shader;
+      private handleChange = (e: Event): void => {
+        const target = e.target;
+        if (!(target instanceof HTMLInputElement)) return;
+        const val = Number.parseFloat(target.value);
+
+        switch (target.name) {
+          case "centery":
+            this.config.center.y = Number.isFinite(val) ? Math.min(10, Math.max(-10, val)) : 0;
+            break;
+          case "centerx":
+            this.config.center.x = Number.isFinite(val) ? Math.min(10, Math.max(-10, val)) : 0;
+            break;
+          case "zoom":
+            this.config.zoom = exponent10ToZoom(val);
+            break;
+          case "iterations":
+            this.config.iterations = clampIterations(Number.parseInt(target.value, 10), this.config.iterations);
+            break;
+          case "hue":
+            this.config.hue = normalizeHue(val, 0);
+            break;
+          case "huestep":
+            this.config.huestep = Number.isFinite(val) ? Math.min(100, Math.max(-100, val)) : 1;
+            break;
         }
 
-        createTexture() {
-          if (this.texture) {
-            this.tmpTexture = this.texture;
-          }
+        this.updateHistory();
+        this.requestRender();
+      };
 
-          if (!this.framebuffer) {
-            this.framebuffer = this.gl.createFramebuffer();
-          }
+      private handleWheel = (e: WheelEvent): void => {
+        const ymax = Math.max(1, this.cvs.getBoundingClientRect().height);
+        this.config.zoom = computeWheelZoom(this.config.zoom, e.deltaY, ymax);
 
-          this.texture = this.gl.createTexture();
-          this.gl.bindTexture(this.gl.TEXTURE_2D, this.texture);
-          this.gl.texImage2D(
-            this.gl.TEXTURE_2D,
-            0,
-            this.gl.RGB,
-            this.w,
-            this.h,
-            0,
-            this.gl.RGB,
-            this.gl.UNSIGNED_BYTE,
-            null,
-          );
-          this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_R, this.gl.CLAMP_TO_EDGE);
-          this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_S, this.gl.CLAMP_TO_EDGE);
-          this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE);
-          this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR);
-          this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR);
-
-          if (this.tmpTexture) {
-            this.gl.useProgram(this.samplerProg);
-            this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, this.framebuffer);
-            this.gl.bindTexture(this.gl.TEXTURE_2D, this.tmpTexture);
-            this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, this.framebuffer);
-            this.gl.framebufferTexture2D(
-              this.gl.FRAMEBUFFER,
-              this.gl.COLOR_ATTACHMENT0,
-              this.gl.TEXTURE_2D,
-              this.texture,
-              0,
-            );
-            this.gl.viewport(0, 0, this.w, this.h);
-            this.gl.drawArrays(this.gl.TRIANGLES, 0, 3);
-          }
-        }
-
-        createUniform(type, name) {
-          const location = this.gl.getUniformLocation(this.mandelTexProg, name);
-          const gl = this.gl;
-          return function (v1, v2, v3, v4) {
-            gl["uniform" + type](location, v1, v2, v3, v4);
-          };
-        }
-
-        initUniforms() {
-          this.uniforms = {};
-          this.uniforms.aspect = this.createUniform("1f", "aspect");
-          this.uniforms.center = this.createUniform("2f", "center");
-          this.uniforms.centerD = this.createUniform("2f", "centerD");
-          this.uniforms.iterations = this.createUniform("1i", "iterations");
-          this.uniforms.zoom = this.createUniform("1f", "zoom");
-          this.uniforms.hue = this.createUniform("1f", "hue");
-          this.uniforms.huestep = this.createUniform("1f", "huestep");
-        }
-
-        async updateStats() {
-          this.stats.centerx.value = this.config.center.x;
-          this.stats.centery.value = this.config.center.y;
-          this.stats.zoom.value = Math.log(this.config.zoom);
-          this.stats.iterations.value = this.config.iterations;
-          this.stats.hue.value = this.config.hue.toFixed(3);
-          this.stats.huestep.value = this.config.huestep.toFixed(3);
-        }
-
-        async updateHistory() {
-          const params = `?x=${this.config.center.x}&y=${this.config.center.y}&i=${this.config.iterations}&h=${this.config.hue.toFixed(3)}&s=${this.config.huestep.toFixed(3)}&z=${this.config.zoom}`;
-          history.replaceState({ config: this.config }, "Fractious", window.location.pathname + params);
-        }
-
-        handleResize() {
-          this.w = Math.floor(
-            (this.cvs.getBoundingClientRect().width * window.devicePixelRatio) / this.config.resolution,
-          );
-          this.h = Math.floor(
-            (this.cvs.getBoundingClientRect().height * window.devicePixelRatio) / this.config.resolution,
-          );
-          this.cvs.width = this.w;
-          this.cvs.height = this.h;
-          this.config.aspect = this.h / this.w;
-          this.createTexture();
+        if (!this.scrolling) {
+          this.scrolling = true;
+          this.movingStart();
+        } else {
           this.requestRender();
         }
 
-        requestRender() {
-          this.dirty = true;
-          this.passes = Math.ceil((this.w * this.h * this.config.iterations) / this.maxops);
-          this.pass = 0;
-          this.slice = {
-            height: this.h / this.passes,
-            aspect: this.h / this.passes / this.w,
-            mid: Math.floor(this.passes / 2),
-            offset: this.passes % 2 == 0 ? 0.5 : 0,
-          };
-
-          if (!this.rendering) {
-            window.requestAnimationFrame(this.render);
-            if (performance.now() - this.reqt > 200) {
-              this.updateStats();
-              this.reqt = performance.now();
-            }
-          }
+        if (this.wheelTimerId !== null) {
+          window.clearTimeout(this.wheelTimerId);
         }
+        this.wheelTimerId = window.setTimeout(this.handleWheelEnd, 120);
+      };
 
-        async render() {
-          if (!this.rendering && this.dirty) {
-            this.rendering = true;
-            this.slice.centery =
-              this.config.center.y +
-              ((this.pass - this.slice.mid + this.slice.offset) / this.passes) * this.config.zoom * this.config.aspect;
+      private handleWheelEnd = (): void => {
+        this.wheelTimerId = null;
+        this.scrolling = false;
+        this.movingStop();
+      };
 
-            this.gl.useProgram(this.mandelTexProg);
-
-            this.uniforms.center(Math.fround(this.config.center.x), Math.fround(this.slice.centery));
-            this.uniforms.centerD(
-              this.config.center.x - Math.fround(this.config.center.x),
-              this.slice.centery - Math.fround(this.slice.centery),
-            );
-            this.uniforms.zoom(this.config.zoom);
-            this.uniforms.iterations(this.config.iterations);
-            this.uniforms.hue(this.config.hue);
-            this.uniforms.huestep(this.config.huestep);
-            this.uniforms.aspect(this.slice.aspect);
-
-            this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, this.framebuffer);
-            this.gl.framebufferTexture2D(
-              this.gl.FRAMEBUFFER,
-              this.gl.COLOR_ATTACHMENT0,
-              this.gl.TEXTURE_2D,
-              this.texture,
-              0,
-            );
-            this.gl.viewport(0, Math.ceil(this.slice.height * this.pass), this.w, Math.ceil(this.slice.height));
-            this.gl.drawArrays(this.gl.TRIANGLES, 0, 3);
-
-            this.gl.useProgram(this.samplerProg);
-            this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
-            this.gl.bindTexture(this.gl.TEXTURE_2D, this.texture);
-            this.gl.viewport(0, 0, this.w, this.h);
-            this.gl.drawArrays(this.gl.TRIANGLES, 0, 3);
-
-            this.rendering = false;
-
-            if (this.pass >= this.passes - 1) {
-              this.dirty = false;
-            } else {
-              this.pass++;
-
-              if (!this.rendering && this.dirty) {
-                window.requestAnimationFrame(this.render);
-              }
-            }
-          }
-        }
-
-        handleChange(e) {
-          let val = parseFloat(e.target.value);
-
-          switch (e.target.name) {
-            case "centery":
-              this.config.center.y = isNaN(val) ? 0 : val;
-              break;
-            case "centerx":
-              this.config.center.x = isNaN(val) ? 0 : val;
-              break;
-            case "zoom":
-              this.config.zoom = Math.exp(isNaN(val) ? 1 : Math.max(-25, val));
-              break;
-            case "iterations":
-              val = parseInt(e.target.value, 10);
-
-              if (isNaN(val) || val < 1) {
-                val = 1;
-              }
-
-              this.config.iterations = val;
-              break;
-            case "hue":
-              if (isNaN(val) || val > 1 || val < 0) {
-                val = 0;
-              }
-              this.config.hue = val % 1;
-              break;
-            case "huestep":
-              if (isNaN(val)) {
-                val = 1;
-              }
-              this.config.huestep = val;
-              break;
-          }
-
-          this.requestRender();
-        }
-
-        handleWheel(e) {
-          this.scrolltime = performance.now();
-          const ydist = parseInt(e.deltaY, 10);
-          const ymax = parseInt(this.cvs.getBoundingClientRect().height, 10);
-          this.config.zoom = Math.max(this.maxZoom, (this.config.zoom * (ydist + ymax)) / ymax);
-
-          if (!this.scrolling) {
-            this.scrolling = true;
-            this.movingStart();
-          } else {
-            this.requestRender();
-          }
-          window.setTimeout(this.handleWheelEnd, 100);
-        }
-
-        handleWheelEnd() {
-          if (performance.now() - this.scrolltime > 100) {
-            this.scrolling = false;
-            this.movingStop();
-          }
-        }
-
-        handlePanStart(e) {
-          if (e.isPrimary) {
-            this.pointers = {
-              init: {
-                x: this.config.center.x,
-                y: this.config.center.y,
-                zoom: this.config.zoom,
-              },
-              center: {
-                id: e.pointerId,
-                initx: e.offsetX,
-                inity: e.offsetY,
-                x: e.offsetX,
-                y: e.offsetY,
-              },
-              zoom: {
-                id: false,
-                initx: e.offsetX,
-                inity: e.offsetY,
-                initdist: 1,
-                x: e.offsetX,
-                y: e.offsetY,
-                dist: 1,
-              },
-            };
-            this.movingStart();
-            this.renderArea.addEventListener("pointermove", this.handlePanMove);
-            document.addEventListener("pointerup", this.handlePanStop);
-          } else if (this.pointers.zoom.id === false || e.pointerId === this.pointers.zoom.id) {
-            this.pointers.zoom = {
+      private handlePanStart = (e: PointerEvent): void => {
+        if (e.isPrimary) {
+          this.pointers = {
+            init: {
+              x: this.config.center.x,
+              y: this.config.center.y,
+              zoom: this.config.zoom,
+            },
+            center: {
               id: e.pointerId,
+              initx: e.offsetX,
+              inity: e.offsetY,
+              x: e.offsetX,
+              y: e.offsetY,
+            },
+            zoom: {
+              id: null,
               initx: e.offsetX,
               inity: e.offsetY,
               initdist: 1,
               x: e.offsetX,
               y: e.offsetY,
               dist: 1,
-            };
-            const zoomx = Math.abs(this.pointers.center.x - this.pointers.zoom.x);
-            const zoomy = Math.abs(this.pointers.center.y - this.pointers.zoom.y);
-            this.pointers.zoom.initdist = Math.sqrt(zoomx * zoomx + zoomy * zoomy);
-            this.pointers.zoom.dist = this.pointers.zoom.initdist;
+            },
+          };
+          this.movingStart();
+          this.renderArea?.addEventListener("pointermove", this.handlePanMove);
+          document.addEventListener("pointerup", this.handlePanStop);
+          document.addEventListener("pointercancel", this.handlePanStop);
+        } else if (this.pointers && (this.pointers.zoom.id === null || e.pointerId === this.pointers.zoom.id)) {
+          this.pointers.zoom = {
+            id: e.pointerId,
+            initx: e.offsetX,
+            inity: e.offsetY,
+            initdist: 1,
+            x: e.offsetX,
+            y: e.offsetY,
+            dist: 1,
+          };
+          const zoomx = Math.abs(this.pointers.center.x - this.pointers.zoom.x);
+          const zoomy = Math.abs(this.pointers.center.y - this.pointers.zoom.y);
+          const initdist = Math.hypot(zoomx, zoomy);
+          this.pointers.zoom.initdist = initdist > 0 ? initdist : 1;
+          this.pointers.zoom.dist = this.pointers.zoom.initdist;
+        }
+      };
+
+      private handlePanMove = (e: PointerEvent): void => {
+        if (!this.pointers) return;
+        if (e.isPrimary) {
+          this.pointers.center.x = e.offsetX;
+          this.pointers.center.y = e.offsetY;
+        }
+
+        if (e.pointerId === this.pointers.zoom.id) {
+          this.pointers.zoom.x = e.offsetX;
+          this.pointers.zoom.y = e.offsetY;
+          const zoomx = Math.abs(this.pointers.center.x - this.pointers.zoom.x);
+          const zoomy = Math.abs(this.pointers.center.y - this.pointers.zoom.y);
+          const dist = Math.hypot(zoomx, zoomy);
+          if (dist > 0) {
+            this.pointers.zoom.dist = dist;
           }
         }
 
-        handlePanMove(e) {
-          if (e.isPrimary) {
-            this.pointers.center.x = e.offsetX;
-            this.pointers.center.y = e.offsetY;
-          }
-
-          if (e.pointerId === this.pointers.zoom.id) {
-            this.pointers.zoom.x = e.offsetX;
-            this.pointers.zoom.y = e.offsetY;
-            const zoomx = Math.abs(this.pointers.center.x - this.pointers.zoom.x);
-            const zoomy = Math.abs(this.pointers.center.y - this.pointers.zoom.y);
-            this.pointers.zoom.dist = Math.sqrt(zoomx * zoomx + zoomy * zoomy);
-          }
-
-          this.config.zoom = Math.max(
-            this.maxZoom,
+        if (this.pointers.zoom.dist > 0) {
+          this.config.zoom = clampZoom(
             (this.pointers.init.zoom * this.pointers.zoom.initdist) / this.pointers.zoom.dist,
+            this.config.zoom,
           );
-          const divisor = this.pointers.zoom.id !== false ? 2 : 1;
-          this.config.center.x =
-            this.pointers.init.x -
-            ((this.pointers.center.x - this.pointers.center.initx + this.pointers.zoom.x - this.pointers.zoom.initx) /
-              divisor /
-              (this.w * this.config.resolution)) *
-              this.config.zoom *
-              window.devicePixelRatio;
-          this.config.center.y =
-            this.pointers.init.y +
-            ((this.pointers.center.y - this.pointers.center.inity + this.pointers.zoom.y - this.pointers.zoom.inity) /
-              divisor /
-              ((this.h * this.config.resolution) / this.config.aspect)) *
-              this.config.zoom *
-              window.devicePixelRatio;
-          this.requestRender();
         }
 
-        handlePanStop() {
-          this.renderArea.removeEventListener("pointermove", this.handlePanMove);
-          document.removeEventListener("pointerup", this.handlePanStop);
-          this.pinpoint.classList.remove("moving");
-          this.pass = 0;
-          this.movingStop();
-        }
+        const divisor = this.pointers.zoom.id !== null ? 2 : 1;
+        const dpr = window.devicePixelRatio || 1;
+        this.config.center.x =
+          this.pointers.init.x -
+          ((this.pointers.center.x - this.pointers.center.initx + this.pointers.zoom.x - this.pointers.zoom.initx) /
+            divisor /
+            (this.w * this.config.resolution)) *
+            this.config.zoom *
+            dpr;
+        this.config.center.y =
+          this.pointers.init.y +
+          ((this.pointers.center.y - this.pointers.center.inity + this.pointers.zoom.y - this.pointers.zoom.inity) /
+            divisor /
+            ((this.h * this.config.resolution) / this.config.aspect)) *
+            this.config.zoom *
+            dpr;
+        this.requestRender();
+      };
 
-        movingStart() {
-          this.pinpoint.classList.add("moving");
-          this.config.resolution = Math.sqrt((this.w * this.h * this.config.iterations) / this.maxops);
-          this.handleResize(null);
-        }
+      private handlePanStop = (): void => {
+        this.renderArea?.removeEventListener("pointermove", this.handlePanMove);
+        document.removeEventListener("pointerup", this.handlePanStop);
+        document.removeEventListener("pointercancel", this.handlePanStop);
+        this.pointers = null;
+        this.pinpoint?.classList.remove("moving");
+        this.pass = 0;
+        this.movingStop();
+      };
 
-        movingStop() {
-          this.config.resolution = 1;
-          this.handleResize(null);
-          this.pinpoint.classList.remove("moving");
-          this.updateHistory();
-        }
-
-        handleKeyDown(e) {
-          if (Object.prototype.hasOwnProperty.call(this.key2butt, e.code)) {
-            const butt = this.key2butt[e.code];
-
-            if (!this.buttsPressed) {
-              this.movingStart();
-            }
-
-            this.butts[butt] = performance.now();
-            this.handleButtsPressed(performance.now());
-          }
-        }
-
-        handleKeyUp(e) {
-          if (Object.prototype.hasOwnProperty.call(this.key2butt, e.code)) {
-            this.butts[this.key2butt[e.code]] = false;
-            this.handleButtsPressed(performance.now());
-          }
-        }
-
-        handleButtDown(e) {
-          if (!this.buttsPressed) {
-            this.movingStart();
-          }
-
-          this.butts[e.target.name] = performance.now();
-          this.handleButtsPressed(this.butts[e.target.name]);
-        }
-
-        handleButtUp(e) {
-          this.butts[e.target.name] = false;
-          this.handleButtsPressed(0);
-        }
-
-        handleButtsPressed() {
-          let anyPressed = false;
-
-          for (const [butt, pressed] of Object.entries(this.butts)) {
-            if (pressed !== false) {
-              const duration = performance.now - pressed;
-              this.butts[butt] += duration;
-              anyPressed = true;
-
-              switch (butt) {
-                case "incy":
-                  this.config.center.y += 0.002 * this.config.zoom;
-                  break;
-                case "decy":
-                  this.config.center.y -= 0.002 * this.config.zoom;
-                  break;
-                case "incx":
-                  this.config.center.x += 0.002 * this.config.zoom;
-                  break;
-                case "decx":
-                  this.config.center.x -= 0.002 * this.config.zoom;
-                  break;
-                case "inczoom":
-                  this.config.zoom = Math.max(this.maxZoom, this.config.zoom * 0.99);
-                  break;
-                case "deczoom":
-                  this.config.zoom = Math.max(this.maxZoom, this.config.zoom * 1.01);
-                  break;
-                case "inciterations":
-                  this.config.iterations++;
-                  break;
-                case "deciterations":
-                  if (this.config.iterations > 0) {
-                    this.config.iterations--;
-                  }
-                  break;
-                case "inchue":
-                  this.config.hue = (this.config.hue + 0.002) % 1;
-                  break;
-                case "dechue":
-                  this.config.hue = this.config.hue <= 0 ? 1.0 : Math.abs(this.config.hue - 0.002);
-                  break;
-                case "inchuestep":
-                  this.config.huestep += 0.002;
-                  break;
-                case "dechuestep":
-                  this.config.huestep -= 0.002;
-                  break;
-              }
-
-              this.requestRender();
-            }
-          }
-
-          if (anyPressed) {
-            this.buttsPressed = true;
-            window.requestAnimationFrame(this.handleButtsPressed);
-          } else {
-            this.buttsPressed = false;
-            this.movingStop();
-          }
-        }
+      private movingStart(): void {
+        this.pinpoint?.classList.add("moving");
+        this.config.resolution = computeDragResolution(this.w, this.h, this.config.iterations, this.maxops);
+        this.handleResize();
       }
 
-      const frac = new Fractious();
-      frac.start();
-    </script>
-  </body>
-</html>
+      private movingStop(): void {
+        this.config.resolution = 1;
+        this.handleResize();
+        this.pinpoint?.classList.remove("moving");
+        this.updateStats();
+        this.updateHistory();
+      }
+
+      private scheduleControlLoop(): void {
+        if (this.controlRafId !== null || document.hidden) return;
+        this.lastControlTime = performance.now();
+        this.controlRafId = window.requestAnimationFrame(this.stepControls);
+      }
+
+      private handleKeyDown = (e: KeyboardEvent): void => {
+        if (e.repeat || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+          return;
+        }
+        if (Object.hasOwn(KEY_TO_BUTT, e.code)) {
+          const butt = KEY_TO_BUTT[e.code];
+          if (!this.buttsPressed) {
+            this.buttsPressed = true;
+            this.movingStart();
+          }
+          this.butts[butt] = true;
+          this.scheduleControlLoop();
+        }
+      };
+
+      private handleKeyUp = (e: KeyboardEvent): void => {
+        if (Object.hasOwn(KEY_TO_BUTT, e.code)) {
+          this.butts[KEY_TO_BUTT[e.code]] = false;
+        }
+      };
+
+      private handleButtDown = (e: PointerEvent): void => {
+        const target = e.currentTarget;
+        if (!(target instanceof HTMLButtonElement) || !isControlKey(target.name)) return;
+        if (!this.buttsPressed) {
+          this.buttsPressed = true;
+          this.movingStart();
+        }
+        this.butts[target.name] = true;
+        this.scheduleControlLoop();
+      };
+
+      private handleButtUp = (e: PointerEvent): void => {
+        const target = e.currentTarget;
+        if (!(target instanceof HTMLButtonElement) || !isControlKey(target.name)) return;
+        this.butts[target.name] = false;
+      };
+
+      private stepControls = (now: number): void => {
+        this.controlRafId = null;
+        const dtScale = Math.min(Math.max((now - this.lastControlTime) / 1000, 0), 0.05) * 60;
+        this.lastControlTime = now;
+
+        let anyPressed = false;
+        for (const [butt, pressed] of Object.entries(this.butts) as [ControlKey, boolean][]) {
+          if (!pressed) continue;
+          anyPressed = true;
+
+          switch (butt) {
+            case "incy":
+              this.config.center.y += 0.002 * this.config.zoom * dtScale;
+              break;
+            case "decy":
+              this.config.center.y -= 0.002 * this.config.zoom * dtScale;
+              break;
+            case "incx":
+              this.config.center.x += 0.002 * this.config.zoom * dtScale;
+              break;
+            case "decx":
+              this.config.center.x -= 0.002 * this.config.zoom * dtScale;
+              break;
+            case "inczoom":
+              this.config.zoom = clampZoom(this.config.zoom * 0.99 ** dtScale, this.config.zoom);
+              break;
+            case "deczoom":
+              this.config.zoom = clampZoom(this.config.zoom * 1.01 ** dtScale, this.config.zoom);
+              break;
+            case "inciterations":
+              this.config.iterations = Math.min(
+                MAX_ITERATIONS,
+                this.config.iterations + Math.max(1, Math.round(dtScale)),
+              );
+              break;
+            case "deciterations":
+              this.config.iterations = Math.max(
+                MIN_ITERATIONS,
+                this.config.iterations - Math.max(1, Math.round(dtScale)),
+              );
+              break;
+            case "inchue":
+              this.config.hue = normalizeHue(this.config.hue + 0.002 * dtScale, this.config.hue);
+              break;
+            case "dechue":
+              this.config.hue = normalizeHue(this.config.hue - 0.002 * dtScale, this.config.hue);
+              break;
+            case "inchuestep":
+              this.config.huestep += 0.002 * dtScale;
+              break;
+            case "dechuestep":
+              this.config.huestep -= 0.002 * dtScale;
+              break;
+          }
+        }
+
+        if (anyPressed) {
+          this.requestRender();
+          this.scheduleControlLoop();
+        } else if (this.buttsPressed) {
+          this.buttsPressed = false;
+          this.movingStop();
+        }
+      };
+    }
+
+    const frac = new Fractious();
+    frac.start();
+  </script>
+</MetaOnlyLayout>

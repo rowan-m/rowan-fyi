@@ -2,6 +2,27 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+
+interface AttributeRow {
+  key: string;
+  label: string;
+  kind: "flag" | "text" | "number" | "select";
+  defaultValue?: string;
+  options?: readonly string[];
+  min?: number;
+}
+
+const ATTRIBUTE_ROWS: readonly AttributeRow[] = [
+  { key: "secure", label: "Secure", kind: "flag" },
+  { key: "domain", label: "Domain", kind: "text", defaultValue: "localhost" },
+  { key: "path", label: "Path", kind: "text", defaultValue: "/" },
+  { key: "httponly", label: "HttpOnly", kind: "flag" },
+  { key: "samesite", label: "SameSite", kind: "select", options: ["Lax", "Strict", "None"] },
+  { key: "maxage", label: "Max-Age", kind: "number", defaultValue: "604800", min: 0 },
+  { key: "expires", label: "Expires", kind: "text", defaultValue: "" },
+];
+
+const PREFIX_OPTIONS = ["__Host-", "__Secure-"] as const;
 ---
 
 <MetaOnlyLayout
@@ -10,13 +31,17 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
   pubDate="2019-11-05"
 >
   <link
+    slot="head"
     rel="icon"
     href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍪</text></svg>"
   />
   <style is:inline>
+    :root {
+      interpolate-size: allow-keywords;
+    }
+
     * {
       box-sizing: border-box;
-      white-space: nowrap;
     }
 
     body {
@@ -24,6 +49,7 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       margin: 0;
       padding: 0;
       background-color: wheat;
+      color: #1f140a;
     }
 
     header {
@@ -36,15 +62,15 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 
     h1 {
       margin: 0;
-      padding: 4px 8px 4px 8px;
-      font-weight: 100;
-      font-size: 16px;
+      padding: 6px 10px;
+      font-weight: 400;
+      font-size: 18px;
     }
 
     h2 {
       margin: 0;
-      padding: 4px 8px 4px 8px;
-      font-weight: 100;
+      padding: 6px 10px;
+      font-weight: 400;
       font-size: 16px;
       background-color: linen;
     }
@@ -61,13 +87,13 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     .cookie-attributes select,
     button.action {
       font-family: monospace;
-      font-size: 20px;
+      font-size: 18px;
       font-weight: normal;
     }
 
     .assignment input[type="text"],
     .assignment input[type="number"] {
-      max-width: 24vw;
+      max-width: min(20ch, 40vw);
     }
 
     .cookie-attributes {
@@ -80,20 +106,25 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 
     .cookie-attributes > div {
       display: flex;
+      flex-wrap: wrap;
       align-items: baseline;
+      gap: 2px;
+    }
+
+    .cookie-attributes code {
+      white-space: nowrap;
     }
 
     .cookie-attributes > .set {
-      margin: 1px 0 0 0;
+      margin: 2px 0 0 0;
       padding: 4px;
     }
 
     .set {
-      /* transition when becoming set, i.e. appearing */
       transition:
-        opacity 1000ms ease-out,
-        transform 1000ms ease-out,
-        background-color 3000ms ease-out;
+        opacity 300ms ease-out,
+        transform 300ms ease-out,
+        background-color 1200ms ease-out;
       background-color: snow;
       opacity: 1;
       width: auto;
@@ -105,7 +136,10 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       opacity: 0.01;
       width: 0;
       height: 0;
+      overflow: hidden;
       visibility: hidden;
+      margin: 0;
+      padding: 0;
     }
 
     .cookie-mix .unset {
@@ -118,25 +152,34 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       background-color: lightcoral;
     }
 
+    @media (prefers-reduced-motion: reduce) {
+      .set {
+        transition: none;
+      }
+    }
+
     .cookie-attributes input[type="text"],
     .cookie-attributes input[type="number"],
     .cookie-attributes select {
       display: inline-block;
-      margin: 0 1px 0 0;
-      width: 20ch;
+      margin: 0 2px 0 0;
+      width: min(22ch, 65vw);
       background: linen;
       border: 2px dashed wheat;
+      color: #1f140a;
     }
 
-    .cookie-attributes input[type="text"]:focus,
-    .cookie-attributes input[type="number"]:focus,
-    select {
-      border: 2px solid wheat;
-      outline: 0;
+    .cookie-attributes input[type="text"]:focus-visible,
+    .cookie-attributes input[type="number"]:focus-visible,
+    .cookie-attributes select:focus-visible,
+    button.action:focus-visible,
+    footer a:focus-visible {
+      outline: 3px solid chocolate;
+      outline-offset: 2px;
     }
 
     .cookie-attributes select {
-      width: 11ch;
+      width: 12ch;
     }
 
     button.action {
@@ -144,335 +187,210 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       user-select: none;
       font-weight: 900;
       margin: 0 8px 0 0;
-      padding: 2px;
-      border: 0;
+      padding: 2px 6px;
       border-radius: 5%;
       border: 2px solid wheat;
-      color: chocolate;
+      color: #8b3a08;
       background-color: linen;
-      outline: 0;
       box-shadow: 2px 2px 2px 0 rgba(0, 0, 0, 0.2);
+      cursor: pointer;
     }
 
-    button.action:hover,
-    button.action:focus {
+    button.action:hover {
       box-shadow: none;
     }
 
     button.action:active {
       transform: scale(0.9);
     }
+
+    footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.75rem 1.25rem;
+      padding: 1rem;
+      font-size: 0.9rem;
+    }
+
+    footer a {
+      color: #6b2b05;
+    }
   </style>
+
   <header>
     <h1>Cookie 🍪 recipes</h1>
   </header>
+
   <main>
     <section class="cookie-mix">
       <h2>Cookie mix</h2>
-      <form class="cookie-attributes">
+      <form class="cookie-attributes" autocomplete="off">
         <div><code>Set-Cookie:</code></div>
         <div class="assignment set">
           <span class="prefix">
-            <button class="action" type="submit" name="toggle-prefix">-</button
-            ><select name="prefix">
-              <option value="__Host-">__Host-</option>
-              <option value="__Secure-">__Secure-</option>
+            <button class="action" type="button" data-toggle="prefix" aria-label="Remove cookie prefix">-</button
+            ><select name="prefix" aria-label="Cookie name prefix" autocomplete="off">
+              {PREFIX_OPTIONS.map((opt) => <option value={opt}>{opt}</option>)}
             </select>
           </span>
-          <input type="text" name="name" value="ckname" /><code>=</code
-          ><input type="text" name="value" value="ckvalue" /><code>;</code>
+          <input type="text" name="name" value="ckname" aria-label="Cookie name" autocomplete="off" /><code>=</code
+          ><input type="text" name="value" value="ckvalue" aria-label="Cookie value" autocomplete="off" /><code>;</code>
         </div>
-        <div class="secure">
-          <button class="action" type="submit" name="toggle-secure">-</button><code>Secure</code><code>;</code>
-        </div>
-        <div class="domain">
-          <button class="action" type="submit" name="toggle-domain">-</button><code>Domain</code><code>=</code
-          ><input type="text" name="domain" value="localhost" /><code>;</code>
-        </div>
-        <div class="path">
-          <button class="action" type="submit" name="toggle-path">-</button><code>Path</code><code>=</code
-          ><input type="text" name="path" value="/" /><code>;</code>
-        </div>
-        <div class="httponly">
-          <button class="action" type="submit" name="toggle-httponly">-</button><code>HttpOnly</code><code>;</code>
-        </div>
-        <div class="samesite">
-          <button class="action" type="submit" name="toggle-samesite">-</button><code>SameSite</code><code>=</code>
-          <select name="samesite">
-            <option value="Lax">Lax</option>
-            <option value="Strict">Strict</option>
-            <option value="None">None</option>
-          </select>
+        {ATTRIBUTE_ROWS.map((attr) => <div class={attr.key}>
+          <button class="action" type="button" data-toggle={attr.key} aria-label={`Remove ${attr.label} attribute`}>
+            -
+          </button>
+          <code>{attr.label}</code>
+          {attr.kind !== "flag" && <code>=</code>}
+          {attr.kind === "text" && (
+            <input
+              type="text"
+              name={attr.key}
+              value={attr.defaultValue}
+              aria-label={`${attr.label} value (active)`}
+              autocomplete="off"
+            />
+          )}
+          {attr.kind === "number" && (
+            <input
+              type="number"
+              name={attr.key}
+              min={attr.min}
+              value={attr.defaultValue}
+              aria-label={`${attr.label} value (active)`}
+              autocomplete="off"
+            />
+          )}
+          {attr.kind === "select" && <select
+            name={attr.key}
+            aria-label={`${attr.label} value (active)`}
+            autocomplete="off"
+          >
+            {attr.options?.map((opt) => <option value={opt}>{opt}</option>)}
+          </select>}
           <code>;</code>
-        </div>
-        <div class="maxage">
-          <button class="action" type="submit" name="toggle-maxage">-</button><code>Max-Age</code><code>=</code
-          ><input type="number" name="maxage" min="0" value="604800" /><code>;</code>
-        </div>
-        <div class="expires">
-          <button class="action" type="submit" name="toggle-expires">-</button><code>Expires</code><code>=</code
-          ><input type="text" name="expires" value="Tue, 02 Apr 2024 23:06:42 GMT" /><code>;</code>
-        </div>
+        </div>)}
       </form>
     </section>
+
     <section class="ingredients">
       <h2>Available ingredients</h2>
-      <form class="cookie-attributes">
+      <form class="cookie-attributes" autocomplete="off">
         <div class="prefix">
-          <button class="action" type="submit" name="toggle-prefix">+</button
-          ><select name="prefix">
-            <option value="__Host-">__Host-</option>
-            <option value="__Secure-">__Secure-</option>
+          <button class="action" type="button" data-toggle="prefix" aria-label="Add cookie prefix">+</button
+          ><select name="prefix" aria-label="Available cookie name prefix" autocomplete="off">
+            {PREFIX_OPTIONS.map((opt) => <option value={opt}>{opt}</option>)}
           </select>
         </div>
-        <div class="secure">
-          <button class="action" type="submit" name="toggle-secure">+</button><code>Secure</code><code>;</code>
-        </div>
-        <div class="domain">
-          <button class="action" type="submit" name="toggle-domain">+</button><code>Domain</code><code>=</code
-          ><input type="text" name="domain" value="localhost" /><code>;</code>
-        </div>
-        <div class="path">
-          <button class="action" type="submit" name="toggle-path">+</button><code>Path</code><code>=</code
-          ><input type="text" name="path" value="/" /><code>;</code>
-        </div>
-        <div class="httponly">
-          <button class="action" type="submit" name="toggle-httponly">+</button><code>HttpOnly</code><code>;</code>
-        </div>
-        <div class="samesite">
-          <button class="action" type="submit" name="toggle-samesite">+</button><code>SameSite</code><code>=</code>
-          <select name="samesite">
-            <option value="Lax">Lax</option>
-            <option value="Strict">Strict</option>
-            <option value="None">None</option>
-          </select>
+        {ATTRIBUTE_ROWS.map((attr) => <div class={attr.key}>
+          <button class="action" type="button" data-toggle={attr.key} aria-label={`Add ${attr.label} attribute`}>
+            +
+          </button>
+          <code>{attr.label}</code>
+          {attr.kind !== "flag" && <code>=</code>}
+          {attr.kind === "text" && (
+            <input
+              type="text"
+              name={attr.key}
+              value={attr.defaultValue}
+              aria-label={`${attr.label} value (available)`}
+              autocomplete="off"
+            />
+          )}
+          {attr.kind === "number" && (
+            <input
+              type="number"
+              name={attr.key}
+              min={attr.min}
+              value={attr.defaultValue}
+              aria-label={`${attr.label} value (available)`}
+              autocomplete="off"
+            />
+          )}
+          {attr.kind === "select" && <select
+            name={attr.key}
+            aria-label={`${attr.label} value (available)`}
+            autocomplete="off"
+          >
+            {attr.options?.map((opt) => <option value={opt}>{opt}</option>)}
+          </select>}
           <code>;</code>
-        </div>
-        <div class="maxage">
-          <button class="action" type="submit" name="toggle-maxage">+</button><code>Max-Age</code><code>=</code
-          ><input type="number" name="maxage" min="0" value="604800" /><code>;</code>
-        </div>
-        <div class="expires">
-          <button class="action" type="submit" name="toggle-expires">+</button><code>Expires</code><code>=</code
-          ><input type="text" name="expires" value="Mon, 01 Apr 2024 12:34:56 GMT" /><code>;</code>
-        </div>
+        </div>)}
       </form>
     </section>
   </main>
-  <script is:inline>
-    "use strict";
 
-    class CookieAttr {
-      constructor(name, value, enabled) {
-        this.name = name;
-        this.value = value;
-        this.enabled = enabled;
-      }
-    }
+  <footer>
+    <a href="https://rowan.fyi/">🌐 rowan.fyi</a>
+    <a href="https://bsky.app/profile/rowan.fyi" target="_blank" rel="noopener">🦋 @rowan.fyi</a>
+    <a href="https://mastodon.social/@rowan_m" target="_blank" rel="noopener">🦣 @rowan_m@mastodon.social</a>
+    <a
+      href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/cookie-recipes"
+      target="_blank"
+      rel="noopener"
+      >🐙 Code on GitHub</a
+    >
+  </footer>
 
-    class Cookie {
-      constructor(config) {
-        if (config) {
-          this.config = config;
-        } else {
-          this.config = {
-            prefix: new CookieAttr("prefix", "__Host-", false),
-            name: new CookieAttr("name", "ckname", true),
-            value: new CookieAttr("value", "ckvalue", true),
-            secure: new CookieAttr("Secure", "Secure", false),
-            domain: new CookieAttr("Domain", "", false),
-            path: new CookieAttr("Path", "/", false),
-            httponly: new CookieAttr("HttpOnly", "HttpOnly", false),
-            samesite: new CookieAttr("SameSite", "Lax", false),
-            maxage: new CookieAttr("Max-Age", "604800", false),
-            expires: new CookieAttr("Expires", new Date(Date.now() + 604800).toUTCString(), false),
-          };
-        }
-      }
+  <script>
+    import { CookieModel, isCookieAttrKey } from "./_cookie-model";
 
-      getAttr(name) {
-        return this.config[name].value;
-      }
-
-      setAttr(name, value) {
-        this.config[name].value = value;
-
-        if (this.config[name].enabled) {
-          this.validEnabled(name);
-        } else {
-          this.validDisabled(name);
-        }
-      }
-
-      enableAttr(name) {
-        this.config[name].enabled = true;
-        this.validEnabled(name);
-      }
-
-      validEnabled(name) {
-        switch (name) {
-          case "prefix":
-            if (this.config.prefix.value === "__Host-") {
-              this.config.secure.value = "Secure";
-              this.config.secure.enabled = true;
-              this.config.path.value = "/";
-              this.config.path.enabled = true;
-              this.config.domain.enabled = false;
-            } else if (this.config.prefix.value === "__Secure-") {
-              this.config.secure.value = "Secure";
-              this.config.secure.enabled = true;
-            }
-            break;
-
-          case "samesite":
-            if (this.config.samesite.value === "None") {
-              this.config.secure.value = "Secure";
-              this.config.secure.enabled = true;
-            }
-            break;
-
-          case "path":
-            if (this.config.path.value !== "/" && this.config.prefix.value === "__Host-") {
-              this.config.prefix.enabled = false;
-            }
-            break;
-
-          case "domain":
-            if (this.config.prefix.value === "__Host-") {
-              this.config.prefix.enabled = false;
-            }
-            break;
-
-          default:
-            break;
-        }
-      }
-
-      disableAttr(name) {
-        this.config[name].enabled = false;
-        this.validDisabled(name);
-      }
-
-      validDisabled(name) {
-        switch (name) {
-          case "secure":
-            this.config.prefix.enabled = false;
-
-            if (this.config.samesite.value === "None") {
-              this.config.samesite.enabled = false;
-            }
-            break;
-
-          case "path":
-            if (this.config.prefix.value === "__Host-") {
-              this.config.prefix.enabled = false;
-            }
-            break;
-
-          default:
-            break;
-        }
-      }
-
-      toggleAttr(name) {
-        if (this.config[name].enabled) {
-          this.disableAttr(name);
-        } else {
-          this.enableAttr(name);
-        }
-      }
-    }
-
-    class CookieForm {
-      constructor(cookie, form, matchSet) {
-        this.cookie = cookie;
-        this.form = form;
-        this.enabledClass = matchSet ? "set" : "unset";
-        this.disabledClass = matchSet ? "unset" : "set";
-
-        this.setAttr = this.setAttr.bind(this);
-        this.toggleAttr = this.toggleAttr.bind(this);
-      }
-
-      addListeners() {
-        this.form.addEventListener("input", (e) => {
-          this.setAttr(e.target.name, e.target.value);
-        });
-        this.form.addEventListener("submit", (e) => {
-          e.preventDefault();
-          this.toggleAttr(e.target.name.substring("toggle-".length));
-        });
-      }
-
-      setAttr(name, value) {
-        this.cookie.setAttr(name, value);
-      }
-
-      toggleAttr(name) {
-        this.cookie.toggleAttr(name);
-      }
-
-      updateFromCookie() {
-        for (const [attrName, cookieAttr] of Object.entries(this.cookie.config)) {
-          const attrEl = this.form.querySelector("." + attrName);
-
-          if (attrEl) {
-            if (cookieAttr.enabled) {
-              attrEl.classList.add(this.enabledClass);
-              attrEl.classList.remove(this.disabledClass);
-            } else {
-              attrEl.classList.remove(this.enabledClass);
-              attrEl.classList.add(this.disabledClass);
-            }
-          }
-
-          const valEl = this.form.querySelector(`[name="${attrName}"]`);
-
-          if (valEl) {
-            valEl.value = cookieAttr.value;
-          }
-        }
-      }
-    }
-
-    const cookie = new Cookie();
+    const cookie = new CookieModel();
     cookie.setAttr("prefix", "__Host-");
     cookie.enableAttr("prefix");
     cookie.enableAttr("httponly");
     cookie.setAttr("samesite", "Lax");
     cookie.enableAttr("samesite");
 
-    const addedAttrFormEl = document.querySelector(".cookie-mix .cookie-attributes");
-    const addedAttrForm = new CookieForm(cookie, addedAttrFormEl, true);
-    const availAttrFormEl = document.querySelector(".ingredients .cookie-attributes");
-    const availAttrForm = new CookieForm(cookie, availAttrFormEl, false);
+    const forms: { el: HTMLFormElement; matchSet: boolean }[] = [];
+    const mixForm = document.querySelector<HTMLFormElement>(".cookie-mix .cookie-attributes");
+    const availForm = document.querySelector<HTMLFormElement>(".ingredients .cookie-attributes");
+    if (mixForm) forms.push({ el: mixForm, matchSet: true });
+    if (availForm) forms.push({ el: availForm, matchSet: false });
 
-    addedAttrForm.updateFromCookie();
-    availAttrForm.updateFromCookie();
+    function syncForms(): void {
+      for (const { el, matchSet } of forms) {
+        const enabledClass = matchSet ? "set" : "unset";
+        const disabledClass = matchSet ? "unset" : "set";
 
-    addedAttrFormEl.addEventListener("input", (e) => {
-      addedAttrForm.setAttr(e.target.name, e.target.value);
-      addedAttrForm.updateFromCookie();
-      availAttrForm.updateFromCookie();
-    });
+        for (const [attrName, cookieAttr] of Object.entries(cookie.config)) {
+          const attrEl = el.querySelector<HTMLElement>(`.${attrName}`);
+          if (attrEl) {
+            attrEl.classList.toggle(enabledClass, cookieAttr.enabled);
+            attrEl.classList.toggle(disabledClass, !cookieAttr.enabled);
+          }
 
-    addedAttrFormEl.addEventListener("submit", (e) => {
-      e.preventDefault();
-      addedAttrForm.toggleAttr(e.submitter.name.substring("toggle-".length));
-      addedAttrForm.updateFromCookie();
-      availAttrForm.updateFromCookie();
-    });
+          const valEl = el.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${attrName}"]`);
+          if (valEl && valEl.value !== cookieAttr.value) {
+            valEl.value = cookieAttr.value;
+          }
+        }
+      }
+    }
 
-    availAttrFormEl.addEventListener("input", (e) => {
-      availAttrForm.setAttr(e.target.name, e.target.value);
-      availAttrForm.updateFromCookie();
-      addedAttrForm.updateFromCookie();
-    });
+    for (const { el } of forms) {
+      el.addEventListener("submit", (e) => {
+        e.preventDefault();
+      });
 
-    availAttrFormEl.addEventListener("submit", (e) => {
-      e.preventDefault();
-      availAttrForm.toggleAttr(e.submitter.name.substring("toggle-".length));
-      availAttrForm.updateFromCookie();
-      addedAttrForm.updateFromCookie();
-    });
-  </script></MetaOnlyLayout>
+      el.addEventListener("input", (e) => {
+        const target = e.target;
+        if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
+        if (!isCookieAttrKey(target.name)) return;
+        cookie.setAttr(target.name, target.value);
+        syncForms();
+      });
+
+      el.addEventListener("click", (e) => {
+        const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("button[data-toggle]");
+        const key = btn?.dataset.toggle;
+        if (!key || !isCookieAttrKey(key)) return;
+        cookie.toggleAttr(key);
+        syncForms();
+      });
+    }
+
+    syncForms();
+  </script>
+</MetaOnlyLayout>

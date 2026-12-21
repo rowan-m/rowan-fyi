@@ -6,6 +6,7 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 
 <MetaOnlyLayout title="Musaic Box" description="Provide vibe, receive tune." pubDate="2025-11-12">
   <link
+    slot="head"
     rel="icon"
     href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎵</text></svg>"
   />
@@ -22,7 +23,11 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     body {
       margin: 0;
       padding: 5vh 2rem 2rem 2rem;
-      min-height: 100vh;
+      min-height: 100dvh;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
       background: linear-gradient(135deg, #fdf8e1 0%, #e8dccb 100%);
     }
 
@@ -50,14 +55,21 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     }
 
     a {
-      color: #4a69bb;
-      text-decoration: none;
-      border-bottom: 1px dotted #4a69bb;
+      color: #2e4a8d;
+      text-decoration: underline dotted #2e4a8d 1px;
+      text-underline-offset: 0.15em;
     }
 
     a:hover {
-      color: #2e4a8d;
-      border-bottom: 1px solid #2e4a8d;
+      color: #1c3163;
+      text-decoration: underline solid #1c3163 1px;
+    }
+
+    a:focus-visible,
+    button:focus-visible,
+    input:focus-visible {
+      outline: 3px solid #8b4513;
+      outline-offset: 2px;
     }
 
     label {
@@ -77,7 +89,7 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 
     button {
       background-color: #a8d4c2;
-      color: #5a4a3a;
+      color: #3d3126;
       border: none;
       border-radius: 8px;
       padding: 0.7rem 1.5rem;
@@ -101,7 +113,7 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 
     button:disabled {
       background-color: #e0e0e0;
-      color: #a0a0a0;
+      color: #6b6b6b;
       cursor: not-allowed;
       box-shadow: none;
     }
@@ -113,8 +125,12 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 
     .cog {
       display: inline-block;
-      animation: spin 4s linear infinite;
       font-size: 1.5rem;
+    }
+
+    .error-status {
+      color: #8b1e1e;
+      font-weight: bold;
     }
 
     .hidden {
@@ -140,20 +156,34 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       }
     }
 
-    #playable-status.playing .note {
-      animation: bounce 1.5s infinite ease-in-out;
-    }
+    @media (prefers-reduced-motion: no-preference) {
+      .cog {
+        animation: spin 4s linear infinite;
+      }
 
-    #playable-status.playing .note:nth-child(1) {
-      animation-delay: 0s;
-    }
+      #playable-status.playing .note {
+        animation: bounce 1.5s infinite ease-in-out;
+      }
 
-    #playable-status.playing .note:nth-child(2) {
-      animation-delay: 0.25s;
-    }
+      @supports (animation-delay: calc(sibling-index() * 0.1s)) {
+        #playable-status.playing .note {
+          animation-delay: calc((sibling-index() - 1) * 0.25s);
+        }
+      }
 
-    #playable-status.playing .note:nth-child(3) {
-      animation-delay: 0.5s;
+      @supports not (animation-delay: calc(sibling-index() * 0.1s)) {
+        #playable-status.playing .note:nth-child(1) {
+          animation-delay: 0s;
+        }
+
+        #playable-status.playing .note:nth-child(2) {
+          animation-delay: 0.25s;
+        }
+
+        #playable-status.playing .note:nth-child(3) {
+          animation-delay: 0.5s;
+        }
+      }
     }
 
     dialog {
@@ -163,6 +193,12 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       padding: 1.5rem;
       background-color: #fffef7;
       color: #5a4a3a;
+      max-width: min(28rem, 90vw);
+    }
+
+    dialog:modal,
+    dialog::backdrop {
+      overscroll-behavior: contain;
     }
 
     dialog > div {
@@ -170,6 +206,13 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       flex-direction: column;
       align-items: center;
       gap: 1rem;
+      text-align: center;
+    }
+
+    dialog h2 {
+      margin: 0;
+      font-size: 1.25rem;
+      color: #8b4513;
     }
 
     dialog::backdrop {
@@ -177,113 +220,217 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     }
 
     dialog button {
-      margin-top: 1rem;
+      margin-top: 0.5rem;
       background-color: #d4c2a8;
     }
 
     dialog button:hover:not(:disabled) {
       background-color: #c2b09a;
     }
+
+    .dialog-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      justify-content: center;
+    }
+
+    footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.75rem 1.25rem;
+      margin-top: 2rem;
+      font-size: 0.9rem;
+    }
   </style>
+
   <main>
     <h1>Musaic Box</h1>
     <div>
-      Use <a href="https://developer.chrome.com/docs/ai/get-started">Chrome's built-in AI</a> and{" "}
-      <a href="https://tonejs.github.io/">Tone.js</a> to power a music box.
+      Use{" "}
+      <a href="https://developer.chrome.com/docs/ai/get-started" target="_blank" rel="noopener">Chrome's built-in AI</a
+      >{" "} and <a href="https://tonejs.github.io/" target="_blank" rel="noopener">Tone.js</a> to power a music box.
     </div>
     <div>Enter a vibe and generate.</div>
-    <label> Vibe: <input type="text" name="vibe" /> </label>
+    <label> Vibe: <input type="text" name="vibe" autocomplete="off" /> </label>
     <button type="button" name="generate" disabled>🎶 Generate</button>
     <button type="button" name="playpause" disabled>⏯ Play / pause</button>
-    <div id="generating-status" class="hidden">
-      <span class="cog">⚙</span>
+    <div id="generating-status" class="hidden" role="status" aria-live="polite">
+      <span class="cog" aria-hidden="true">⚙</span>
       Generating your "<span class="chosen-vibe"></span>" tune...
     </div>
-    <div id="playable-status" class="hidden">
-      <span class="note">🎵</span>
-      <span class="note">🎵</span>
-      <span class="note">🎵</span>"<span class="chosen-vibe"></span>" tune <span>generated</span>! Press Play.
+    <div id="playable-status" class="hidden" role="status" aria-live="polite">
+      <span class="note" aria-hidden="true">🎵</span>
+      <span class="note" aria-hidden="true">🎵</span>
+      <span class="note" aria-hidden="true">🎵</span>"<span class="chosen-vibe"></span>" tune <span>generated</span>!
+      Press Play.
     </div>
+    <div id="error-status" class="error-status hidden" role="alert"></div>
   </main>
-  <dialog id="download-status">
+
+  <dialog id="download-status" closedby="any" aria-labelledby="download-dialog-title">
     <div>
+      <h2 id="download-dialog-title">Model download required</h2>
       <div>One-time model download required. Warning: may take a while!</div>
-      <button name="download" disabled>Download model</button>
+      <div class="dialog-actions">
+        <button type="button" name="download" disabled>Download model</button>
+        <form method="dialog">
+          <button type="submit">Cancel</button>
+        </form>
+      </div>
       <output> Downloaded: <span id="download-percent">0.00</span>% </output>
     </div>
   </dialog>
-  <dialog id="not-supported-status">
+
+  <dialog id="not-supported-status" closedby="any" aria-labelledby="not-supported-title">
     <div>
+      <h2 id="not-supported-title">Built-in AI unavailable</h2>
       <div>It looks like the on-device Prompt API is not supported on this device.</div>
       <div>You can still play generated melodies though!</div>
       <form method="dialog">
-        <button>OK</button>
+        <button type="submit">OK</button>
       </form>
     </div>
   </dialog>
 
-  <script type="module">
-    import * as Tone from "https://cdn.jsdelivr.net/npm/tone@15.1.22/+esm";
+  <footer>
+    <a href="https://rowan.fyi/">🌐 rowan.fyi</a>
+    <a href="https://bsky.app/profile/rowan.fyi" target="_blank" rel="noopener">🦋 @rowan.fyi</a>
+    <a href="https://mastodon.social/@rowan_m" target="_blank" rel="noopener">🦣 @rowan_m@mastodon.social</a>
+    <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/musaic-box" target="_blank" rel="noopener"
+      >🐙 Code on GitHub</a
+    >
+  </footer>
+
+  <script>
+    import { buildSchedule, parseNotesParam, validateNotes, type MelodyNote } from "./_melody";
+
+    interface LanguageModelDownloadEvent extends Event {
+      loaded: number;
+    }
+
+    interface LanguageModelSession {
+      prompt(input: string, options?: { responseConstraint?: { schema: Record<string, unknown> } }): Promise<string>;
+    }
+
+    interface LanguageModelAPI {
+      availability(options: {
+        expectedInputs: { type: string; languages: string[] }[];
+        expectedOutputs: { type: string; languages: string[] }[];
+      }): Promise<"available" | "downloadable" | "downloading" | "unavailable">;
+      create(options: {
+        monitor?: (m: EventTarget) => void;
+        initialPrompts: { role: string; content: string }[];
+        expectedInputs: { type: string; languages: string[] }[];
+        expectedOutputs: { type: string; languages: string[] }[];
+      }): Promise<LanguageModelSession>;
+    }
+
+    interface ToneTransport {
+      state: string;
+      position: number;
+      start(): void;
+      stop(): void;
+    }
+
+    interface TonePartInstance {
+      loop: boolean;
+      loopEnd: number;
+      start(time: number): TonePartInstance;
+      stop(): void;
+      dispose(): void;
+    }
+
+    interface ToneSynthInstance {
+      chain(...nodes: unknown[]): void;
+      triggerAttackRelease(note: string, duration: number, time: number): void;
+    }
+
+    interface ToneModule {
+      start(): Promise<void>;
+      getDestination(): unknown;
+      getTransport(): ToneTransport;
+      FMSynth: new (opts: Record<string, unknown>) => ToneSynthInstance;
+      EQ3: new (opts: Record<string, unknown>) => unknown;
+      PingPongDelay: new (delayTime: string, feedback: number) => { wet: { value: number } };
+      Reverb: new (opts: Record<string, unknown>) => unknown;
+      Part: new (
+        callback: (time: number, value: { note: string; duration: number }) => void,
+        events: { time: number; note: string; duration: number }[],
+      ) => TonePartInstance;
+    }
+
     const SYSTEM_PROMPT = `
 You are a clever, playful, and novel music composer who creates original short tunes based on a suggested vibe or mood from the user.
 
-You provide your output as JSON specifying the note in scientific pitch notation, and its duration in seconds.
+You provide your output as JSON specifying the note in scientific pitch notation, and its duration in seconds as a number.
 
 Look at the example lines to understand the format for individual notes:
-{ "note": "F4", "duration": ".5" }
-Plays F in the 4 octave for a half of a second.
+{ "note": "F4", "duration": 0.5 }
+Plays F in the 4th octave for half a second.
 
-{ "note": "D#1", "duration": "1" }
-Plays D sharp in the first octave for one second.
+{ "note": "D#4", "duration": 1 }
+Plays D sharp in the 4th octave for one second.
 
-{ "note": "Fb2", "duration": ".25" }
-Plays F flat in the second octave for a quarter second.
+{ "note": "Fb2", "duration": 0.25 }
+Plays F flat in the 2nd octave for a quarter second.
 
 A valid note matches the regular expression ^[A-G][#b]?[2-9]$
 Start with a letter from "A", "B", "C", "D", "E", "F", or "G". Then an optional "#" for sharp notes or "b" for flat notes. End with a number from 2-9 for the octave.
 
 Your tune should be approximately 20 notes or fewer.`;
 
-    const playableStatus = document.querySelector("#playable-status");
-    const generatingStatus = document.querySelector("#generating-status");
-    const chosenVibeText = document.querySelectorAll(".chosen-vibe");
-    const playPauseButt = document.querySelector('button[name="playpause"]');
-    const generateButt = document.querySelector('button[name="generate"]');
-    const downloadDialog = document.querySelector("#download-status");
-    const downloadButt = document.querySelector('button[name="download"]');
-    const downloadPercent = document.querySelector("#download-percent");
-    const notSupportedDialog = document.querySelector("#not-supported-status");
-    let synth, part, model;
+    const playableStatus = document.querySelector<HTMLElement>("#playable-status");
+    const generatingStatus = document.querySelector<HTMLElement>("#generating-status");
+    const errorStatus = document.querySelector<HTMLElement>("#error-status");
+    const chosenVibeText = document.querySelectorAll<HTMLElement>(".chosen-vibe");
+    const vibeInput = document.querySelector<HTMLInputElement>('input[name="vibe"]');
+    const playPauseButt = document.querySelector<HTMLButtonElement>('button[name="playpause"]');
+    const generateButt = document.querySelector<HTMLButtonElement>('button[name="generate"]');
+    const downloadDialog = document.querySelector<HTMLDialogElement>("#download-status");
+    const downloadButt = document.querySelector<HTMLButtonElement>('button[name="download"]');
+    const downloadPercent = document.querySelector<HTMLElement>("#download-percent");
+    const notSupportedDialog = document.querySelector<HTMLDialogElement>("#not-supported-status");
 
-    playPauseButt.addEventListener("click", playMusic);
-    generateButt.addEventListener("click", generate);
+    let toneLib: ToneModule | null = null;
+    let synth: ToneSynthInstance | null = null;
+    let part: TonePartInstance | null = null;
+    let model: LanguageModelSession | null = null;
+    let currentNotes: MelodyNote[] | null = null;
 
-    const modelSupported = "LanguageModel" in self;
-    if (!modelSupported) {
-      notSupportedDialog.showModal();
-    } else {
-      const modelAvailability = await LanguageModel.availability({
-        expectedInputs: [{ type: "text", languages: ["en"] }],
-        expectedOutputs: [{ type: "text", languages: ["en"] }],
-      });
-
-      console.log("Model availability: ", modelAvailability);
-
-      if (modelAvailability === "downloading") {
-        downloadDialog.showModal();
-        createModel();
-      }
-
-      if (modelAvailability === "downloadable") {
-        downloadDialog.showModal();
-        downloadButt.addEventListener("click", createModel);
-        downloadButt.disabled = false;
-      }
-
-      if (modelAvailability === "available") {
-        createModel();
-      }
+    function showError(message: string): void {
+      if (!errorStatus) return;
+      errorStatus.textContent = message;
+      errorStatus.classList.remove("hidden");
     }
+
+    function clearError(): void {
+      if (!errorStatus) return;
+      errorStatus.textContent = "";
+      errorStatus.classList.add("hidden");
+    }
+
+    function addBackdropFallback(dialog: HTMLDialogElement | null): void {
+      if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+      let downOnBackdrop = false;
+      const isOutside = (e: PointerEvent): boolean => {
+        const rect = dialog.getBoundingClientRect();
+        return e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
+      };
+      dialog.addEventListener("pointerdown", (e) => {
+        downOnBackdrop = e.target === dialog && isOutside(e);
+      });
+      dialog.addEventListener("pointerup", (e) => {
+        if (downOnBackdrop && e.target === dialog && isOutside(e)) {
+          dialog.close();
+        }
+        downOnBackdrop = false;
+      });
+    }
+
+    addBackdropFallback(downloadDialog);
+    addBackdropFallback(notSupportedDialog);
 
     const schema = {
       type: "object",
@@ -291,6 +438,7 @@ Your tune should be approximately 20 notes or fewer.`;
         notes: {
           type: "array",
           minItems: 1,
+          maxItems: 64,
           items: {
             type: "object",
             properties: {
@@ -301,158 +449,245 @@ Your tune should be approximately 20 notes or fewer.`;
           },
         },
       },
+      required: ["notes"],
     };
 
-    async function createModel() {
-      generateButt.disabled = true;
-      downloadButt.textContent = "Downloading...";
-      downloadButt.disabled = true;
+    async function ensureAudio(): Promise<ToneModule> {
+      if (!toneLib) {
+        toneLib = (await import(/* @vite-ignore */ "https://cdn.jsdelivr.net/npm/tone@15.1.22/+esm")) as ToneModule;
+      }
+      await toneLib.start();
 
-      model = await LanguageModel.create({
-        monitor(m) {
-          m.addEventListener("downloadprogress", (e) => {
-            const loaded = parseFloat(e.loaded * 100).toFixed(2);
-            downloadPercent.textContent = loaded;
-            if (loaded >= 100) {
-              downloadButt.disabled = true;
-              downloadDialog.close();
-            }
-          });
-        },
-        initialPrompts: [{ role: "system", content: SYSTEM_PROMPT }],
-        expectedInputs: [{ type: "text", languages: ["en"] }],
-        expectedOutputs: [{ type: "text", languages: ["en"] }],
-      });
-      console.log("System prompt: ", SYSTEM_PROMPT);
-      generateButt.disabled = false;
-    }
-
-    async function generate() {
-      const vibe = document.querySelector('input[name="vibe"]').value;
-      generatingStatus.classList.remove("hidden");
-      playableStatus.classList.add("hidden");
-      chosenVibeText.forEach((el) => (el.textContent = vibe));
-      generateButt.disabled = true;
-
-      try {
-        console.log("User prompt: ", `Create a melody based on the vibe: ${vibe}`);
-        const result = await model.prompt(`Create a melody based on the vibe: ${vibe}`, {
-          responseConstraint: { schema },
+      if (!synth) {
+        synth = new toneLib.FMSynth({
+          harmonicity: 3.5,
+          modulationIndex: 15,
+          detune: 2400,
+          envelope: {
+            attack: 0.001,
+            decay: 1.4,
+            sustain: 0,
+            release: 1.4,
+          },
+          modulationEnvelope: {
+            attack: 0.002,
+            decay: 0.8,
+            sustain: 0,
+            release: 0.8,
+          },
         });
-        const generated = JSON.parse(result);
-        console.log("Generated notes: ", generated.notes);
-        const notes = generated.notes;
 
-        const url = new URL(window.location);
-        url.searchParams.set("vibe", vibe);
-        url.searchParams.set("notes", JSON.stringify(notes));
-        window.history.pushState({}, "", url);
+        const eq = new toneLib.EQ3({
+          low: -12,
+          mid: -2,
+          high: 10,
+        });
 
-        scheduleMelody(notes);
-      } catch (error) {
-        console.error("Error generating music:", error);
-        alert("Failed to generate music. See console for details.");
+        const delay = new toneLib.PingPongDelay("16n", 0.1);
+        delay.wet.value = 0.05;
+
+        const reverb = new toneLib.Reverb({
+          decay: 0.6,
+          wet: 0.15,
+        });
+
+        synth.chain(eq, delay, reverb, toneLib.getDestination());
       }
 
-      generatingStatus.classList.add("hidden");
-      playableStatus.classList.remove("hidden");
-      chosenVibeText.forEach((el) => (el.textContent = vibe));
-      playPauseButt.disabled = false;
-      generateButt.disabled = false;
+      return toneLib;
     }
 
-    function scheduleMelody(notes) {
+    function scheduleCurrentMelody(Tone: ToneModule): void {
+      if (!synth || !currentNotes) return;
       if (part) {
         part.stop();
         part.dispose();
+        part = null;
       }
 
-      let currentTime = 0;
-      const partNotes = notes.map((note) => {
-        const noteEvent = {
-          time: currentTime,
-          note: note.note,
-          duration: note.duration,
-        };
-        currentTime += parseFloat(note.duration);
-        return noteEvent;
-      });
-
+      const { events, loopEnd } = buildSchedule(currentNotes);
+      const activeSynth = synth;
       part = new Tone.Part((time, value) => {
-        synth.triggerAttackRelease(value.note, value.duration, time);
-      }, partNotes).start(0);
+        activeSynth.triggerAttackRelease(value.note, value.duration, time);
+      }, events).start(0);
 
       part.loop = true;
-      part.loopEnd = currentTime + 1;
+      part.loopEnd = loopEnd;
     }
 
-    function playMusic() {
-      if (Tone.getTransport().state !== "started") {
-        Tone.getTransport().start();
-        playableStatus.classList.add("playing");
-      } else {
-        Tone.getTransport().stop();
-        Tone.getTransport().position = 0;
-        playableStatus.classList.remove("playing");
+    function stopPlayback(): void {
+      if (toneLib && toneLib.getTransport().state === "started") {
+        toneLib.getTransport().stop();
+        toneLib.getTransport().position = 0;
       }
+      playableStatus?.classList.remove("playing");
     }
 
-    async function init() {
-      synth = new Tone.FMSynth({
-        harmonicity: 3.5,
-        modulationIndex: 15,
-        detune: 2400,
-        envelope: {
-          attack: 0.001,
-          decay: 1.4,
-          sustain: 0,
-          release: 1.4,
-        },
-        modulationEnvelope: {
-          attack: 0.002,
-          decay: 0.8,
-          sustain: 0,
-          release: 0.8,
-        },
+    function setLoadedMelody(vibe: string, notes: MelodyNote[]): void {
+      stopPlayback();
+      currentNotes = notes;
+      if (toneLib && synth) {
+        scheduleCurrentMelody(toneLib);
+      }
+      chosenVibeText.forEach((el) => {
+        el.textContent = vibe;
       });
+      generatingStatus?.classList.add("hidden");
+      playableStatus?.classList.remove("hidden");
+      if (playPauseButt) playPauseButt.disabled = false;
+    }
 
-      const eq = new Tone.EQ3({
-        low: -12,
-        mid: -2,
-        high: 10,
-      });
-
-      const delay = new Tone.PingPongDelay("16n", 0.1);
-      delay.wet.value = 0.05;
-
-      const reverb = new Tone.Reverb({
-        decay: 0.6,
-        wet: 0.15,
-      });
-
-      synth.chain(eq, delay, reverb, Tone.getDestination());
-
+    function loadFromUrl(): void {
+      clearError();
       const urlParams = new URLSearchParams(window.location.search);
       const vibeParam = urlParams.get("vibe");
       const notesParam = urlParams.get("notes");
 
-      if (vibeParam && notesParam) {
-        document.querySelector('input[name="vibe"]').value = vibeParam;
-        try {
-          const notes = JSON.parse(notesParam);
-          scheduleMelody(notes);
-          generatingStatus.classList.add("hidden");
-          playableStatus.classList.remove("hidden");
-          chosenVibeText.forEach((el) => (el.textContent = vibeParam));
-          playPauseButt.disabled = false;
-        } catch (error) {
-          console.error("Error parsing notes from URL:", error);
-          alert("Could not load melody from URL. See console for details.");
+      if (!vibeParam || !notesParam) {
+        return;
+      }
+
+      if (vibeInput) vibeInput.value = vibeParam;
+      const notes = parseNotesParam(notesParam);
+      if (!notes) {
+        showError("Could not load melody from URL: invalid notes format.");
+        return;
+      }
+
+      setLoadedMelody(vibeParam, notes);
+    }
+
+    async function createModel(): Promise<void> {
+      const lm = (self as unknown as { LanguageModel?: LanguageModelAPI }).LanguageModel;
+      if (!lm) return;
+
+      if (generateButt) generateButt.disabled = true;
+      if (downloadButt) {
+        downloadButt.textContent = "Downloading...";
+        downloadButt.disabled = true;
+      }
+      clearError();
+
+      try {
+        model = await lm.create({
+          monitor(m) {
+            m.addEventListener("downloadprogress", (ev) => {
+              const progressEvent = ev as LanguageModelDownloadEvent;
+              const pct = progressEvent.loaded * 100;
+              if (downloadPercent) downloadPercent.textContent = pct.toFixed(2);
+              if (pct >= 100) {
+                if (downloadButt) downloadButt.disabled = true;
+                downloadDialog?.close();
+              }
+            });
+          },
+          initialPrompts: [{ role: "system", content: SYSTEM_PROMPT }],
+          expectedInputs: [{ type: "text", languages: ["en"] }],
+          expectedOutputs: [{ type: "text", languages: ["en"] }],
+        });
+        if (generateButt) generateButt.disabled = false;
+      } catch {
+        downloadDialog?.close();
+        if (downloadButt) {
+          downloadButt.textContent = "Download model";
+          downloadButt.disabled = false;
         }
+        showError("Failed to initialize the on-device AI model.");
       }
     }
 
-    (async () => {
-      init();
-    })();
-  </script></MetaOnlyLayout>
+    async function generate(): Promise<void> {
+      if (!model) {
+        showError("The AI model is not ready yet.");
+        return;
+      }
+
+      const vibe = vibeInput?.value.trim() ?? "";
+      clearError();
+      stopPlayback();
+      generatingStatus?.classList.remove("hidden");
+      playableStatus?.classList.add("hidden");
+      chosenVibeText.forEach((el) => {
+        el.textContent = vibe;
+      });
+      if (generateButt) generateButt.disabled = true;
+
+      try {
+        const result = await model.prompt(`Create a melody based on the vibe: ${vibe}`, {
+          responseConstraint: { schema },
+        });
+        const generated = JSON.parse(result) as { notes?: unknown };
+        const notes = validateNotes(generated.notes);
+        if (!notes) {
+          throw new Error("Model returned invalid melody notes.");
+        }
+
+        const url = new URL(window.location.href);
+        url.searchParams.set("vibe", vibe);
+        url.searchParams.set("notes", JSON.stringify(notes));
+        window.history.pushState({}, "", url);
+
+        setLoadedMelody(vibe, notes);
+      } catch {
+        showError("Failed to generate a valid melody. Please try another vibe.");
+      } finally {
+        generatingStatus?.classList.add("hidden");
+        if (generateButt) generateButt.disabled = false;
+      }
+    }
+
+    async function playMusic(): Promise<void> {
+      if (!currentNotes) return;
+      clearError();
+      try {
+        const Tone = await ensureAudio();
+        if (Tone.getTransport().state !== "started") {
+          scheduleCurrentMelody(Tone);
+          Tone.getTransport().start();
+          playableStatus?.classList.add("playing");
+        } else {
+          stopPlayback();
+        }
+      } catch {
+        showError("Unable to start audio playback.");
+      }
+    }
+
+    async function initPromptApi(): Promise<void> {
+      const lm = (self as unknown as { LanguageModel?: LanguageModelAPI }).LanguageModel;
+      if (!lm) {
+        notSupportedDialog?.showModal();
+        return;
+      }
+
+      try {
+        const modelAvailability = await lm.availability({
+          expectedInputs: [{ type: "text", languages: ["en"] }],
+          expectedOutputs: [{ type: "text", languages: ["en"] }],
+        });
+
+        if (modelAvailability === "unavailable") {
+          notSupportedDialog?.showModal();
+        } else if (modelAvailability === "downloading") {
+          downloadDialog?.showModal();
+          await createModel();
+        } else if (modelAvailability === "downloadable") {
+          downloadDialog?.showModal();
+          downloadButt?.addEventListener("click", () => void createModel(), { once: true });
+          if (downloadButt) downloadButt.disabled = false;
+        } else if (modelAvailability === "available") {
+          await createModel();
+        }
+      } catch {
+        notSupportedDialog?.showModal();
+      }
+    }
+
+    playPauseButt?.addEventListener("click", () => void playMusic());
+    generateButt?.addEventListener("click", () => void generate());
+    window.addEventListener("popstate", loadFromUrl);
+
+    loadFromUrl();
+    void initPromptApi();
+  </script>
+</MetaOnlyLayout>

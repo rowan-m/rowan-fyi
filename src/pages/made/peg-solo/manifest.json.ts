@@ -4,8 +4,6 @@ import screenshot from "./assets/play-peg-solitaire-screenshot.png";
 
 export const prerender = true;
 
-const assetSrc = (asset: string | { src: string }): string => (typeof asset === "string" ? asset : asset.src);
-
 export const GET: APIRoute = () => {
   const manifest = {
     background_color: "#f0f8ff",
@@ -21,17 +19,19 @@ export const GET: APIRoute = () => {
     theme_color: "#4682b4",
     icons: [
       {
-        src: assetSrc(catGrin),
-        sizes: "534x534",
+        src: catGrin.src,
+        sizes: `${catGrin.width}x${catGrin.height}`,
         type: "image/png",
+        purpose: "any",
       },
     ],
     categories: ["games", "puzzle"],
     screenshots: [
       {
-        src: assetSrc(screenshot),
-        sizes: "1920x960",
+        src: screenshot.src,
+        sizes: `${screenshot.width}x${screenshot.height}`,
         type: "image/png",
+        form_factor: "wide",
       },
     ],
     shortcuts: [],

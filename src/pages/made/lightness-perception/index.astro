@@ -10,6 +10,7 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
   pubDate="2026-10-02"
 >
   <link
+    slot="head"
     rel="icon"
     href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='0'><stop offset='0' stop-color='%23da0b0b'/><stop offset='1' stop-color='%23daa60b'/></linearGradient></defs><rect width='100' height='100' fill='url(%23g)'/></svg>"
   />
@@ -147,8 +148,14 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       cursor: grabbing;
     }
 
-    .stage.is-animating .gradient-layer.fg {
-      animation: oscillate 8s ease-in-out infinite;
+    @media (prefers-reduced-motion: no-preference) {
+      .stage.is-animating .gradient-layer.fg {
+        animation: oscillate 8s ease-in-out infinite;
+      }
+
+      .pointing-finger {
+        animation: finger-nudge 1.6s ease-in-out infinite;
+      }
     }
 
     @keyframes oscillate {
@@ -190,7 +197,6 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 
     .pointing-finger {
       font-size: 2.2rem;
-      animation: finger-nudge 1.6s ease-in-out infinite;
       filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.7));
       user-select: none;
     }
@@ -469,13 +475,7 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
         </div>
 
         <button type="button" id="reset-btn" class="btn"><span aria-hidden="true">🔁</span> Reset</button>
-        <button
-          type="button"
-          id="animate-btn"
-          class="btn btn-animate"
-          title="Toggle horizontal animation"
-          aria-label="Toggle horizontal animation"
-        >
+        <button type="button" id="animate-btn" class="btn btn-animate" title="Toggle horizontal animation">
           <span id="anim-icon" aria-hidden="true">▶️</span>
           <span id="anim-label">Auto-play</span>
         </button>
@@ -493,61 +493,54 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
   </main>
 
   <footer class="app-footer">
+    <a href="https://rowan.fyi/">🌐 rowan.fyi</a>
+    <a href="https://bsky.app/profile/rowan.fyi" target="_blank" rel="noopener">🦋 @rowan.fyi</a>
+    <a href="https://mastodon.social/@rowan_m" target="_blank" rel="noopener">🦣 @rowan_m@mastodon.social</a>
     <a
       href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/lightness-perception"
       target="_blank"
       rel="noopener"
-      ><span aria-hidden="true">🧑‍💻</span> Code</a
-    >
-    <a href="https://rowan.fyi" target="_blank" rel="noopener" aria-label="Website rowan.fyi"
-      ><span aria-hidden="true">🌐</span> rowan.fyi</a
-    >
-    <a href="https://bsky.app/profile/rowan.fyi" target="_blank" rel="noopener" aria-label="Bluesky profile rowan.fyi"
-      ><span aria-hidden="true">🦋</span> rowan.fyi</a
-    >
-    <a
-      href="https://mastodon.social/@rowan_m"
-      target="_blank"
-      rel="noopener"
-      aria-label="Mastodon profile rowan_m@mastodon.social"
-      ><span aria-hidden="true">🦣</span> rowan_m</a
+      >🐙 Code on GitHub</a
     >
   </footer>
 
   <script>
-    import { isValidHex } from "./_illusion-math";
+    import { normalizeHex } from "./_illusion-math";
 
     const DEFAULT_START = "#da0b0b";
     const DEFAULT_END = "#daa60b";
     const PADDING = 16;
+    const ANIMATING_CLASS = "is-animating";
 
     let isDragging = false;
+    let currentOffsetPx = 0;
 
     const stage = document.getElementById("stage");
     const square = document.getElementById("square");
     const hintGuide = document.getElementById("hint-guide");
-    const colorStart = document.getElementById("color-start");
-    const colorEnd = document.getElementById("color-end");
+    const colorStart = document.getElementById("color-start") as HTMLInputElement | null;
+    const colorEnd = document.getElementById("color-end") as HTMLInputElement | null;
     const swapBtn = document.getElementById("swap-btn");
     const resetBtn = document.getElementById("reset-btn");
     const animateBtn = document.getElementById("animate-btn");
     const animIcon = document.getElementById("anim-icon");
     const animLabel = document.getElementById("anim-label");
-    const presetChips = document.querySelectorAll(".preset-chip");
+    const presetChips = document.querySelectorAll<HTMLButtonElement>(".preset-chip");
 
-    function getSquareSize() {
+    function getSquareSize(): number {
       return Math.min(Math.max(60, window.innerWidth * 0.12), 110);
     }
 
-    function getMaxOffset() {
+    function getMaxOffset(): number {
       if (!stage) return 0;
       return Math.max(0, stage.getBoundingClientRect().width / 2 - getSquareSize() / 2 - PADDING);
     }
 
-    function updateOffset(offset) {
+    function updateOffset(offset: number): void {
       if (!stage) return;
       const maxOffset = getMaxOffset();
       const clamped = Math.min(Math.max(offset, -maxOffset), maxOffset);
+      currentOffsetPx = clamped;
       stage.style.setProperty("--offset", `${clamped}px`);
 
       if (square) {
@@ -563,61 +556,74 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       }
     }
 
-    function dismissHint() {
+    function dismissHint(): void {
       hintGuide?.classList.add("hidden");
     }
 
-    function showHint() {
+    function showHint(): void {
       hintGuide?.classList.remove("hidden");
     }
 
-    function stopAnimation() {
-      if (!stage?.classList.contains("is-animating")) return;
+    function stopAnimation(): void {
+      if (!stage?.classList.contains(ANIMATING_CLASS)) return;
       if (square) {
         const matrix = new DOMMatrix(window.getComputedStyle(square).transform);
         updateOffset(matrix.m41);
       }
-      stage.classList.remove("is-animating");
+      stage.classList.remove(ANIMATING_CLASS);
       if (animIcon) animIcon.textContent = "▶️";
       if (animLabel) animLabel.textContent = "Auto-play";
     }
 
-    function startAnimation() {
+    function startAnimation(): void {
       if (!stage) return;
       dismissHint();
       stage.style.removeProperty("--offset");
-      stage.classList.add("is-animating");
+      stage.classList.add(ANIMATING_CLASS);
       if (animIcon) animIcon.textContent = "⏸️";
       if (animLabel) animLabel.textContent = "Pause";
     }
 
-    function setPositionFromClientX(clientX) {
+    function setPositionFromClientX(clientX: number): void {
       if (!stage) return;
       const rect = stage.getBoundingClientRect();
       updateOffset(clientX - rect.left - rect.width / 2);
     }
 
-    // Pointer events for dragging
+    // Pointer events for dragging with pointer capture scoped to stage
     stage?.addEventListener("pointerdown", (e) => {
       dismissHint();
       stopAnimation();
       isDragging = true;
+      stage.setPointerCapture(e.pointerId);
       square?.classList.add("is-dragging");
       setPositionFromClientX(e.clientX);
     });
 
-    window.addEventListener("pointermove", (e) => {
+    stage?.addEventListener("pointermove", (e) => {
       if (isDragging) setPositionFromClientX(e.clientX);
     });
 
-    const onPointerEnd = () => {
+    const onPointerEnd = (e: PointerEvent): void => {
       if (!isDragging) return;
       isDragging = false;
+      if (stage?.hasPointerCapture(e.pointerId)) {
+        stage.releasePointerCapture(e.pointerId);
+      }
       square?.classList.remove("is-dragging");
     };
 
-    window.addEventListener("pointerup", onPointerEnd);
-    window.addEventListener("pointercancel", onPointerEnd);
+    stage?.addEventListener("pointerup", onPointerEnd);
+    stage?.addEventListener("pointercancel", onPointerEnd);
+
+    if (stage && typeof ResizeObserver !== "undefined") {
+      const resizeObserver = new ResizeObserver(() => {
+        if (!stage.classList.contains(ANIMATING_CLASS)) {
+          updateOffset(currentOffsetPx);
+        }
+      });
+      resizeObserver.observe(stage);
+    }
 
     // Keyboard navigation
     square?.addEventListener("keydown", (e) => {
@@ -647,46 +653,53 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     });
 
     // Color gradient controls
-    function setColors(start, end, updateUrl = true) {
-      if (colorStart) colorStart.value = start;
-      if (colorEnd) colorEnd.value = end;
-      document.documentElement.style.setProperty("--color-start", start);
-      document.documentElement.style.setProperty("--color-end", end);
+    function setColors(start: string, end: string, updateUrl = true): void {
+      const normalizedStart = normalizeHex(start) ?? DEFAULT_START;
+      const normalizedEnd = normalizeHex(end) ?? DEFAULT_END;
 
-      const lowerStart = start.toLowerCase();
-      const lowerEnd = end.toLowerCase();
+      if (colorStart) colorStart.value = normalizedStart;
+      if (colorEnd) colorEnd.value = normalizedEnd;
+      document.documentElement.style.setProperty("--color-start", normalizedStart);
+      document.documentElement.style.setProperty("--color-end", normalizedEnd);
+
       presetChips.forEach((chip) => {
         const matches =
-          chip.dataset.start?.toLowerCase() === lowerStart && chip.dataset.end?.toLowerCase() === lowerEnd;
+          chip.dataset.start?.toLowerCase() === normalizedStart && chip.dataset.end?.toLowerCase() === normalizedEnd;
         chip.classList.toggle("active", matches);
       });
 
       if (updateUrl) {
         const url = new URL(window.location.href);
-        if (lowerStart === DEFAULT_START && lowerEnd === DEFAULT_END) {
+        if (normalizedStart === DEFAULT_START && normalizedEnd === DEFAULT_END) {
           url.searchParams.delete("start");
           url.searchParams.delete("end");
         } else {
-          url.searchParams.set("start", start);
-          url.searchParams.set("end", end);
+          url.searchParams.set("start", normalizedStart);
+          url.searchParams.set("end", normalizedEnd);
         }
         window.history.replaceState({}, "", url.toString());
       }
     }
 
-    colorStart?.addEventListener("input", (e) => {
+    colorStart?.addEventListener("input", () => {
       dismissHint();
-      setColors(e.target.value, colorEnd.value);
+      if (colorStart && colorEnd) {
+        setColors(colorStart.value, colorEnd.value);
+      }
     });
 
-    colorEnd?.addEventListener("input", (e) => {
+    colorEnd?.addEventListener("input", () => {
       dismissHint();
-      setColors(colorStart.value, e.target.value);
+      if (colorStart && colorEnd) {
+        setColors(colorStart.value, colorEnd.value);
+      }
     });
 
     swapBtn?.addEventListener("click", () => {
       dismissHint();
-      setColors(colorEnd.value, colorStart.value);
+      if (colorStart && colorEnd) {
+        setColors(colorEnd.value, colorStart.value);
+      }
     });
 
     resetBtn?.addEventListener("click", () => {
@@ -696,7 +709,7 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     });
 
     animateBtn?.addEventListener("click", () => {
-      if (stage?.classList.contains("is-animating")) {
+      if (stage?.classList.contains(ANIMATING_CLASS)) {
         stopAnimation();
       } else {
         startAnimation();
@@ -718,7 +731,9 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     const urlParams = new URLSearchParams(window.location.search);
     const paramStart = urlParams.get("start");
     const paramEnd = urlParams.get("end");
-    if (paramStart && paramEnd && isValidHex(paramStart) && isValidHex(paramEnd)) {
-      setColors(paramStart, paramEnd, false);
+    const normalizedParamStart = paramStart ? normalizeHex(paramStart) : null;
+    const normalizedParamEnd = paramEnd ? normalizeHex(paramEnd) : null;
+    if (normalizedParamStart && normalizedParamEnd) {
+      setColors(normalizedParamStart, normalizedParamEnd, false);
     }
   </script></MetaOnlyLayout>

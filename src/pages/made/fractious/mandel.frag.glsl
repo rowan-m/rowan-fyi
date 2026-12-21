@@ -112,10 +112,6 @@ float rand(vec2 co) {
   return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
 }
 
-vec2 complexMul(vec2 a, vec2 b) {
-  return vec2(a.x * b.x -  a.y * b.y, a.x * b.y + a.y * b.x);
-}
-
 // double complex multiplication
 vec4 dcMul(vec4 a, vec4 b) {
   return vec4(
@@ -143,27 +139,7 @@ vec4 dcSet(vec2 a, vec2 ad) {
 
 // Multiply double-complex with double
 vec4 dcMul(vec4 a, vec2 b) {
-  return vec4(mul(a.xy,b),mul(a.wz,b));
-}
-
-vec3 inigoColor(vec2 coord, int iterations, int j, vec4 dZ) {
-  if (j < iterations) {
-    float dotZZ = dZ.x*dZ.x+dZ.z*dZ.z; // extract high part
-    // float falloff = exp(-dot(coord,coord)/(1.0+0.2*rand(coord)));
-    float falloff = .996 + 0.06 * rand(coord + dZ.zx);
-    float R = (sin(6.2831*hue) + 1.0)/2.0;
-    float G = (sin(6.2831*(hue+1.5708)) + 1.0)/2.0;
-    float B = (cos(6.2831*hue) + 1.0)/2.0;
-    // The color scheme here is based on one
-    // from the Mandelbrot in Inigo Quilez's Shader Toy:
-    float co = float(j) + 1.0 - log2(.5*log2(dotZZ));
-    co = sqrt(max(0.,co)/256.0);
-    // return falloff*vec3(.5+.5*cos(6.2831*co+R),.5+.5*cos(6.2831*co + G),.5+.5*cos(6.2831*co +B));
-    return vec3(.5+.5*cos(6.2831*co+R),.5+.5*cos(6.2831*co + G),.5+.5*cos(6.2831*co +B));
-  }  else {
-    // Inside
-    return vec3(0.05,0.01,0.02);
-  }
+  return vec4(mul(a.xy, b), mul(a.zw, b));
 }
 
 vec3 varyHue(vec2 coord, int iterations, int j, vec4 dZ) {
@@ -171,21 +147,21 @@ vec3 varyHue(vec2 coord, int iterations, int j, vec4 dZ) {
   vec3 hsv = vec3(hue, 0.25, 0.1);
 
   if (j < iterations) {
-    float dotZZ = dZ.x*dZ.x+dZ.z*dZ.z;
+    float dotZZ = dZ.x * dZ.x + dZ.z * dZ.z;
     float co = float(j) + 1.0 - log2(.5 * log2(dotZZ));
     co = sqrt(max(0.0, co) / 256.0) * huestep;
 
     hsv = vec3(
-      mod(hue + 1.0 + sin(6.2831*co)/2.0, 1.0),
-      .25 + .6*(sin(6.2831*co) + 1.0)/2.0,
-      .1 + .85*(sin(6.2831*co*1.2) + 1.0)/2.0
+      mod(hue + 1.0 + sin(6.2831 * co) / 2.0, 1.0),
+      .25 + .6 * (sin(6.2831 * co) + 1.0) / 2.0,
+      .1 + .85 * (sin(6.2831 * co * 1.2) + 1.0) / 2.0
     );
   }
 
   // Magical HSV to RGB conversion
   vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
   vec3 p = abs(fract(hsv.xxx + K.xyz) * 6.0 - K.www);
-  return falloff*(hsv.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), hsv.y));
+  return falloff * (hsv.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), hsv.y));
 }
 
 vec3 mandelbrotIterateToColor(vec2 coord) {
@@ -198,11 +174,10 @@ vec3 mandelbrotIterateToColor(vec2 coord) {
 
   vec4 dZ = dcSet(vec2(0.0, 0.0));
   int j = iterations;
-  
+
   vec2 maxDist = set(4.0);
 
   for (int i = 0; i <= iterations; i++) {
-    
     if (cmp(dcLength(dZ), maxDist) > 0.0) {
       break;
     }
@@ -210,9 +185,8 @@ vec3 mandelbrotIterateToColor(vec2 coord) {
     dZ = dcAdd(dcMul(dZ, dZ), c);
     j = i;
   }
-  
+
   return varyHue(coord, iterations, j, dZ);
-  // return pow((inigoColor(coord, iterations, j, dZ)).bgr, vec3(1./2.2));
 }
 
 void main(void) {

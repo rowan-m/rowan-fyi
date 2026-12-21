@@ -4,25 +4,24 @@ import icon512 from "./assets/android-chrome-512x512.png";
 
 export const prerender = true;
 
-const assetSrc = (asset: string | { src: string }): string => (typeof asset === "string" ? asset : asset.src);
-
 export const GET: APIRoute = () => {
   const manifest = {
     name: "Not wheely",
     short_name: "NotWheely",
     start_url: "/made/not-wheely/",
+    scope: "/made/not-wheely/",
     icons: [
       {
-        src: assetSrc(icon192),
+        src: icon192.src,
         sizes: "192x192",
         type: "image/png",
-        purpose: "any maskable",
+        purpose: "any",
       },
       {
-        src: assetSrc(icon512),
+        src: icon512.src,
         sizes: "512x512",
         type: "image/png",
-        purpose: "any maskable",
+        purpose: "any",
       },
     ],
     theme_color: "#8a8a8a",

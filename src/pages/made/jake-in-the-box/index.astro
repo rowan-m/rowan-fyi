@@ -6,19 +6,69 @@ import jakeheadImg from "./assets/jakehead.png";
 import jakemouthImg from "./assets/jakemouth.png";
 ---
 
-<MetaOnlyLayout title="Jake in the Box" description="Jake in the Box" pubDate="2019-07-19">
-  <meta name="theme-color" content="firebrick" />
+<MetaOnlyLayout
+  title="Jake in the Box"
+  description="Turn the crank to play Pop Goes the Weasel and pop Jake out of the box using a custom input-knob Web Component and Web Audio."
+  pubDate="2019-07-19"
+>
+  <Fragment slot="head">
+    <meta name="theme-color" content="firebrick" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤡</text></svg>"
+    />
+  </Fragment>
 
   <style is:inline>
     body {
       font-family: monospace;
       background: #f2e880;
-      margin-top: 30vh;
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1rem;
+      box-sizing: border-box;
+      gap: 1rem;
+    }
+
+    .blurb {
+      background: rgba(53, 98, 17, 0.85);
+      border-radius: 0.5rem;
+      max-width: 40rem;
+      width: 100%;
+    }
+
+    h1,
+    p {
+      margin: 0;
+      padding: 0.5rem 0.75rem;
+    }
+
+    h1 {
+      color: #f2e880;
+    }
+
+    p {
+      color: #ffffff;
+    }
+
+    .blurb a {
+      color: #fff6a8;
+    }
+
+    .blurb a:focus-visible,
+    .beep:focus-visible,
+    footer a:focus-visible {
+      outline: 3px solid #1a2a0a;
+      outline-offset: 2px;
     }
 
     .contraption {
       width: 30vh;
-      margin: 0 auto 0 auto;
+      margin: 14vh auto 0;
       display: flex;
       flex-flow: column nowrap;
     }
@@ -29,10 +79,7 @@ import jakemouthImg from "./assets/jakemouth.png";
       height: 30vh;
       transform-origin: center bottom;
       transform: perspective(0) rotateX(-90deg);
-      transition-property: transform;
-      transition-duration: 0.4s;
-      transition-timing-function: ease-out;
-      will-change: transform;
+      transition: transform 0.4s ease-out;
       background: firebrick;
       border: 2vh double darkred;
       border-bottom: 2vh solid darkred;
@@ -82,10 +129,7 @@ import jakemouthImg from "./assets/jakemouth.png";
       margin: auto;
       transform-origin: center bottom;
       transform: translateY(30vh) scale(0.1);
-      transition-property: transform;
-      transition-duration: 0.4s;
-      transition-timing-function: ease-out;
-      will-change: transform;
+      transition: transform 0.4s ease-out;
       z-index: 5;
     }
 
@@ -99,12 +143,6 @@ import jakemouthImg from "./assets/jakemouth.png";
       position: absolute;
       top: -9vh;
       transform-origin: center bottom;
-      animation-name: sway;
-      animation-direction: alternate;
-      animation-iteration-count: infinite;
-      animation-timing-function: ease-in-out;
-      animation-duration: 2s;
-      will-change: transform;
       background: repeating-linear-gradient(15deg, rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0) 5px, gray 5px, gray 10px);
       z-index: 1;
     }
@@ -118,12 +156,6 @@ import jakemouthImg from "./assets/jakemouth.png";
       width: 100%;
       height: 100%;
       transform-origin: center bottom;
-      animation-name: bounce;
-      animation-direction: alternate;
-      animation-iteration-count: infinite;
-      animation-timing-function: ease-in-out;
-      animation-duration: 0.6s;
-      will-change: transform;
       background: repeating-linear-gradient(15deg, rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0) 5px, gray 5px, gray 10px);
       z-index: 1;
     }
@@ -140,16 +172,35 @@ import jakemouthImg from "./assets/jakemouth.png";
     .head > img {
       position: absolute;
       width: 20vh;
+      height: auto;
     }
 
     .jakemouth {
       transform-origin: center bottom;
-      animation-name: talk;
-      animation-direction: alternate;
-      animation-iteration-count: infinite;
-      animation-timing-function: ease-in-out;
-      animation-duration: 0.3s;
-      will-change: transform;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .popout-open .spring {
+        animation: sway 2s ease-in-out infinite alternate;
+        will-change: transform;
+      }
+
+      .popout-open .core {
+        animation: bounce 0.6s ease-in-out infinite alternate;
+        will-change: transform;
+      }
+
+      .popout-open .jakemouth {
+        animation: talk 0.3s ease-in-out infinite alternate;
+        will-change: transform;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .lid,
+      .popout {
+        transition: none;
+      }
     }
 
     input-knob {
@@ -161,18 +212,12 @@ import jakemouthImg from "./assets/jakemouth.png";
       box-shadow: 0 0.5vh 0.5vh rgba(0, 0, 0, 0.5);
     }
 
-    input-knob::part(container) {
-      box-sizing: border-box;
-      background: lightgreen;
-      border: 2vh double forestgreen;
-      border-bottom: 2vh solid forestgreen;
-      border-radius: 100%;
-      width: 15vh;
-      height: 15vh;
+    input-knob:focus-visible {
+      outline: 4px solid darkred;
+      outline-offset: 4px;
     }
 
-    input-knob.fallback > span.fallback {
-      display: block;
+    input-knob::part(container) {
       box-sizing: border-box;
       background: lightgreen;
       border: 2vh double forestgreen;
@@ -216,25 +261,17 @@ import jakemouthImg from "./assets/jakemouth.png";
       background: steelblue;
     }
 
-    .blurb {
-      position: absolute;
-      top: 0.5rem;
-      background: rgba(53, 98, 17, 0.6);
-      margin: 0rem;
+    footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.75rem 1.25rem;
+      padding: 0.5rem 0;
+      font-size: 0.9rem;
     }
 
-    h1,
-    p {
-      margin: 0;
-      padding: 0.5rem;
-    }
-
-    h1 {
-      color: #f2e880;
-    }
-
-    p {
-      color: #eeeeee;
+    footer a {
+      color: #2f4f15;
     }
 
     @keyframes sway {
@@ -265,6 +302,15 @@ import jakemouthImg from "./assets/jakemouth.png";
     }
   </style>
 
+  <section class="blurb">
+    <h1>Jake in the Box</h1>
+    <p class="instructions">
+      Test your sound <button type="button" class="beep">🔊 Little beep</button> and try 🔁 turning the crank (drag or
+      use arrow keys)!
+      <a href="https://dev.to/rowan_m/form-and-function-emm" target="_blank" rel="noopener">📑 Learn more.</a>
+    </p>
+  </section>
+
   <main class="contraption">
     <section class="lid"></section>
     <section class="popout hidden">
@@ -275,8 +321,20 @@ import jakemouthImg from "./assets/jakemouth.png";
               <span class="spring">
                 <span class="core">
                   <span class="head">
-                    <img class="jakehead" src={jakeheadImg.src} alt="Jake head" />
-                    <img class="jakemouth" src={jakemouthImg.src} alt="Jake mouth" />
+                    <img
+                      class="jakehead"
+                      src={jakeheadImg.src}
+                      width={jakeheadImg.width}
+                      height={jakeheadImg.height}
+                      alt="Jake head"
+                    />
+                    <img
+                      class="jakemouth"
+                      src={jakemouthImg.src}
+                      width={jakemouthImg.width}
+                      height={jakemouthImg.height}
+                      alt="Jake mouth"
+                    />
                   </span>
                 </span>
               </span>
@@ -286,7 +344,7 @@ import jakemouthImg from "./assets/jakemouth.png";
       </span>
     </section>
     <section class="box">
-      <input-knob value="0.1" scale="5" min="0" max="46"
+      <input-knob value="0.1" scale="5" min="0" max="46" aria-label="Music box crank"
         ><span class="spindle"
           ><span class="arm"><span class="handle"></span></span></span
         ></input-knob
@@ -294,27 +352,26 @@ import jakemouthImg from "./assets/jakemouth.png";
     </section>
   </main>
 
-  <section class="blurb">
-    <h1>Jake in the Box</h1>
-    <p class="instructions">
-      Test your sound <button class="beep">🔊 Little beep</button> and try 🔁 turning the crank!
-      <a href="https://dev.to/rowan_m/form-and-function-emm">📑 Learn more.</a>
-    </p>
-  </section>
+  <footer>
+    <a href="https://rowan.fyi/">🌐 rowan.fyi</a>
+    <a href="https://bsky.app/profile/rowan.fyi" target="_blank" rel="noopener">🦋 @rowan.fyi</a>
+    <a href="https://mastodon.social/@rowan_m" target="_blank" rel="noopener">🦣 @rowan_m@mastodon.social</a>
+    <a
+      href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/jake-in-the-box"
+      target="_blank"
+      rel="noopener"
+      >🐙 Code on GitHub</a
+    >
+  </footer>
 
-  <script is:inline src="https://unpkg.com/@webcomponents/webcomponentsjs"></script>
-  <script is:inline src="https://unpkg.com/tone"></script>
-  <script is:inline>
+  <script>
+    import { createMusicBoxSynth, getNoteForCrankChange } from "./_tune";
+
     const template = document.createElement("template");
     template.innerHTML = `
     <style>
       :host {
         display: inline-block;
-        -webkit-touch-callout: none;
-        -webkit-user-select: none;
-        -khtml-user-select: none;
-        -moz-user-select: none;
-        -ms-user-select: none;
         user-select: none;
         touch-action: none;
         cursor: pointer;
@@ -328,141 +385,156 @@ import jakemouthImg from "./assets/jakemouth.png";
     </style>
     <div id="container" part="container"><slot></slot></div>`;
 
-    if (window.ShadyCSS) {
-      ShadyCSS.prepareTemplate(template, "input-knob");
-    }
-
     const TWO_PI = 2 * Math.PI;
 
     class InputKnob extends HTMLElement {
+      private _container: HTMLElement | null;
+      private _angle = 0;
+      private _rotations = 0;
+      private _centerX = 0;
+      private _centerY = 0;
+      private _touchX = 0;
+      private _touchY = 0;
+      private _initialAngle = 0;
+      private _attemptedAngle = 0;
+      private _previousAttemptedAngle = 0;
+      private _attemptedRotations = 0;
+      private _initialTouchAngle = 0;
+      private _attemptedValue = 0;
+
       constructor() {
         super();
-
-        if (window.ShadyCSS) {
-          ShadyCSS.styleElement(this);
-        }
-        this.attachShadow({ mode: "open" });
-        this.shadowRoot.appendChild(template.content.cloneNode(true));
-        this._container = this.shadowRoot.getElementById("container");
-        this._fallback = null;
-
-        this._drawState = this._drawState.bind(this);
-        this._onMousedown = this._onMousedown.bind(this);
-        this._onMousemove = this._onMousemove.bind(this);
-        this._onMouseup = this._onMouseup.bind(this);
-        this._onPointerdown = this._onPointerdown.bind(this);
-        this._onPointermove = this._onPointermove.bind(this);
-        this._onPointerup = this._onPointerup.bind(this);
-        this._onTouchend = this._onTouchend.bind(this);
-        this._onTouchmove = this._onTouchmove.bind(this);
-        this._onTouchstart = this._onTouchstart.bind(this);
-        this._rotationStart = this._rotationStart.bind(this);
-        this._rotationChange = this._rotationChange.bind(this);
-        this._rotationEnd = this._rotationEnd.bind(this);
+        const shadow = this.attachShadow({ mode: "open" });
+        shadow.appendChild(template.content.cloneNode(true));
+        this._container = shadow.getElementById("container");
       }
 
-      static get observedAttributes() {
+      static get observedAttributes(): string[] {
         return ["value", "scale", "min", "max"];
       }
 
-      get value() {
-        return this.hasAttribute("value") ? this.getAttribute("value") : 0;
+      get value(): number {
+        return this.hasAttribute("value") ? Number.parseFloat(this.getAttribute("value") ?? "0") : 0;
       }
 
-      set value(value) {
-        this.setAttribute("value", parseFloat(value));
+      set value(value: number) {
+        this.setAttribute("value", String(value));
       }
 
-      get scale() {
-        return this.hasAttribute("scale") ? this.getAttribute("scale") : 0;
+      get scale(): number {
+        const parsed = this.hasAttribute("scale") ? Number.parseFloat(this.getAttribute("scale") ?? "1") : 1;
+        return parsed > 0 ? parsed : 1;
       }
 
-      set scale(scale) {
-        this.setAttribute("scale", parseFloat(scale));
+      set scale(scale: number) {
+        this.setAttribute("scale", String(scale));
       }
 
-      get min() {
-        return this.hasAttribute("min") ? this.getAttribute("min") : null;
+      get min(): number | null {
+        return this.hasAttribute("min") ? Number.parseFloat(this.getAttribute("min") ?? "0") : null;
       }
 
-      set min(min) {
-        this.setAttribute("min", parseFloat(min));
-      }
-
-      get max() {
-        return this.hasAttribute("max") ? this.getAttribute("max") : null;
-      }
-
-      set max(max) {
-        this.setAttribute("max", parseFloat(max));
-      }
-
-      connectedCallback() {
-        if (!this._container.part) {
-          this._fallback = document.createElement("span");
-          this._fallback.style.setProperty("--angle", `${this._angle}rad`);
-          this._fallback.style.setProperty("transform", `rotate(var(--angle))`);
-
-          while (this.childNodes.length > 0) {
-            this._fallback.appendChild(this.childNodes[0]);
-          }
-
-          this._fallback.classList.add("fallback");
-          this.classList.add("fallback");
-          this.append(this._fallback);
+      set min(min: number | null) {
+        if (min === null) {
+          this.removeAttribute("min");
+        } else {
+          this.setAttribute("min", String(min));
         }
+      }
 
+      get max(): number | null {
+        return this.hasAttribute("max") ? Number.parseFloat(this.getAttribute("max") ?? "0") : null;
+      }
+
+      set max(max: number | null) {
+        if (max === null) {
+          this.removeAttribute("max");
+        } else {
+          this.setAttribute("max", String(max));
+        }
+      }
+
+      connectedCallback(): void {
+        if (!this.hasAttribute("tabindex")) {
+          this.setAttribute("tabindex", "0");
+        }
+        this.setAttribute("role", "slider");
+        this._syncAria();
         this._drawState();
-
-        if ("PointerEvent" in window) {
-          this.addEventListener("pointerdown", this._onPointerdown);
-        } else {
-          this.addEventListener("touchstart", this._onTouchstart);
-          this.addEventListener("mousedown", this._onMousedown);
-        }
+        this.addEventListener("pointerdown", this._onPointerdown);
+        this.addEventListener("keydown", this._onKeydown);
+        this.addEventListener("contextmenu", this._onContextmenu);
       }
 
-      disconnectedCallback() {
-        if ("PointerEvent" in window) {
-          this.removeEventListener("pointerdown", this._onPointerdown);
-        } else {
-          this.removeEventListener("touchstart", this._onTouchstart);
-          this.removeEventListener("mousedown", this._onMousedown);
-        }
+      disconnectedCallback(): void {
+        this.removeEventListener("pointerdown", this._onPointerdown);
+        this.removeEventListener("keydown", this._onKeydown);
+        this.removeEventListener("contextmenu", this._onContextmenu);
       }
 
-      attributeChangedCallback() {
+      attributeChangedCallback(): void {
         this._angle = (TWO_PI / this.scale) * (this.value % this.scale);
         this._rotations = Math.floor(this.value / this.scale);
+        this._syncAria();
         this._drawState();
       }
 
-      _drawState() {
-        let target = this._container;
-
-        if (this._fallback !== null) {
-          target = this._fallback;
-        }
-
-        target.style.setProperty("--angle", `${this._angle}rad`);
+      private _syncAria(): void {
+        if (this.min !== null) this.setAttribute("aria-valuemin", String(this.min));
+        if (this.max !== null) this.setAttribute("aria-valuemax", String(this.max));
+        this.setAttribute("aria-valuenow", String(Math.round(this.value * 10) / 10));
       }
 
-      _rotationStart() {
-        window.oncontextmenu = () => {
-          return false;
-        };
-        this._centerX = this.offsetLeft - this.scrollLeft + this.clientLeft + this.offsetWidth / 2;
-        this._centerY = this.offsetTop - this.scrollTop + this.clientTop + this.offsetHeight / 2;
+      private _drawState(): void {
+        this._container?.style.setProperty("--angle", `${this._angle}rad`);
+      }
+
+      private _onContextmenu = (e: MouseEvent): void => {
+        e.preventDefault();
+      };
+
+      private _onKeydown = (e: KeyboardEvent): void => {
+        let delta: number;
+        if (e.key === "ArrowRight" || e.key === "ArrowUp") delta = 1;
+        else if (e.key === "ArrowLeft" || e.key === "ArrowDown") delta = -1;
+        else if (e.key === "PageUp") delta = 5;
+        else if (e.key === "PageDown") delta = -5;
+        else if (e.key === "Home" && this.min !== null) {
+          e.preventDefault();
+          this._setClampedValue(this.min);
+          return;
+        } else if (e.key === "End" && this.max !== null) {
+          e.preventDefault();
+          this._setClampedValue(this.max);
+          return;
+        } else {
+          return;
+        }
+
+        e.preventDefault();
+        this._setClampedValue(this.value + delta);
+      };
+
+      private _setClampedValue(nextValue: number): void {
+        let clamped = nextValue;
+        if (this.min !== null) clamped = Math.max(this.min, clamped);
+        if (this.max !== null) clamped = Math.min(this.max, clamped);
+        this.value = clamped;
+        this.dispatchEvent(new CustomEvent("knob-move-change", { bubbles: true }));
+      }
+
+      private _rotationStart(): void {
+        const rect = this.getBoundingClientRect();
+        this._centerX = rect.left + rect.width / 2;
+        this._centerY = rect.top + rect.height / 2;
         this._initialAngle = this._angle;
         this._attemptedAngle = this._angle;
         this._attemptedRotations = this._rotations;
         this._initialTouchAngle = Math.atan2(this._touchY - this._centerY, this._touchX - this._centerX);
-
-        const evt = new CustomEvent("knob-move-start", { bubbles: true });
-        this.dispatchEvent(evt);
+        this.dispatchEvent(new CustomEvent("knob-move-start", { bubbles: true }));
       }
 
-      _rotationChange() {
+      private _rotationChange(): void {
         this._previousAttemptedAngle = this._attemptedAngle;
         this._attemptedAngle =
           this._initialAngle -
@@ -489,161 +561,73 @@ import jakemouthImg from "./assets/jakemouth.png";
           this.value = this._attemptedValue;
         }
 
-        const evt = new CustomEvent("knob-move-change", { bubbles: true });
-        this.dispatchEvent(evt);
+        this.dispatchEvent(new CustomEvent("knob-move-change", { bubbles: true }));
       }
 
-      _rotationEnd() {
-        window.oncontextmenu = null;
-        const evt = new CustomEvent("knob-move-end", { bubbles: true });
-        this.dispatchEvent(evt);
+      private _rotationEnd(): void {
+        this.dispatchEvent(new CustomEvent("knob-move-end", { bubbles: true }));
       }
 
-      _onPointerdown(e) {
+      private _onPointerdown = (e: PointerEvent): void => {
         e.preventDefault();
         this._touchX = e.clientX;
         this._touchY = e.clientY;
-
         this._rotationStart();
-
         this.setPointerCapture(e.pointerId);
         this.addEventListener("pointermove", this._onPointermove);
         this.addEventListener("pointerup", this._onPointerup);
         this.addEventListener("pointercancel", this._onPointerup);
-      }
+      };
 
-      _onPointermove(e) {
+      private _onPointermove = (e: PointerEvent): void => {
         e.preventDefault();
         this._touchX = e.clientX;
         this._touchY = e.clientY;
         this._rotationChange();
-      }
+      };
 
-      _onPointerup(e) {
+      private _onPointerup = (e: PointerEvent): void => {
         e.preventDefault();
         this._rotationEnd();
-        this.releasePointerCapture(e.pointerId);
+        if (this.hasPointerCapture(e.pointerId)) {
+          this.releasePointerCapture(e.pointerId);
+        }
         this.removeEventListener("pointermove", this._onPointermove);
         this.removeEventListener("pointerup", this._onPointerup);
         this.removeEventListener("pointercancel", this._onPointerup);
-      }
-
-      _onMousedown(e) {
-        this._touchX = e.clientX;
-        this._touchY = e.clientY;
-        this._rotationStart();
-        document.addEventListener("mousemove", this._onMousemove);
-        document.addEventListener("mouseup", this._onMouseup);
-      }
-
-      _onMousemove(e) {
-        this._onPointermove(e);
-      }
-
-      _onMouseup(e) {
-        e.preventDefault();
-        document.removeEventListener("mousemove", this._onMousemove);
-        document.removeEventListener("mouseup", this._onMouseup);
-        this._rotationEnd();
-      }
-
-      _onTouchstart(e) {
-        e.preventDefault();
-        this._touchX = e.changedTouches[0].clientX;
-        this._touchY = e.changedTouches[0].clientY;
-        this._rotationStart();
-        this.addEventListener("touchmove", this._onTouchmove);
-        this.addEventListener("touchend", this._onTouchend);
-        this.addEventListener("touchcancel", this._onTouchend);
-      }
-
-      _onTouchmove(e) {
-        e.preventDefault();
-        this._touchX = e.targetTouches[0].clientX;
-        this._touchY = e.targetTouches[0].clientY;
-        this._rotationChange();
-      }
-
-      _onTouchend(e) {
-        e.preventDefault();
-        this.removeEventListener("touchmove", this._onTouchmove);
-        this.removeEventListener("touchend", this._onTouchend);
-        this.removeEventListener("touchcancel", this._onTouchend);
-        this._rotationEnd();
-      }
+      };
     }
 
-    window.customElements.define("input-knob", InputKnob);
-    const knob = document.querySelector("input-knob");
-    let curValue = Number.parseFloat(knob.value).toFixed(3);
-    let prevValue = curValue;
-    const lid = document.querySelector(".lid");
-    const popout = document.querySelector(".popout");
-    let synth = null;
+    if (!window.customElements.get("input-knob")) {
+      window.customElements.define("input-knob", InputKnob);
+    }
 
-    document.querySelector(".beep").addEventListener("click", () => {
-      initTone();
-      synth.triggerAttackRelease("C4", "8n");
+    const knob = document.querySelector<InputKnob>("input-knob");
+    const lid = document.querySelector<HTMLElement>(".lid");
+    const popout = document.querySelector<HTMLElement>(".popout");
+    const synth = createMusicBoxSynth();
+
+    let curValue = knob ? knob.value : 0;
+    let prevValue = curValue;
+
+    document.querySelector<HTMLButtonElement>(".beep")?.addEventListener("click", () => {
+      synth.playNote("C4");
     });
 
-    const tune = {
-      1: "C4",
-      2: "C4",
-      3: "D4",
-      4: "D4",
-      5: "E4",
-      6: "G4",
-      8: "E4",
-      9: "C4",
-
-      11: "G3",
-      13: "C4",
-      14: "C4",
-      16: "D4",
-      17: "D4",
-      19: "E4",
-      20: "C4",
-
-      22: "G3",
-      24: "C4",
-      25: "C4",
-      27: "D4",
-      28: "D4",
-      30: "E4",
-      31: "G4",
-      32: "E4",
-      33: "C4",
-
-      35: "A4",
-      37: "D4",
-      39: "F4",
-      41: "E4",
-      43: "C4",
-    };
-
-    function initTone() {
-      if (synth === null) {
-        Tone.start();
-
-        if (Tone.context.state !== "running") {
-          Tone.context.resume();
-        }
-
-        synth = new Tone.Synth().toMaster();
-      }
+    function popopen(): void {
+      lid?.classList.add("lid-open");
+      popout?.classList.remove("hidden");
+      popout?.classList.add("popout-open");
     }
 
-    function logEvent() {
+    function handleCrankChange(): void {
+      if (!knob) return;
       prevValue = curValue;
-      curValue = Number.parseFloat(knob.value).toFixed(3);
-      const floorCurValue = Math.floor(curValue);
+      curValue = knob.value;
 
-      if (Math.floor(prevValue) !== floorCurValue) {
-        const note = tune[floorCurValue];
-
-        if (note) {
-          synth.triggerAttackRelease(note, "8n");
-        }
+      const note = getNoteForCrankChange(prevValue, curValue);
+      if (note) {
+        synth.playNote(note);
       }
 
       if (curValue > 44) {
@@ -651,12 +635,6 @@ import jakemouthImg from "./assets/jakemouth.png";
       }
     }
 
-    function popopen() {
-      lid.classList.add("lid-open");
-      popout.classList.remove("hidden");
-      popout.classList.add("popout-open");
-    }
-
-    document.addEventListener("knob-move-start", initTone);
-    document.addEventListener("knob-move-change", logEvent);
-  </script></MetaOnlyLayout>
+    document.addEventListener("knob-move-change", handleCrankChange);
+  </script>
+</MetaOnlyLayout>

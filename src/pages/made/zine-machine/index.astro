@@ -1,6 +1,7 @@
 ---
 export const prerender = true;
 
+import { Code } from "astro:components";
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import "./_style.css";
 import icon32 from "./assets/zine-machine-32.png";
@@ -13,6 +14,36 @@ import fold04 from "./assets/zine-fold-04.png";
 import fold05 from "./assets/zine-fold-05.png";
 import fold06 from "./assets/zine-fold-06.png";
 import fold07 from "./assets/zine-fold-07.png";
+
+const gridCss = `.zine {
+  display: grid;
+  grid-template-areas:
+  "page-5 page-4 page-3 page-2"
+  "page-6 page-7 page-8 page-1";
+}`;
+
+const rotateCss = `.page-5, .page-4, .page-3, .page-2 {
+  transform: rotate(180deg);
+}
+.page-1 { grid-area: page-1; }
+.page-2 { grid-area: page-2; }
+/* You get the idea… */`;
+
+const mediaPrintCss = `@media print {
+  /* Styles in here will only be
+  applied when printing! */
+}`;
+
+const pageLandscapeCss = `@media print {
+  @page {
+    size: landscape;
+  }
+}`;
+
+const linkPrintCss = `a {
+  color: inherit;
+  text-decoration: none;
+}`;
 ---
 
 <!-- Feel free to edit this one, or take a look at /made/zine-machine/template/ if you want a blank slate to start with! -->
@@ -23,12 +54,6 @@ import fold07 from "./assets/zine-fold-07.png";
 >
   <Fragment slot="head">
     <link rel="icon" type="image/png" href={icon32.src} />
-    <link
-      rel="stylesheet"
-      href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism.min.css"
-      integrity="sha384-rCCjoCPCsizaAAYVoz1Q0CmCTvnctK0JkfCSjx7IIxexTBg+uCKtFYycedUjMyA2"
-      crossorigin="anonymous"
-    />
     <meta name="theme-color" content="#741b47" />
   </Fragment>
   <main class="zine">
@@ -37,6 +62,8 @@ import fold07 from "./assets/zine-fold-07.png";
       <img
         class="full-img"
         src={zineLogo.src}
+        width={zineLogo.width}
+        height={zineLogo.height}
         alt="Zine Machine logo showing a stacked, blue grid-patterned physical booklet"
         fetchpriority="high"
       />
@@ -54,6 +81,8 @@ import fold07 from "./assets/zine-fold-07.png";
         <img
           class="captioned-img"
           src={fanzinesImg.src}
+          width={fanzinesImg.width}
+          height={fanzinesImg.height}
           alt="A collection of underground music fanzines from the 1970s, featuring hand-drawn typography and black-and-white print collages"
           loading="lazy"
         />
@@ -72,36 +101,40 @@ import fold07 from "./assets/zine-fold-07.png";
         the world's best zines for you right here.
       </p>
       <table>
-        <tr>
-          <th>Feature</th>
-          <th>Phones</th>
-          <th>Zines</th>
-        </tr>
-        <tr>
-          <th>Battery life</th>
-          <td>Maybe 6 hours</td>
-          <td>600 years</td>
-        </tr>
-        <tr>
-          <th>Offline content</th>
-          <td>Mmm, well sometimes</td>
-          <td>Always</td>
-        </tr>
-        <tr>
-          <th>When dropped</th>
-          <td>Smashed to bits</td>
-          <td>Might get a little dirty</td>
-        </tr>
-        <tr>
-          <th>Can read in bath</th>
-          <td>Probably, but risky</td>
-          <td>Might go a bit crinkly</td>
-        </tr>
-        <tr>
-          <th>Cost</th>
-          <td>$1000</td>
-          <td>10¢</td>
-        </tr>
+        <thead>
+          <tr>
+            <th scope="col">Feature</th>
+            <th scope="col">Phones</th>
+            <th scope="col">Zines</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Battery life</th>
+            <td>Maybe 6 hours</td>
+            <td>600 years</td>
+          </tr>
+          <tr>
+            <th scope="row">Offline content</th>
+            <td>Mmm, well sometimes</td>
+            <td>Always</td>
+          </tr>
+          <tr>
+            <th scope="row">When dropped</th>
+            <td>Smashed to bits</td>
+            <td>Might get a little dirty</td>
+          </tr>
+          <tr>
+            <th scope="row">Can read in bath</th>
+            <td>Probably, but risky</td>
+            <td>Might go a bit crinkly</td>
+          </tr>
+          <tr>
+            <th scope="row">Cost</th>
+            <td>$1000</td>
+            <td>10¢</td>
+          </tr>
+        </tbody>
       </table>
       <h3>Zine wins! <b>💀 PRACTICALITY 💀</b></h3>
       <p>
@@ -113,14 +146,16 @@ import fold07 from "./assets/zine-fold-07.png";
       <h3>Making zines on the web 🕸️</h3>
       <p>
         That magic is what means this web page is also a zine if you print it! Go ahead, try pressing your
-        <button class="print-button">🖨️ Print</button> button now. You will need to set the page to landscape and make
-        sure there's no margins or scaling. We want to print on the edge, baby! You should see a preview laid out like
-        this:
+        <button type="button" class="print-button">🖨️ Print</button> button now. You will need to set the page to
+        landscape and make sure there's no margins or scaling. We want to print on the edge, baby! You should see a
+        preview laid out like this:
       </p>
       <figure>
         <img
           class="captioned-img"
           src={zineFoldImg.src}
+          width={zineFoldImg.width}
+          height={zineFoldImg.height}
           alt="A schematic diagram of the zine layout showing 8 rotated pages mapped to distinct print grid segments"
           loading="lazy"
         />
@@ -133,34 +168,94 @@ import fold07 from "./assets/zine-fold-07.png";
     </section>
     <section class="zine-page page-5">
       <table class="zine-instructions">
-        <tr style="display: none">
-          <th>Step</th>
-          <th>Diagram</th>
-        </tr>
-        <tr>
-          <td><b>Step 1:</b> Crease all the lines then fold in half.</td>
-          <td><img class="mini-img" src={fold02.src} alt="Diagram for step 1" loading="lazy" /></td>
-        </tr>
-        <tr>
-          <td><b>Step 2:</b> Cut across the fold halfway through the page.</td>
-          <td><img class="mini-img" src={fold03.src} alt="Diagram for step 2" loading="lazy" /></td>
-        </tr>
-        <tr>
-          <td><b>Step 3:</b> Unfold and there should be a little hole.</td>
-          <td><img class="mini-img" src={fold04.src} alt="Diagram for step 3" loading="lazy" /></td>
-        </tr>
-        <tr>
-          <td><b>Step 4:</b> Fold lengthways.</td>
-          <td><img class="mini-img" src={fold05.src} alt="Diagram for step 4" loading="lazy" /></td>
-        </tr>
-        <tr>
-          <td><b>Step 5:</b> Gently fold the centre until you form a + shape.</td>
-          <td><img class="mini-img" src={fold06.src} alt="Diagram for step 5" loading="lazy" /></td>
-        </tr>
-        <tr>
-          <td><b>Step 6:</b> Now - magic! Fold all the pages around. Page 1 is the front cover, page 8 is the back.</td>
-          <td><img class="mini-img" src={fold07.src} alt="Diagram for step 6" loading="lazy" /></td>
-        </tr>
+        <thead class="sr-only">
+          <tr>
+            <th scope="col">Step</th>
+            <th scope="col">Diagram</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><b>Step 1:</b> Crease all the lines then fold in half.</td>
+            <td>
+              <img
+                class="mini-img"
+                src={fold02.src}
+                width={fold02.width}
+                height={fold02.height}
+                alt="Diagram for step 1"
+                loading="lazy"
+              />
+            </td>
+          </tr>
+          <tr>
+            <td><b>Step 2:</b> Cut across the fold halfway through the page.</td>
+            <td>
+              <img
+                class="mini-img"
+                src={fold03.src}
+                width={fold03.width}
+                height={fold03.height}
+                alt="Diagram for step 2"
+                loading="lazy"
+              />
+            </td>
+          </tr>
+          <tr>
+            <td><b>Step 3:</b> Unfold and there should be a little hole.</td>
+            <td>
+              <img
+                class="mini-img"
+                src={fold04.src}
+                width={fold04.width}
+                height={fold04.height}
+                alt="Diagram for step 3"
+                loading="lazy"
+              />
+            </td>
+          </tr>
+          <tr>
+            <td><b>Step 4:</b> Fold lengthways.</td>
+            <td>
+              <img
+                class="mini-img"
+                src={fold05.src}
+                width={fold05.width}
+                height={fold05.height}
+                alt="Diagram for step 4"
+                loading="lazy"
+              />
+            </td>
+          </tr>
+          <tr>
+            <td><b>Step 5:</b> Gently fold the centre until you form a + shape.</td>
+            <td>
+              <img
+                class="mini-img"
+                src={fold06.src}
+                width={fold06.width}
+                height={fold06.height}
+                alt="Diagram for step 5"
+                loading="lazy"
+              />
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <b>Step 6:</b> Now - magic! Fold all the pages around. Page 1 is the front cover, page 8 is the back.
+            </td>
+            <td>
+              <img
+                class="mini-img"
+                src={fold07.src}
+                width={fold07.width}
+                height={fold07.height}
+                alt="Diagram for step 6"
+                loading="lazy"
+              />
+            </td>
+          </tr>
+        </tbody>
       </table>
       <h3>You are now a published author!</h3>
     </section>
@@ -182,38 +277,18 @@ import fold07 from "./assets/zine-fold-07.png";
         The critical components here are the named areas for the grid. We can draw it like a little ascii diagram in our
         stylesheet.
       </p>
-      <pre><code class="language-css">{`.zine {
-  display: grid;
-  grid-template-areas:
-  "page-5 page-4 page-3 page-2"
-  "page-6 page-7 page-8 page-1";
-}`}</code></pre>
+      <Code code={gridCss} lang="css" theme="github-light-high-contrast" />
       <p>Then we can position and rotate each of the pages as we need!</p>
-      <pre><code class="language-css">{`.page-5, .page-4, .page-3, .page-2 {
-  transform: rotate(180deg);
-}
-.page-1 { grid-area: page-1; }
-.page-2 { grid-area: page-2; }
-/* You get the idea… */`}</code></pre>
+      <Code code={rotateCss} lang="css" theme="github-light-high-contrast" />
     </section>
     <section class="zine-page page-7">
       <h3>Print styles</h3>
       <p>We don't need grid layout when in browser, so we're wrapping all of that in a media query.</p>
-      <pre><code class="language-css">{`@media print {
-  /* Styles in here will only be
-  applied when printing! */
-}`}</code></pre>
+      <Code code={mediaPrintCss} lang="css" theme="github-light-high-contrast" />
       <p>We also want to hint to the browser we are using a landscape layout.</p>
-      <pre><code class="language-css">{`@media print {
-  @page {
-    size: landscape;
-  }
-}`}</code></pre>
+      <Code code={pageLandscapeCss} lang="css" theme="github-light-high-contrast" />
       <p>We also don't want links underlined, since, you know, you can't click paper… yet.</p>
-      <pre><code class="language-css">{`a {
-  color: inherit;
-  text-decoration: none;
-}`}</code></pre>
+      <Code code={linkPrintCss} lang="css" theme="github-light-high-contrast" />
       <p>
         Swap all kinds of things around for print versus screen. Fill your page with animated gifs, but show a comic
         strip in print! Use dark mode on screen, but an ink-friendly light theme in print.
@@ -224,33 +299,51 @@ import fold07 from "./assets/zine-fold-07.png";
       <p>Please take this template and copy it for your own work!</p>
       <p>
         Since it's all
-        <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/zine-machine">hosted on Github</a>, you
+        <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/zine-machine">hosted on GitHub</a>, you
         can either fork the whole repo or just copy the files you need.
       </p>
-      <a class="zine-link cc-licence" rel="license" href="https://creativecommons.org/licenses/by/4.0/"
-        ><img alt="Creative Commons Licence" src="https://i.creativecommons.org/l/by/4.0/88x31.png"
-      /></a>
+      <a
+        class="zine-link cc-licence"
+        rel="license"
+        href="https://creativecommons.org/licenses/by/4.0/"
+        title="Creative Commons Attribution 4.0 License"
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="margin-right: 4px">
+          <circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="2"></circle>
+          <text x="12" y="15.5" text-anchor="middle" font-size="9" font-family="sans-serif" fill="currentColor"
+            >CC</text
+          >
+        </svg>
+        CC BY 4.0
+      </a>
       <p>
         The content and images are licensed under a
         <a class="zine-link" rel="license" href="https://creativecommons.org/licenses/by/4.0/"
           >Creative Commons Attribution 4.0 International License</a
         >.
       </p>
-      <p>Code highlighting via <a class="zine-link" href="https://prismjs.com">Prism.js</a>.</p>
-      <h3>Let me know what you write via the socials on <a class="zine-link" href="https://rowan.fyi">rowan.fyi</a></h3>
+      <p>Code highlighting built statically with Astro &amp; Shiki.</p>
+      <div class="zine-footer-links">
+        <a class="zine-link" href="https://rowan.fyi/">🌐 rowan.fyi</a>
+        <a class="zine-link" href="https://bsky.app/profile/rowan.fyi" target="_blank" rel="noopener">🦋 @rowan.fyi</a>
+        <a class="zine-link" href="https://mastodon.social/@rowan_m" target="_blank" rel="noopener"
+          >🦣 @rowan_m@mastodon.social</a
+        >
+        <a
+          class="zine-link"
+          href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/zine-machine"
+          target="_blank"
+          rel="noopener"
+          >🐙 Code on GitHub</a
+        >
+      </div>
     </footer>
   </main>
 
-  <script is:inline>
+  <script>
     // This script just adds a little print button to the page. It's not needed for the zine, unless you want to add one too!
     document.querySelector(".print-button")?.addEventListener("click", () => {
       window.print();
     });
   </script>
-  <script
-    is:inline
-    src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"
-    integrity="sha384-06z5D//U/xpvxZHuUz92xBvq3DqBBFi7Up53HRrbV7Jlv7Yvh/MZ7oenfUe9iCEt"
-    crossorigin="anonymous"
-    defer
-  ></script></MetaOnlyLayout>
+</MetaOnlyLayout>
