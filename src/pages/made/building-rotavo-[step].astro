@@ -1,0 +1,402 @@
+---
+export const prerender = true;
+
+import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
+import { KNOB_FAVICON_URL } from "@/pages/made/_shared/_input-knob";
+import rotavoPreview from "@/pages/made/_shared/building-rotavo-preview.png";
+
+interface StepConfig {
+  step: string;
+  pubDate: string;
+  variant:
+    | "slider"
+    | "square-no-will-change"
+    | "square"
+    | "round"
+    | "events"
+    | "directions"
+    | "clamped"
+    | "multi-rotation"
+    | "box-model"
+    | "signed";
+}
+
+export function getStaticPaths() {
+  const part1Date = "2019-07-08";
+  const part2Date = "2019-07-19";
+  const part3Date = "2019-07-22";
+
+  const steps: StepConfig[] = [
+    { step: "01", pubDate: part1Date, variant: "slider" },
+    { step: "02", pubDate: part1Date, variant: "square-no-will-change" },
+    { step: "03", pubDate: part1Date, variant: "square" },
+    { step: "04", pubDate: part2Date, variant: "round" },
+    { step: "05", pubDate: part2Date, variant: "events" },
+    { step: "06", pubDate: part2Date, variant: "directions" },
+    { step: "07", pubDate: part2Date, variant: "clamped" },
+    { step: "08", pubDate: part2Date, variant: "multi-rotation" },
+    { step: "09", pubDate: part3Date, variant: "box-model" },
+    { step: "10", pubDate: part3Date, variant: "signed" },
+  ];
+
+  return steps.map((config) => ({
+    params: { step: config.step },
+    props: config,
+  }));
+}
+
+const { step, pubDate, variant } = Astro.props as StepConfig;
+
+const isSquare =
+  variant === "slider" || variant === "square-no-will-change" || variant === "square" || variant === "signed";
+const isGrid = variant === "directions" || variant === "clamped";
+const isBoxModel = variant === "box-model";
+const isMulti = variant === "multi-rotation" || variant === "box-model";
+
+let stageShape: "box-model" | "square" | "round" = "round";
+if (isBoxModel) {
+  stageShape = "box-model";
+} else if (isSquare) {
+  stageShape = "square";
+}
+---
+
+<MetaOnlyLayout
+  title={`Building Rotavo (Step ${step})`}
+  description="How to build a touch-sensitive rotating knob web component."
+  pubDate={pubDate}
+  image={rotavoPreview}
+>
+  <link slot="head" rel="icon" href={KNOB_FAVICON_URL} />
+
+  <style is:inline>
+    body {
+      font-family: monospace;
+      background: #f2e880;
+      color: #223b0b;
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    body:has(.stage[data-variant="box-model"]) {
+      background: #ffffff;
+      color: #111111;
+    }
+
+    .stage {
+      margin-top: 12dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .stage[data-variant="signed"] {
+      margin-top: 3rem;
+    }
+
+    /* Square demos (steps 01, 02, 03, 10) */
+    .stage[data-shape="square"] input-knob::part(container) {
+      display: block;
+      background: #cadbbc;
+      border: 1rem dashed #356211;
+      box-shadow: 0.3rem 0.3rem 0.3rem rgba(0, 0, 0, 0.5);
+      width: 8rem;
+      height: 8rem;
+    }
+
+    .stage[data-shape="square"] input[type="range"] {
+      margin-top: 3rem;
+      width: 10rem;
+    }
+
+    /* Circular demos (steps 04-08) */
+    .stage[data-shape="round"] input-knob {
+      border-radius: 100%;
+      box-shadow: 0 0.3rem 0.3rem rgba(0, 0, 0, 0.5);
+    }
+
+    .stage[data-shape="round"] input-knob::part(container) {
+      box-sizing: border-box;
+      background: #cadbbc;
+      border: 1rem double #356211;
+      border-bottom: 1rem solid #356211;
+      border-radius: 100%;
+      width: 10rem;
+      height: 10rem;
+    }
+
+    /* Box-model demo (step 09) */
+    .stage[data-shape="box-model"] input-knob {
+      width: 150px;
+      padding: 10px;
+      border: 2px dashed green;
+      background: lightgreen;
+    }
+
+    .stage[data-shape="box-model"] input-knob::part(container) {
+      box-sizing: border-box;
+      background: lightblue;
+      border: 2px dashed blue;
+      border-radius: 100%;
+      width: 150px;
+      height: 150px;
+    }
+
+    .mark {
+      display: inline-block;
+      width: 100%;
+      text-align: center;
+      font: bold 200% monospace;
+      color: #356211;
+    }
+
+    .stage[data-shape="box-model"] .mark {
+      color: blue;
+    }
+
+    .events {
+      text-align: center;
+      margin-top: 2rem;
+      display: flex;
+      flex-flow: row nowrap;
+      justify-content: space-evenly;
+      width: 12rem;
+      gap: 0.25rem;
+    }
+
+    .events > span {
+      color: #356211;
+      border: 4px solid #cadbbc;
+      padding: 4px;
+      transition: all 2s ease-out;
+    }
+
+    .events > span.active {
+      border: 4px solid #356211;
+      background: #cadbbc;
+      box-shadow: 0 0 0.3rem 0.3rem rgba(202, 219, 188, 0.5);
+      transition: all 0.2s ease-out;
+    }
+
+    .compass {
+      width: 20rem;
+      display: grid;
+      grid-template-columns: auto 10rem auto;
+      grid-template-rows: auto 10rem auto;
+      grid-template-areas:
+        ".  up ."
+        "left knob right"
+        ".  down .";
+    }
+
+    .dir-up {
+      grid-area: up;
+    }
+    .dir-right {
+      grid-area: right;
+    }
+    .dir-down {
+      grid-area: down;
+    }
+    .dir-left {
+      grid-area: left;
+    }
+    .compass input-knob {
+      grid-area: knob;
+    }
+
+    .compass > div {
+      text-align: center;
+      margin: 0.8rem 0.1rem;
+      place-self: center;
+      color: #356211;
+      border: 4px solid #cadbbc;
+      padding: 4px;
+      transition: all 1s ease-out;
+    }
+
+    .compass > div.lit {
+      border: 4px solid #356211;
+      background: #cadbbc;
+      box-shadow: 0 0 0.3rem 0.3rem rgba(202, 219, 188, 0.5);
+      transition: all 0.1s ease-out;
+    }
+
+    .progress {
+      display: block;
+      width: 20rem;
+      max-width: 90vw;
+      margin-top: 2rem;
+    }
+
+    .monitor {
+      margin-top: 1.5rem;
+      text-align: center;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  </style>
+
+  <main class="stage" data-variant={variant} data-shape={stageShape}>
+    {variant === "slider" && (
+      <>
+        <input-knob value="2.5" radians readonly />
+        <label class="sr-only" for="angle-slider"> Knob angle in radians </label>
+        <input id="angle-slider" type="range" name="angle" min="0" max="6.28" step="0.1" value="2.5" />
+      </>
+    )}
+
+    {variant === "square-no-will-change" && <input-knob value="2.5" radians no-will-change />}
+    {variant === "square" && <input-knob value="2.5" radians />}
+    {variant === "signed" && <input-knob value="2.5" radians signed />}
+
+    {variant === "round" && <input-knob value="2.5" radians>
+      <div class="mark">▲</div>
+    </input-knob>}
+
+    {variant === "events" && (
+      <>
+        <input-knob value="1" radians>
+          <div class="mark">▲</div>
+        </input-knob>
+        <div class="events">
+          <span class="knob-move-start">Start</span>
+          <span class="knob-move-change">Change</span>
+          <span class="knob-move-end">End</span>
+        </div>
+        <div class="monitor">Value: <span class="show-value" /></div>
+      </>
+    )}
+
+    {isGrid && (
+      <>
+        <div class="compass">
+          <div class="dir-up">{variant === "clamped" ? "⛔ 0" : "⬆️ 0"}</div>
+          <div class="dir-right">{variant === "clamped" ? "⛔ 2.5" : "➡️ 2.5"}</div>
+          <div class="dir-down">⬇️ 5</div>
+          <div class="dir-left">{variant === "clamped" ? "⛔ 7.5" : "⬅️ 7.5"}</div>
+          {variant === "clamped" ? (
+            <input-knob value="5" scale="10" min="2.5" max="7.5">
+              <div class="mark">▲</div>
+            </input-knob>
+          ) : (
+            <input-knob value="3" scale="10">
+              <div class="mark">▲</div>
+            </input-knob>
+          )}
+        </div>
+        <div class="monitor">Value: <span class="show-value" /></div>
+      </>
+    )}
+
+    {isMulti && (
+      <>
+        <input-knob value="50" scale="10" min="0" max="100">
+          <div class="mark">▲</div>
+        </input-knob>
+        <label class="sr-only" for="progress-slider"> Knob value </label>
+        <input id="progress-slider" type="range" class="progress" min="0" max="100" step="0.1" value="50" />
+        <div class="monitor">Value: <span class="show-value" /></div>
+      </>
+    )}
+  </main>
+
+  <MadeFooter
+    slug={`building-rotavo-${step}`}
+    codeHref="https://github.com/rowan-m/rowan-fyi/blob/main/src/pages/made/building-rotavo-%5Bstep%5D.astro"
+  />
+
+  <script>
+    import { registerInputKnob, type InputKnobElement } from "@/pages/made/_shared/_input-knob";
+
+    registerInputKnob();
+
+    const stage = document.querySelector<HTMLElement>(".stage");
+    const variant = stage?.dataset.variant;
+    if (variant) {
+      document.body.dataset.variant = variant;
+    }
+
+    const knob = document.querySelector<InputKnobElement>("input-knob");
+    const showValue = document.querySelector<HTMLElement>(".show-value");
+
+    function updateReadout(): void {
+      if (knob && showValue) {
+        showValue.textContent = knob.value.toFixed(3);
+      }
+    }
+
+    function flashClass(el: Element | null, cls: string, ms: number): void {
+      if (!el) return;
+      el.classList.add(cls);
+      window.setTimeout(() => {
+        el.classList.remove(cls);
+      }, ms);
+    }
+
+    if (knob && variant === "slider") {
+      const slider = document.querySelector<HTMLInputElement>("input[type='range']");
+      slider?.addEventListener("input", () => {
+        knob.value = slider.valueAsNumber;
+      });
+    } else if (knob && variant === "events") {
+      updateReadout();
+      const indicators = new Map<string, Element | null>([
+        ["knob-move-start", document.querySelector(".knob-move-start")],
+        ["knob-move-change", document.querySelector(".knob-move-change")],
+        ["knob-move-end", document.querySelector(".knob-move-end")],
+      ]);
+      const onEvent = (evt: Event): void => {
+        flashClass(indicators.get(evt.type) ?? null, "active", 1000);
+        updateReadout();
+      };
+      for (const type of indicators.keys()) {
+        document.addEventListener(type, onEvent);
+      }
+    } else if (knob && (variant === "directions" || variant === "clamped")) {
+      updateReadout();
+      const up = document.querySelector(".dir-up");
+      const right = document.querySelector(".dir-right");
+      const down = document.querySelector(".dir-down");
+      const left = document.querySelector(".dir-left");
+
+      const onCompassEvent = (): void => {
+        updateReadout();
+        const val = knob.value;
+        if (variant === "directions") {
+          if (val > 9.5 || val < 0.5) flashClass(up, "lit", 200);
+          if (val > 2 && val < 3) flashClass(right, "lit", 200);
+          if (val > 7 && val < 8.5) flashClass(left, "lit", 200);
+        }
+        if (val > 4.5 && val < 5.5) flashClass(down, "lit", 200);
+      };
+
+      document.addEventListener("knob-move-start", onCompassEvent);
+      document.addEventListener("knob-move-change", onCompassEvent);
+      document.addEventListener("knob-move-end", onCompassEvent);
+    } else if (knob && (variant === "multi-rotation" || variant === "box-model")) {
+      const range = document.querySelector<HTMLInputElement>(".progress");
+      const syncFromKnob = (): void => {
+        updateReadout();
+        if (range) range.value = String(knob.value);
+      };
+      syncFromKnob();
+      document.addEventListener("knob-move-change", syncFromKnob);
+      range?.addEventListener("input", () => {
+        knob.value = range.valueAsNumber;
+        updateReadout();
+      });
+    }
+  </script>
+</MetaOnlyLayout>

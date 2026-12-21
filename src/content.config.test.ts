@@ -107,11 +107,11 @@ describe("collections.projects.schema and projects.yaml contract", () => {
 
     expect([...seenSlugs].toSorted()).toEqual(madeSlugs);
 
-    // Ensure progressive tutorial snapshots are unlisted from the main feed
+    // Progressive tutorial snapshots live in building-rotavo-[step].astro and stay unlisted from projects.yaml
+    expect(fs.existsSync(path.join(MADE_DIR, "building-rotavo-[step].astro"))).toBe(true);
     for (let i = 1; i <= 10; i++) {
       const slug = `building-rotavo-${String(i).padStart(2, "0")}`;
-      const entry = items.find((item) => item.slug === slug);
-      expect(entry?.listed, `${slug} should have listed: false`).toBe(false);
+      expect(seenSlugs.has(slug), `${slug} should not be listed in projects.yaml`).toBe(false);
     }
 
     // Ensure email-verification has real metadata, not slug fallback

@@ -2,6 +2,7 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
 ---
 
 <MetaOnlyLayout
@@ -10,6 +11,7 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
   pubDate="2022-08-20"
 >
   <link
+    slot="head"
     rel="icon"
     href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💿</text></svg>"
   />
@@ -30,7 +32,6 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 
     body {
       background: radial-gradient(circle, rgba(128, 128, 128, 0.2) 0%, rgba(0, 0, 0, 0.1) 100%), black;
-      height: 100vh;
       height: 100dvh;
     }
 
@@ -68,9 +69,30 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 
     @keyframes ybounce {
       to {
-        transform: translateY(calc(100vh - var(--logo-height)));
         transform: translateY(calc(100dvh - var(--logo-height)));
       }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .x-bounce,
+      .y-bounce {
+        animation-play-state: paused;
+      }
+    }
+
+    .made-footer {
+      position: fixed;
+      inset-inline: 0;
+      bottom: 0;
+      opacity: 0.45;
+      transition: opacity 0.2s ease;
+      --made-footer-color: #d0d0d8;
+      --made-footer-link: #d0d0d8;
+    }
+
+    .made-footer:hover,
+    .made-footer:focus-within {
+      opacity: 1;
     }
   </style>
 
@@ -88,55 +110,59 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     </svg>
   </main>
 
-  <script is:inline>
-    "use strict";
+  <MadeFooter slug="bouncy-dvd-logo" />
 
+  <script>
     const colors = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"];
     const root = document.documentElement;
-    const xBounce = document.querySelector(".x-bounce");
-    const yBounce = document.querySelector(".y-bounce");
+    const xBounce = document.querySelector<HTMLElement>(".x-bounce");
+    const yBounce = document.querySelector<SVGElement>(".y-bounce");
 
-    const speedVmin = 14 + 6 * Math.random();
-    let initialized = false;
+    if (xBounce && yBounce) {
+      const speedVmin = 14 + 6 * Math.random();
+      let initialized = false;
 
-    function setDimensions() {
-      const width = window.innerWidth;
-      const height = window.innerHeight;
-      if (width <= 0 || height <= 0) return;
+      const setDimensions = (): void => {
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        if (width <= 0 || height <= 0) return;
 
-      const vmin = Math.min(width, height) / 100;
-      const speedPx = speedVmin * vmin;
-      const xDuration = (width - 30 * vmin) / speedPx;
-      const yDuration = (height - 18 * vmin) / speedPx;
+        const vmin = Math.min(width, height) / 100;
+        const speedPx = Math.max(1, speedVmin * vmin);
+        const xDuration = Math.max(0.5, (width - xBounce.offsetWidth) / speedPx);
+        const yDuration = Math.max(0.5, (height - xBounce.offsetHeight) / speedPx);
 
-      root.style.setProperty("--x-duration", `${xDuration.toFixed(3)}s`);
-      root.style.setProperty("--y-duration", `${yDuration.toFixed(3)}s`);
+        root.style.setProperty("--x-duration", `${xDuration.toFixed(3)}s`);
+        root.style.setProperty("--y-duration", `${yDuration.toFixed(3)}s`);
 
-      if (!initialized) {
-        initialized = true;
-        root.style.setProperty("--x-delay", `${(-Math.random() * xDuration * 2).toFixed(3)}s`);
-        root.style.setProperty("--y-delay", `${(-Math.random() * yDuration * 2).toFixed(3)}s`);
-      }
-    }
-    setDimensions();
-    window.addEventListener("resize", setDimensions);
+        if (!initialized) {
+          initialized = true;
+          root.style.setProperty("--x-delay", `${(-Math.random() * xDuration * 2).toFixed(3)}s`);
+          root.style.setProperty("--y-delay", `${(-Math.random() * yDuration * 2).toFixed(3)}s`);
+        }
+      };
 
-    let current = Math.floor(Math.random() * colors.length);
-    let lastBounce = -Infinity;
+      setDimensions();
+      window.addEventListener("resize", setDimensions);
 
-    function applyColor() {
-      yBounce.style.color = colors.at(current);
-    }
+      let current = Math.floor(Math.random() * colors.length);
+      let lastBounce = -Infinity;
 
-    function randomColor() {
-      const now = performance.now();
-      if (now - lastBounce < 50) return;
-      lastBounce = now;
-      current = (current + 1 + Math.floor(Math.random() * (colors.length - 1))) % colors.length;
+      const applyColor = (): void => {
+        yBounce.style.color = colors.at(current) ?? "magenta";
+      };
+
+      const randomColor = (): void => {
+        const now = performance.now();
+        if (now - lastBounce < 50) return;
+        lastBounce = now;
+        current = (current + 1 + Math.floor(Math.random() * (colors.length - 1))) % colors.length;
+        applyColor();
+      };
+
       applyColor();
+      xBounce.addEventListener("animationiteration", randomColor);
+      yBounce.addEventListener("animationiteration", randomColor);
     }
-
-    applyColor();
-    xBounce.addEventListener("animationiteration", randomColor);
-    yBounce.addEventListener("animationiteration", randomColor);
-  </script></MetaOnlyLayout>
+  </script>
+</MetaOnlyLayout>

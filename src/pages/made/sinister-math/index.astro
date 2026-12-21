@@ -2,17 +2,23 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
 ---
 
 <MetaOnlyLayout title="Sinister Math" description="Interactive chaos game fractal generator." pubDate="2019-04-15">
-  <link rel="icon" href="data:;base64,iVBORw0KGgo=" />
+  <link slot="head" rel="icon" href="data:;base64,iVBORw0KGgo=" />
   <style is:inline>
     * {
       box-sizing: border-box;
     }
 
     body {
+      margin: 0;
       padding: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
       color: whitesmoke;
       background: #222;
       font-family: sans-serif;
@@ -20,16 +26,23 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 
     header {
       display: flex;
-      flex-flow: row nowrap;
+      flex-flow: row wrap;
       justify-content: space-between;
       align-items: center;
       width: 98vw;
-      margin: auto;
+      margin: 0.4rem auto;
     }
 
     h1 {
-      font-weight: 100;
+      font-weight: 300;
       font-size: 1rem;
+      margin: 0;
+    }
+
+    .hint {
+      font-size: 0.85rem;
+      color: #ccc;
+      margin: 0;
     }
 
     a {
@@ -37,6 +50,7 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     }
 
     main {
+      flex: 1;
       display: flex;
       flex-flow: column nowrap;
       justify-content: space-around;
@@ -45,222 +59,189 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 
     canvas {
       width: 98vw;
-      height: 83vh;
+      height: 76dvh;
       background: #111;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    nav.controls {
+      display: flex;
+      gap: 1rem;
+      margin: 0.5rem 0;
     }
 
     button {
       font-size: 1rem;
-      padding: 0.5rem;
-      margin: 1rem 1rem 0 1rem;
+      padding: 0.5rem 0.9rem;
+      cursor: pointer;
+    }
+
+    .made-footer {
+      --made-footer-link: lightskyblue;
     }
   </style>
   <header>
     <h1>Sinister Math</h1>
-    <span
-      >[<a href="https://twitter.com/rowan_m">👻 @rowan_m</a>]
-      [<a href="https://glitch.com/edit/#!/sinister-math?path=index.html">💻 code</a>]</span
-    >
+    <p class="hint">Click the canvas to place 3 or more vertices, then press Play.</p>
   </header>
   <main>
-    <canvas></canvas>
-    <nav>
-      <button type="button" class="pp-butt" disabled>▶️</button>
-      <button type="button" class="cl-butt">🔁</button>
+    <canvas aria-label="Chaos game fractal canvas"></canvas>
+    <nav class="controls" aria-label="Simulation controls">
+      <button type="button" class="pp-butt" aria-label="Play chaos game" disabled>▶️</button>
+      <button type="button" class="cl-butt" aria-label="Clear points and canvas">🔁</button>
     </nav>
   </main>
-  <footer></footer>
-  <script is:inline>
-    "use strict";
+  <MadeFooter slug="sinister-math" />
 
-    class SinisterMath {
-      constructor(cvs, butts) {
-        this.PAUSED = "paused";
-        this.PLAYING = "playing";
+  <script>
+    import { stepChaosGame, toggleChaosPoint, type Point2D } from "./_chaos-math";
 
-        this.pnts = [];
-        this.pntSensitivity = 10;
-        this.pntRadius = 5;
+    const canvas = document.querySelector<HTMLCanvasElement>("canvas");
+    const ctx = canvas?.getContext("2d");
+    const ppBtn = document.querySelector<HTMLButtonElement>(".pp-butt");
+    const clBtn = document.querySelector<HTMLButtonElement>(".cl-butt");
 
-        this.curPnt = { x: null, y: null };
-        this.prevPnt = { x: null, y: null };
+    if (canvas && ctx && ppBtn && clBtn) {
+      const dCanvas = document.createElement("canvas");
+      const dCtx = dCanvas.getContext("2d");
 
-        this.cvs = cvs;
-        this.ctx = cvs.getContext("2d");
+      if (dCtx) {
+        const points: Point2D[] = [];
+        const pointRadius = 5;
+        let curPnt: Point2D = { x: 0, y: 0 };
+        let prevPnt: Point2D = { x: 0, y: 0 };
+        let width = 0;
+        let height = 0;
+        let playing = false;
+        let rafId = 0;
 
-        this.dcvs = document.createElement("canvas");
-        this.dctx = this.dcvs.getContext("2d");
+        const initCtx = (): void => {
+          ctx.strokeStyle = "darkorange";
+          ctx.shadowColor = "lightsalmon";
+          ctx.shadowBlur = 4;
+          ctx.lineWidth = 2;
+          dCtx.strokeStyle = "mediumpurple";
+          dCtx.shadowColor = "orchid";
+          dCtx.shadowBlur = 4;
+          dCtx.lineWidth = 1;
+        };
 
-        this.butts = butts;
-        this.state = this.PAUSED;
-        this.rendering = false;
+        const syncPlayButton = (): void => {
+          ppBtn.disabled = points.length < 3;
+          ppBtn.textContent = playing ? "⏸️" : "▶️";
+          ppBtn.setAttribute("aria-label", playing ? "Pause chaos game" : "Play chaos game");
+        };
 
-        this.clear = this.clear.bind(this);
-        this.handleClear = this.handleClear.bind(this);
-        this.handleClick = this.handleClick.bind(this);
-        this.handlePlayPause = this.handlePlayPause.bind(this);
-        this.handleResize = this.handleResize.bind(this);
-        this.initCtx = this.initCtx.bind(this);
-        this.pause = this.pause.bind(this);
-        this.play = this.play.bind(this);
-        this.render = this.render.bind(this);
-        this.tick = this.tick.bind(this);
-        this.togglePnt = this.togglePnt.bind(this);
-        this.update = this.update.bind(this);
+        const render = (): void => {
+          ctx.clearRect(0, 0, width, height);
 
-        this.handleResize();
-      }
+          if (playing) {
+            dCtx.beginPath();
+            dCtx.ellipse(curPnt.x, curPnt.y, 1, 1, 0, 0, 2 * Math.PI);
+            dCtx.stroke();
 
-      initCtx() {
-        this.ctx.strokeStyle = "darkorange";
-        this.ctx.shadowColor = "lightsalmon";
-        this.ctx.shadowBlur = 4;
-        this.ctx.lineWidth = 2;
-        this.dctx.strokeStyle = "mediumpurple";
-        this.dctx.shadowColor = "orchid";
-        this.dctx.shadowBlur = 4;
-        this.dctx.lineWidth = 1;
-      }
+            ctx.beginPath();
+            ctx.moveTo(prevPnt.x, prevPnt.y);
+            ctx.lineTo(curPnt.x, curPnt.y);
+            ctx.stroke();
+          }
 
-      togglePnt(x, y) {
-        let adding = true;
+          ctx.drawImage(dCanvas, 0, 0, width, height);
 
-        this.pnts.forEach((p, i) => {
-          if (Math.abs(p.x - x) < this.pntSensitivity && Math.abs(p.y - y) < this.pntSensitivity) {
-            this.pnts.splice(i, 1);
-            adding = false;
+          for (const p of points) {
+            ctx.beginPath();
+            ctx.ellipse(p.x, p.y, pointRadius, pointRadius, 0, 0, 2 * Math.PI);
+            ctx.stroke();
+          }
+        };
+
+        const pause = (): void => {
+          playing = false;
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+          syncPlayButton();
+        };
+
+        const tick = (): void => {
+          rafId = 0;
+          if (!playing || document.hidden) return;
+          const step = stepChaosGame(points, curPnt);
+          prevPnt = step.prev;
+          curPnt = step.next;
+          render();
+          rafId = window.requestAnimationFrame(tick);
+        };
+
+        const play = (): void => {
+          if (points.length < 3) return;
+          playing = true;
+          syncPlayButton();
+          if (!document.hidden) {
+            rafId = window.requestAnimationFrame(tick);
+          }
+        };
+
+        const clear = (): void => {
+          pause();
+          points.length = 0;
+          curPnt = { x: 0, y: 0 };
+          prevPnt = { x: 0, y: 0 };
+          dCtx.clearRect(0, 0, width, height);
+          syncPlayButton();
+          render();
+        };
+
+        const handleResize = (): void => {
+          const rect = canvas.getBoundingClientRect();
+          const dpr = window.devicePixelRatio || 1;
+          width = Math.max(1, rect.width);
+          height = Math.max(1, rect.height);
+          canvas.width = Math.floor(width * dpr);
+          canvas.height = Math.floor(height * dpr);
+          dCanvas.width = Math.floor(width * dpr);
+          dCanvas.height = Math.floor(height * dpr);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          dCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          initCtx();
+          render();
+        };
+
+        canvas.addEventListener("click", (e) => {
+          if (playing) return;
+          const rect = canvas.getBoundingClientRect();
+          toggleChaosPoint(points, e.clientX - rect.left, e.clientY - rect.top);
+          if (points.length >= 1) {
+            const seed = points[Math.floor(Math.random() * points.length)];
+            curPnt = { x: seed.x, y: seed.y };
+            prevPnt = { x: seed.x, y: seed.y };
+          }
+          syncPlayButton();
+          render();
+        });
+
+        ppBtn.addEventListener("click", () => {
+          if (playing) {
+            pause();
+          } else {
+            play();
           }
         });
 
-        if (adding) {
-          this.pnts.push({ x: x, y: y });
-        }
-
-        if (this.pnts.length >= 1) {
-          Object.assign(this.curPnt, this.pnts[Math.floor(Math.random() * this.pnts.length)]);
-        } else {
-          this.curPnt = null;
-        }
-
-        if (this.pnts.length >= 3) {
-          this.butts.pp.disabled = false;
-        }
-
-        this.render();
-      }
-
-      handleResize() {
-        this.w = this.cvs.getBoundingClientRect().width;
-        this.h = this.cvs.getBoundingClientRect().height;
-        this.cvs.width = this.w;
-        this.cvs.height = this.h;
-        this.dcvs.width = this.w;
-        this.dcvs.height = this.h;
-
-        this.initCtx();
-      }
-
-      handleClick(e) {
-        if (this.state === this.PAUSED) {
-          this.togglePnt(e.pageX - this.cvs.offsetLeft, e.pageY - this.cvs.offsetTop);
-        }
-      }
-
-      handlePlayPause() {
-        if (this.state === this.PAUSED) {
-          this.play();
-        } else {
-          this.pause();
-        }
-      }
-
-      handleClear() {
-        this.clear();
-      }
-
-      pause() {
-        this.state = this.PAUSED;
-        this.butts.pp.textContent = "▶️";
-      }
-
-      play() {
-        if (this.pnts.length >= 3) {
-          this.state = this.PLAYING;
-          this.butts.pp.textContent = "⏸️";
-          window.requestAnimationFrame(this.tick);
-        }
-      }
-
-      clear() {
-        this.pause();
-        this.pnts = [];
-        this.dctx.clearRect(0, 0, this.w, this.h);
-        this.render();
-      }
-
-      render() {
-        if (!this.rendering) {
-          this.rendering = true;
-
-          this.ctx.clearRect(0, 0, this.w, this.h);
-
-          if (this.state === this.PLAYING) {
-            this.dctx.beginPath();
-            this.dctx.ellipse(this.curPnt.x, this.curPnt.y, 1, 1, 0, 0, 2 * Math.PI);
-            this.dctx.stroke();
-
-            this.ctx.beginPath();
-            this.ctx.moveTo(this.prevPnt.x, this.prevPnt.y);
-            this.ctx.lineTo(this.curPnt.x, this.curPnt.y);
-            this.ctx.stroke();
+        clBtn.addEventListener("click", clear);
+        window.addEventListener("resize", handleResize, { passive: true });
+        document.addEventListener("visibilitychange", () => {
+          if (document.hidden) {
+            window.cancelAnimationFrame(rafId);
+            rafId = 0;
+          } else if (playing && rafId === 0) {
+            rafId = window.requestAnimationFrame(tick);
           }
+        });
 
-          this.ctx.drawImage(this.dcvs, 0, 0);
-
-          this.pnts.forEach((p) => {
-            this.ctx.beginPath();
-            this.ctx.ellipse(p.x, p.y, this.pntRadius, this.pntRadius, 0, 0, 2 * Math.PI);
-            this.ctx.stroke();
-          });
-
-          this.rendering = false;
-        }
-      }
-
-      tick() {
-        this.update();
-        this.render();
-
-        if (this.state === this.PLAYING) {
-          window.requestAnimationFrame(this.tick);
-        }
-      }
-
-      update() {
-        let targetPnt = this.pnts[Math.floor(Math.random() * this.pnts.length)];
-
-        while (targetPnt.x === this.curPnt.x && targetPnt.y === this.curPnt.y) {
-          targetPnt = this.pnts[Math.floor(Math.random() * this.pnts.length)];
-        }
-
-        const dx = targetPnt.x - this.curPnt.x;
-        const dy = targetPnt.y - this.curPnt.y;
-        const halfway = Math.sqrt(dx * dx + dy * dy) / (this.pnts.length - 1);
-        const a = Math.atan2(dx, dy);
-        this.prevPnt.x = this.curPnt.x;
-        this.prevPnt.y = this.curPnt.y;
-        this.curPnt.x += Math.sin(a) * halfway;
-        this.curPnt.y += Math.cos(a) * halfway;
+        handleResize();
+        syncPlayButton();
       }
     }
-
-    const cvs = document.querySelector("canvas");
-    const sinister = new SinisterMath(cvs, {
-      pp: document.querySelector(".pp-butt"),
-      cl: document.querySelector(".pp-butt"),
-    });
-    window.addEventListener("resize", sinister.handleResize);
-    cvs.addEventListener("click", sinister.handleClick);
-    document.querySelector(".pp-butt").addEventListener("click", sinister.handlePlayPause);
-    document.querySelector(".cl-butt").addEventListener("click", sinister.handleClear);
-  </script></MetaOnlyLayout>
+  </script>
+</MetaOnlyLayout>

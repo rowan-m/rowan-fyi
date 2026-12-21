@@ -2,24 +2,34 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
 import faviconUrl from "./assets/favicon.ico";
+
+const dialMarks = ["0", "|", "2", "|", "4", "|", "6", "|", "8", "|", "10", "11"];
 ---
 
 <MetaOnlyLayout title="<input-knob> goes to eleven" description="<input-knob> 🎛️ goes to eleven" pubDate="2019-08-25">
-  <link rel="shortcut icon" href={faviconUrl} />
-  <meta name="theme-color" content="#D2B48C" />
+  <link slot="head" rel="shortcut icon" href={faviconUrl} />
+  <meta slot="head" name="theme-color" content="#D2B48C" />
 
   <style is:inline>
     body {
+      margin: 0;
+      min-height: 100dvh;
       font-family: monospace;
       color: #222;
-      background-size: 100vw 100vh;
+      background-size: 100vw 100dvh;
       background-color: tan;
       background-image:
         linear-gradient(#333 3rem, rgba(0, 0, 0, 0) 3rem 18rem, #333 18rem 100%),
         linear-gradient(160deg, rgba(32, 32, 32, 0.8) 0%, rgba(0, 0, 0, 0) 40vw, rgba(32, 32, 32, 0.8) 100%),
         linear-gradient(160deg, rgba(0, 0, 0, 0) 0%, rgba(255, 255, 255, 0.8) 40vw, rgba(0, 0, 0, 0) 100%),
         repeating-linear-gradient(darkgoldenrod 1px, goldenrod 4px);
+    }
+
+    .dial-stage {
+      position: relative;
+      height: 18rem;
     }
 
     .outer-numbers {
@@ -38,9 +48,10 @@ import faviconUrl from "./assets/favicon.ico";
       position: absolute;
       height: 6.5rem;
       width: 2rem;
-      top: 0rem;
+      top: 0;
       left: 5.5rem;
       transform-origin: center bottom;
+      transform: rotate(calc(var(--i) / 13 * 1turn));
       text-align: center;
       font: bold 110% monospace;
     }
@@ -60,18 +71,6 @@ import faviconUrl from "./assets/favicon.ico";
     input-knob::part(rotator) {
       box-sizing: border-box;
       position: absolute;
-      z-index: 0;
-      height: 10rem;
-      width: 10rem;
-      border-radius: 100%;
-      background-color: #333;
-      background-image: repeating-conic-gradient(#222 0deg, #444 2deg, #555 5deg 7deg, #444 12deg, #222 14deg 18deg);
-      box-shadow: inset 0 0 0.1rem 0.1rem #222;
-    }
-
-    input-knob.fallback > span.fallback {
-      display: block;
-      box-sizing: border-box;
       z-index: 0;
       height: 10rem;
       width: 10rem;
@@ -126,158 +125,128 @@ import faviconUrl from "./assets/favicon.ico";
       box-shadow: inset 0.5px 0.5px 0.3px rgba(255, 255, 255, 0.4);
     }
 
-    .monitor {
-      width: 70%;
-      margin: 2rem auto 0 auto;
+    .panel {
+      background-color: #333;
+      padding: 1.5rem 5% 0.5rem;
+      color: tan;
       text-align: center;
+    }
+
+    .progress-label {
+      display: block;
+      width: 70%;
+      margin: 0 auto;
     }
 
     .progress {
       display: block;
-      width: 70%;
-      margin: 2rem auto 0 auto;
-      text-align: center;
+      width: 100%;
+      margin-top: 0.5rem;
     }
 
-    footer {
+    .monitor {
+      margin: 1rem auto;
+    }
+
+    .made-footer {
       background-color: #333;
-      margin-top: 18rem;
-      padding: 0.5rem 5% 0.5rem 5%;
       color: tan;
+      --made-footer-link: goldenrod;
     }
 
-    a {
-      color: goldenrod;
-    }
-
-    .outer1 {
-      transform: rotate(calc(1 / 13 * 1turn));
-    }
-
-    .outer2 {
-      transform: rotate(calc(2 / 13 * 1turn));
-    }
-
-    .outer3 {
-      transform: rotate(calc(3 / 13 * 1turn));
-    }
-
-    .outer4 {
-      transform: rotate(calc(4 / 13 * 1turn));
-    }
-
-    .outer5 {
-      transform: rotate(calc(5 / 13 * 1turn));
-    }
-
-    .outer6 {
-      transform: rotate(calc(6 / 13 * 1turn));
-    }
-
-    .outer7 {
-      transform: rotate(calc(7 / 13 * 1turn));
-    }
-
-    .outer8 {
-      transform: rotate(calc(8 / 13 * 1turn));
-    }
-
-    .outer9 {
-      transform: rotate(calc(9 / 13 * 1turn));
-    }
-
-    .outer10 {
-      transform: rotate(calc(10 / 13 * 1turn));
-    }
-
-    .outer11 {
-      transform: rotate(calc(11 / 13 * 1turn));
+    .made-footer ul {
+      list-style: none;
+      padding: 0;
+      margin: 0.25rem 0 0.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.5rem 1.25rem;
     }
   </style>
 
-  <div class="outer-numbers">
-    <span class="outer0">0</span>
-    <span class="outer1">|</span>
-    <span class="outer2">2</span>
-    <span class="outer3">|</span>
-    <span class="outer4">4</span>
-    <span class="outer5">|</span>
-    <span class="outer6">6</span>
-    <span class="outer7">|</span>
-    <span class="outer8">8</span>
-    <span class="outer9">|</span>
-    <span class="outer10">10</span>
-    <span class="outer11">11</span>
-  </div>
-  <input-knob value="0" scale="13" min="0" max="11">
-    <div class="shine"></div>
-    <div class="mark"></div>
-    <div class="face"></div>
-  </input-knob>
+  <main>
+    <div class="dial-stage">
+      <div class="outer-numbers" aria-hidden="true">
+        {dialMarks.map((label, i) => <span style={`--i: ${i}`}>{label}</span>)}
+      </div>
+      <input-knob value="0" scale="13" min="0" max="11">
+        <div class="shine"></div>
+        <div class="mark"></div>
+        <div class="face"></div>
+      </input-knob>
+    </div>
 
-  <footer>
-    <input type="range" class="progress" min="0" max="11" />
-    <div class="monitor">Value: <span class="show-value"></span></div>
-    You can:
+    <section class="panel">
+      <label class="progress-label" for="amp-level">
+        Volume (0–11)
+        <input id="amp-level" type="range" class="progress" min="0" max="11" step="0.01" value="0" />
+      </label>
+      <div class="monitor">Value: <span class="show-value">0.000</span></div>
+    </section>
+  </main>
+
+  <MadeFooter slug="goes-to-eleven">
     <ul>
-      <li>🔎 use "view source" to see the code</li>
-      <li>
-        📦 npm:
-        <a href="https://www.npmjs.com/package/input-knob">input-knob</a>
-      </li>
+      <li>📦 npm: <a href="https://www.npmjs.com/package/input-knob" rel="noopener">input-knob</a></li>
       <li>
         🎛️ GitHub:
-        <a href="https://github.com/GoogleChromeLabs/input-knob">GoogleChromeLabs/input-knob</a>
+        <a href="https://github.com/GoogleChromeLabs/input-knob" rel="noopener">GoogleChromeLabs/input-knob</a>
       </li>
-      <li>
-        🤘
-        <a href="https://youtu.be/4xgx4k83zzc">Wait, what's the reference?</a>
-      </li>
-      <li>💜 Made by <a href="https://rowan.fyi/">rowan.fyi</a></li>
+      <li>🤘 <a href="https://youtu.be/4xgx4k83zzc" rel="noopener">Wait, what's the reference?</a></li>
     </ul>
-  </footer>
+  </MadeFooter>
 
-  <script is:inline src="https://unpkg.com/input-knob"></script>
-  <script is:inline>
-    const knob = document.querySelector("input-knob");
-    const shine = document.querySelector(".shine");
-    const range = document.querySelector(".progress");
-    const showValue = document.querySelector(".show-value");
-    let angle = knob._angle;
+  <script>
+    import { registerInputKnob, type InputKnobElement } from "@/pages/made/_shared/_input-knob";
+
+    registerInputKnob();
+
+    const knob = document.querySelector<InputKnobElement>("input-knob");
+    const shine = document.querySelector<HTMLElement>(".shine");
+    const range = document.querySelector<HTMLInputElement>(".progress");
+    const showValue = document.querySelector<HTMLElement>(".show-value");
+
+    let angle = knob?.angle ?? 0;
     let tilt = 0;
 
-    const initValue = Number.parseFloat(knob.value).toFixed(3);
-    showValue.textContent = initValue;
-    range.value = initValue;
+    function updateShine(): void {
+      if (!shine) return;
+      const offset = tilt - angle;
+      shine.style.transform = `rotate(${offset}rad)`;
+    }
 
-    function updateFromKnob() {
-      const curValue = Number.parseFloat(knob.value).toFixed(3);
+    function updateFromKnob(): void {
+      if (!knob || !range || !showValue) return;
+      const curValue = knob.value.toFixed(3);
       showValue.textContent = curValue;
       range.value = curValue;
-      angle = knob._angle;
-      const offset = tilt - angle;
-      shine.style.transform = `rotate(${offset}rad)`;
+      angle = knob.angle;
+      updateShine();
     }
 
-    function updateFromRange() {
-      const curValue = Number.parseFloat(range.value).toFixed(3);
-      showValue.textContent = curValue;
-      knob.value = curValue;
-      angle = knob._angle;
-      const offset = tilt - angle;
-      shine.style.transform = `rotate(${offset}rad)`;
+    function updateFromRange(): void {
+      if (!knob || !range || !showValue) return;
+      knob.value = range.valueAsNumber;
+      showValue.textContent = knob.value.toFixed(3);
+      angle = knob.angle;
+      updateShine();
     }
 
-    function handleOrientation(evt) {
+    function handleOrientation(evt: DeviceOrientationEvent): void {
+      if (evt.alpha == null || evt.beta == null || evt.gamma == null) {
+        return;
+      }
       const alpha = (evt.alpha * Math.PI) / 180;
       const beta = (evt.beta * Math.PI) / 180;
       const gamma = (evt.gamma * Math.PI) / 180;
       tilt = (alpha + beta + gamma) / 2;
-      const offset = tilt - angle;
-      shine.style.transform = `rotate(${offset}rad)`;
+      updateShine();
     }
 
+    updateFromKnob();
     document.addEventListener("knob-move-change", updateFromKnob);
-    range.addEventListener("input", updateFromRange);
+    range?.addEventListener("input", updateFromRange);
     window.addEventListener("deviceorientation", handleOrientation, true);
-  </script></MetaOnlyLayout>
+  </script>
+</MetaOnlyLayout>

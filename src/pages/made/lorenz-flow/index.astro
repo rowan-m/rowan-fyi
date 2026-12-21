@@ -2,6 +2,7 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
 ---
 
 <MetaOnlyLayout
@@ -10,6 +11,7 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
   pubDate="2024-05-14"
 >
   <link
+    slot="head"
     rel="icon"
     href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐚</text></svg>"
   />
@@ -17,6 +19,9 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     body {
       margin: 0;
       padding: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
       font-family: sans-serif;
       background: #010110;
       color: oldlace;
@@ -26,7 +31,6 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       font-size: 1rem;
       font-weight: normal;
       margin: 0;
-      padding: 0 1rem 0 1rem;
     }
 
     a,
@@ -38,121 +42,162 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 
     header {
       display: flex;
-      gap: 2rem;
+      gap: 1.5rem;
       flex-flow: row wrap;
+      align-items: center;
+      padding: 0.5rem 1rem;
     }
 
     main {
+      flex: 1;
+      position: relative;
       width: 100vw;
-      height: 90vh;
+      min-height: 75dvh;
     }
 
     canvas.viz {
+      display: block;
       width: 100%;
       height: 100%;
+      position: absolute;
+      inset: 0;
+    }
+
+    .fallback {
+      padding: 2rem 1rem;
+      text-align: center;
+    }
+
+    .toggle-btn {
+      margin-left: auto;
+      background: transparent;
+      color: oldlace;
+      border: 1px solid rgba(253, 245, 230, 0.4);
+      border-radius: 4px;
+      padding: 0.25rem 0.6rem;
+      cursor: pointer;
     }
   </style>
   <header>
     <h1>Strange attractions</h1>
-    <a href="https://rowan.fyi/lorenz-attractor">👋 From rowan.fyi</a>
+    <a href="/posts/lorenz-attractor/">📝 Read the post</a>
+    <a href="/made/lorenz-flow/glitched/">WebGPU lines</a>
+    <a href="/made/lorenz-flow/particles/">WebGPU particles</a>
+    <button type="button" class="toggle-btn" aria-label="Pause animation">⏸️ Pause</button>
   </header>
-  <main><canvas class="viz"></canvas></main>
-  <script is:inline type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+  <main>
+    <canvas class="viz" aria-label="3D Lorenz attractor tracer animation"></canvas>
+    <p class="fallback" hidden>
+      WebGL is not available in this browser, so the 3D Lorenz attractor cannot be rendered.
+    </p>
+  </main>
+  <MadeFooter slug="lorenz-flow" />
+
+  <script>
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { advanceMergedTracers, createMergedTracerBuffers } from "./_lorenz-math";
+
+    const canvas = document.querySelector<HTMLCanvasElement>("canvas.viz");
+    const fallback = document.querySelector<HTMLElement>(".fallback");
+    const toggleBtn = document.querySelector<HTMLButtonElement>(".toggle-btn");
+
+    function createWebGlRenderer(target: HTMLCanvasElement): THREE.WebGLRenderer | null {
+      try {
+        return new THREE.WebGLRenderer({ canvas: target, antialias: true });
+      } catch {
+        return null;
+      }
+    }
+
+    if (canvas) {
+      const renderer = createWebGlRenderer(canvas);
+
+      if (!renderer) {
+        canvas.hidden = true;
+        if (fallback) fallback.hidden = false;
+        if (toggleBtn) toggleBtn.hidden = true;
+      } else {
+        const activeRenderer = renderer;
+        activeRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 1000);
+        camera.position.z = 100;
+
+        const resize = (): void => {
+          const w = Math.max(1, canvas.clientWidth);
+          const h = Math.max(1, canvas.clientHeight);
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          activeRenderer.setSize(w, h, false);
+        };
+
+        resize();
+        window.addEventListener("resize", resize);
+
+        const maxTracers = 300;
+        const maxSegments = 10;
+        const { positions, colors, verticesPerTracer } = createMergedTracerBuffers(maxTracers, maxSegments);
+
+        const geometry = new THREE.BufferGeometry();
+        const positionAttr = new THREE.BufferAttribute(positions, 3);
+        const colorAttr = new THREE.BufferAttribute(colors, 3);
+        geometry.setAttribute("position", positionAttr);
+        geometry.setAttribute("color", colorAttr);
+
+        const material = new THREE.LineBasicMaterial({ vertexColors: true });
+        const tracers = new THREE.LineSegments(geometry, material);
+        scene.add(tracers);
+
+        const controls = new OrbitControls(camera, activeRenderer.domElement);
+        controls.update();
+
+        const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        let userPaused = reducedMotion;
+
+        // Pre-warm a short trail so even reduced-motion users see the attractor shape immediately.
+        for (let step = 0; step < (reducedMotion ? 80 : 1); step++) {
+          advanceMergedTracers(positions, colors, maxTracers, verticesPerTracer);
+        }
+        positionAttr.needsUpdate = true;
+        colorAttr.needsUpdate = true;
+        activeRenderer.render(scene, camera);
+
+        const updateToggleUi = (): void => {
+          if (!toggleBtn) return;
+          toggleBtn.textContent = userPaused ? "▶️ Play" : "⏸️ Pause";
+          toggleBtn.setAttribute("aria-label", userPaused ? "Play animation" : "Pause animation");
+        };
+
+        const animate = (): void => {
+          advanceMergedTracers(positions, colors, maxTracers, verticesPerTracer);
+          positionAttr.needsUpdate = true;
+          colorAttr.needsUpdate = true;
+          activeRenderer.render(scene, camera);
+        };
+
+        const syncLoop = (): void => {
+          const shouldRun = !userPaused && !document.hidden;
+          activeRenderer.setAnimationLoop(shouldRun ? animate : null);
+        };
+
+        controls.addEventListener("change", () => {
+          if (userPaused) {
+            activeRenderer.render(scene, camera);
+          }
+        });
+
+        toggleBtn?.addEventListener("click", () => {
+          userPaused = !userPaused;
+          updateToggleUi();
+          syncLoop();
+        });
+
+        document.addEventListener("visibilitychange", syncLoop);
+        updateToggleUi();
+        syncLoop();
       }
     }
   </script>
-  <script is:inline type="module">
-    import * as THREE from "three";
-    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-
-    const canvas = document.querySelector("canvas.viz");
-    let w = canvas.offsetWidth;
-    let h = canvas.offsetHeight;
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(75, w / h, 0.1, 1000);
-    const renderer = new THREE.WebGLRenderer({
-      canvas: canvas,
-      antialias: true,
-    });
-    renderer.setPixelRatio(window.devicePixelRatio);
-
-    function resize() {
-      w = canvas.offsetWidth;
-      h = canvas.offsetHeight;
-      canvas.width = w;
-      canvas.height = h;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
-    }
-
-    resize();
-    window.addEventListener("resize", resize);
-
-    const material = new THREE.LineBasicMaterial({ vertexColors: true });
-
-    const maxTracers = 300;
-    const maxSegments = 10;
-    const tracers = [];
-
-    for (let i = 0; i < maxTracers; i++) {
-      const x = Math.random() * 20 - 10;
-      const y = Math.random() * 20 - 10;
-      const z = Math.random() * 20 - 10;
-      const segments = [];
-      const colors = [];
-
-      for (let j = 0; j < maxSegments * 3; j++) {
-        segments.push(x, y, z);
-        colors.push(0, 0, 0);
-      }
-
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute("position", new THREE.Float32BufferAttribute(segments, 3));
-      geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-      const tracer = new THREE.LineSegments(geometry, material);
-      tracers.push(tracer);
-      scene.add(tracer);
-    }
-
-    camera.position.z = 100;
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.update();
-
-    function animate() {
-      tracers.forEach((tracer) => {
-        const x = tracer.geometry.getAttribute("position").getX(0);
-        const y = tracer.geometry.getAttribute("position").getY(0);
-        const z = tracer.geometry.getAttribute("position").getZ(0);
-        const dx = 10 * (y - x);
-        const dy = x * (28 - z) - y;
-        const dz = x * y - (8 / 3) * z;
-
-        const segments = tracer.geometry.getAttribute("position").array;
-        segments.set(segments.subarray(0, -3), 3);
-        segments.set([x + 0.005 * dx, y + 0.005 * dy, z + 0.005 * dz]);
-
-        const colors = tracer.geometry.getAttribute("color").array;
-        colors.set(colors.subarray(0, -3), 3);
-        colors.set([
-          Math.abs(Math.atan2(dx, dy) / (Math.PI * 2)),
-          Math.abs(Math.atan2(dy, dz) / (Math.PI * 2)),
-          Math.abs(Math.atan2(dz, dx) / (Math.PI * 2)),
-        ]);
-
-        tracer.geometry.getAttribute("position").copyArray(segments);
-        tracer.geometry.getAttribute("position").needsUpdate = true;
-        tracer.geometry.getAttribute("color").copyArray(colors);
-        tracer.geometry.getAttribute("color").needsUpdate = true;
-      });
-
-      renderer.render(scene, camera);
-    }
-
-    renderer.setAnimationLoop(animate);
-  </script></MetaOnlyLayout>
+</MetaOnlyLayout>

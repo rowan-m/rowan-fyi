@@ -1,0 +1,173 @@
+---
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
+
+interface Props {
+  variant: "classic" | "rainbow";
+}
+
+const { variant } = Astro.props;
+const isRainbow = variant === "rainbow";
+
+const delays = Array.from({ length: 30 }, (_, i) => `${(i / 10).toFixed(1)}s`);
+
+const ARROW_START = `M 0  60 l 10 -30 l 10  30
+M 0  80 l 10  30 l 10 -30
+M 0 220 l 10 -30 l 10  30
+M 0 240 l 10  30 l 10 -30
+M 0 380 l 10 -30 l 10  30
+M 0 400 l 10  30 l 10 -30`;
+
+const ARROW_MID = `M 0   0 l 10  30 l 10 -30
+M 0 140 l 10 -30 l 10  30
+M 0 160 l 10  30 l 10 -30
+M 0 300 l 10 -30 l 10  30
+M 0 320 l 10  30 l 10 -30
+M 0 460 l 10 -30 l 10  30`;
+
+const ARROW_VALUES = `${ARROW_START}; ${ARROW_MID}; ${ARROW_START}`;
+
+const RAINBOW_STOPS = [
+  { offset: "0%", color: "red", values: "red;orange;yellow;green;blue;indigo;violet;red", dur: "6s" },
+  { offset: "17%", color: "orange", values: "orange;yellow;green;blue;indigo;violet;red;orange", dur: "6s" },
+  { offset: "34%", color: "yellow", values: "yellow;green;blue;indigo;violet;red;orange;yellow", dur: "6s" },
+  { offset: "51%", color: "green", values: "green;blue;indigo;violet;red;orange;yellow;green", dur: "6s" },
+  { offset: "68%", color: "blue", values: "blue;indigo;violet;red;orange;yellow;green;blue", dur: "6s" },
+  { offset: "85%", color: "indigo", values: "indigo;violet;red;orange;yellow;green;blue;indigo", dur: "6s" },
+  { offset: "100%", color: "violet", values: "violet;red;orange;yellow;green;blue;indigo;violet", dur: "3s" },
+];
+---
+
+<style is:inline>
+  body {
+    font-family: sans-serif;
+    margin: 0;
+    padding: 0;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .intro {
+    max-width: 72ch;
+    margin: 0.75rem auto;
+    padding: 0 1rem;
+    line-height: 1.45;
+  }
+
+  .columns {
+    contain: layout style;
+    margin: 0 auto;
+    padding: 0;
+    display: flex;
+    flex-flow: row nowrap;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .columns svg {
+    contain: layout style paint;
+    display: block;
+    width: 3vw;
+    padding: 0;
+    margin: 0;
+  }
+
+  .columns[data-variant="rainbow"] svg {
+    width: 2.5vw;
+    margin-left: 0.2vw;
+  }
+
+  .columns path {
+    stroke-width: 4.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .columns[data-variant="rainbow"] .arrows {
+    stroke: url(#rainbow-effect);
+  }
+
+  .arrows-static {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .arrows-animated {
+      display: none;
+    }
+
+    .arrows-static {
+      display: inline;
+    }
+  }
+</style>
+
+<main>
+  <p class="intro">
+    An SVG version of the{" "}
+    <a href="https://www.giannisarcone.com/Muller_lyer_illusion.html" rel="noopener">Müller-Lyer ↕↕ illusion</a>{" "}
+    (inspired by Christopher Said and Gianni Sarcone).{" "}
+    {isRainbow ? (
+      <b>None of the grey lines are changing length</b>
+    ) : (
+      <b>None of the coloured lines are changing length</b>
+    )},
+    they all remain the same size!{" "}
+    {isRainbow ? (
+      <a href="/made/spectacular-optical/">[Science 🔬 version]</a>
+    ) : (
+      <a href="/made/spectacular-optical/rainbow/">[Rainbow 🌈 version]</a>
+    )}
+  </p>
+
+  {isRainbow && <svg
+    width="0"
+    height="0"
+    style="position: absolute"
+    aria-hidden="true"
+    xmlns="http://www.w3.org/2000/svg"
+  >
+    <defs>
+      <linearGradient id="rainbow-effect" x1="0%" y1="0%" x2="100%" y2="100%" spreadMethod="reflect">
+        {RAINBOW_STOPS.map((stop) => <stop offset={stop.offset} stop-color={stop.color}>
+          <animate attributeName="stop-color" values={stop.values} dur={stop.dur} repeatCount="indefinite" />
+        </stop>)}
+      </linearGradient>
+    </defs>
+  </svg>}
+
+  <div class="columns" data-variant={variant} role="img" aria-label="Animated Müller-Lyer optical illusion columns">
+    {delays.map((delay) => <svg viewBox="-2 -2 24 464" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+      <path
+        d={
+          isRainbow
+            ? "M 10 30 l 0.1 80 M 10 190 l 0.1 80 M 10 350 l 0.1 80"
+            : "M 10 30 v 80 M 10 190 v 80 M 10 350 v 80"
+        }
+        fill="none"
+        stroke={isRainbow ? "lightgray" : "deeppink"}
+      />
+      <path
+        d={isRainbow ? "M 10 110 l 0.1 80 M 10 270 l 0.1 80" : "M 10 110 v 80 M 10 270 v 80"}
+        fill="none"
+        stroke={isRainbow ? "slategray" : "royalblue"}
+      />
+      <path class="arrows arrows-animated" d={ARROW_START} fill="none" stroke={isRainbow ? undefined : "slategray"}>
+        <animate
+          attributeName="d"
+          dur="3s"
+          begin={delay}
+          repeatCount="indefinite"
+          values={ARROW_VALUES}
+          calcMode="spline"
+          keyTimes="0.0; 0.5; 1.0"
+          keySplines="0.3 0 0.7 1; 0.3 0 0.7 1"
+        />
+      </path>
+      <path class="arrows arrows-static" d={ARROW_START} fill="none" stroke={isRainbow ? undefined : "slategray"} />
+    </svg>)}
+  </div>
+</main>
+
+<MadeFooter slug="spectacular-optical" />

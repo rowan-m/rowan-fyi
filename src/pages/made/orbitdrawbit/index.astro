@@ -2,6 +2,7 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
 ---
 
 <MetaOnlyLayout
@@ -9,41 +10,41 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
   description="Interactive spirograph-style orbital drawing canvas."
   pubDate="2021-01-08"
 >
-  <link rel="icon" href="data:;base64,iVBORw0KGgo=" />
+  <link slot="head" rel="icon" href="data:;base64,iVBORw0KGgo=" />
   <style is:inline>
     body {
       margin: 0;
       padding: 0;
+      min-height: 100dvh;
       font-family: sans-serif;
       background: #111;
-      color: #bbb;
+      color: #ccc;
       display: flex;
       flex-flow: column nowrap;
       justify-content: space-between;
-      align-content: space-around;
       align-items: center;
-      width: 100vw;
+      width: 100%;
     }
 
     h1 {
       font-size: 1rem;
-      font-weight: 100;
-      color: #333;
+      font-weight: 300;
+      color: #aaa;
+      margin: 0.5rem 0 0;
     }
 
     .drawing {
-      width: 98vmin;
-      height: 98vmin;
-      max-height: 80vh;
-      max-width: 80vh;
+      display: block;
+      width: min(94vmin, 72dvh);
+      height: min(94vmin, 72dvh);
     }
 
     form {
       display: flex;
       flex-flow: column wrap;
       justify-content: space-between;
-      margin: 0 2vmin 0 2vmin;
-      font-size: 3vmin;
+      margin: 0 2vmin;
+      font-size: clamp(0.95rem, 2.5vmin, 1.3rem);
     }
 
     fieldset {
@@ -53,294 +54,285 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       display: flex;
       flex-flow: row wrap;
       justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
     }
 
     label.range {
-      display: block;
-      margin-bottom: 2vmin;
+      display: flex;
+      align-items: center;
+      margin-bottom: 1.2vmin;
     }
 
     input[type="range"] {
-      width: 70vmin;
-      margin-left: 2vmin;
-      border-radius: 3vmin;
+      width: min(68vmin, 26rem);
+      margin-left: 1.5vmin;
     }
 
     input[name="e"] {
-      width: 2ch;
-      margin-left: 2vmin;
+      width: 3ch;
+      margin-left: 0.5rem;
+      text-align: center;
     }
 
     input[name="e"],
     button {
-      border-radius: 3vmin;
-      font-size: 3vmin;
-      padding: 2vmin;
-      background: #999;
+      border-radius: 0.6rem;
+      border: 1px solid #666;
+      font-size: clamp(0.95rem, 2.5vmin, 1.3rem);
+      padding: 0.35rem 0.7rem;
+      background: #2b2b33;
+      color: #f0f0f5;
+      cursor: pointer;
     }
 
-    input:focus,
-    button:focus {
-      box-shadow: 0 0 0 2px #bbb;
-      outline: 0;
-    }
-
-    footer {
-      margin-top: 2vmin;
-      font-size: 0.8rem;
-      font-weight: 100;
-      color: #666;
+    input:focus-visible,
+    button:focus-visible {
+      outline: 2px solid #99b3ff;
+      outline-offset: 2px;
     }
 
     a,
     a:visited,
     a:focus,
     a:active {
-      color: #335;
+      color: #99b3ff;
+    }
+
+    .made-footer {
+      --made-footer-color: #bbb;
+      --made-footer-link: #99b3ff;
     }
   </style>
   <header>
     <h1>OrbitDrawBit</h1>
   </header>
   <main>
-    <canvas class="drawing" width="1000" height="1000"></canvas>
+    <canvas class="drawing" width="1000" height="1000" aria-label="Spirograph orbital drawing canvas"></canvas>
   </main>
-  <nav>
+  <nav aria-label="Orbit controls">
     <form>
-      <label class="range">⚙️1️⃣<input name="r1" type="range" min="1" max="500" step="1" /></label>
-      <label class="range">⚙️2️⃣<input name="r2" type="range" min="1" max="500" step="1" /></label>
-      <label class="range">⚙️📏<input name="ro" type="range" min="0" max="1" step="0.1" /></label>
-      <label class="range">🖌️📏<input name="rs" type="range" min="1" max="50" /></label>
-      <label class="range">🐢🐇<input name="da" type="range" min="1" max="100" step="1" /></label>
+      <label class="range">
+        <span aria-hidden="true">⚙️1️⃣</span>
+        <input name="r1" type="range" min="1" max="500" step="1" aria-label="Outer gear radius" />
+      </label>
+      <label class="range">
+        <span aria-hidden="true">⚙️2️⃣</span>
+        <input name="r2" type="range" min="1" max="500" step="1" aria-label="Inner gear radius" />
+      </label>
+      <label class="range">
+        <span aria-hidden="true">⚙️📏</span>
+        <input name="ro" type="range" min="0" max="1" step="0.1" aria-label="Pen offset ratio" />
+      </label>
+      <label class="range">
+        <span aria-hidden="true">🖌️📏</span>
+        <input name="rs" type="range" min="1" max="50" step="1" aria-label="Brush size" />
+      </label>
+      <label class="range">
+        <span aria-hidden="true">🐢🐇</span>
+        <input name="da" type="range" min="1" max="100" step="1" aria-label="Angular speed" />
+      </label>
       <fieldset>
-        <label>🙂<input name="e" type="text" size="2" maxlength="2" /></label>
-        <button type="button" name="pp" value="pause">⏸️</button>
-        <button type="button" name="cl" value="clear">🔁</button>
+        <label>
+          <span aria-hidden="true">🙂</span>
+          <input name="e" type="text" size="2" maxlength="2" aria-label="Orbit marker emoji" />
+        </label>
+        <button type="button" name="pp" aria-label="Pause drawing">⏸️</button>
+        <button type="button" name="cl" aria-label="Clear canvas">🔁</button>
       </fieldset>
     </form>
   </nav>
-  <footer>
-    <a href="https://twitter.com/rowan_m">🖤 @rowan_m</a>
-    <a href="https://glitch.com/edit/#!/orbitdrawbit?path=index.html">💻 code</a>
-  </footer>
-  <script is:inline>
-    "use strict";
+  <MadeFooter slug="orbitdrawbit" />
 
-    class Renderer {
-      constructor(canvas, scale) {
-        this.canvas = canvas;
-        this.ctx = this.canvas.getContext("2d");
+  <script>
+    import { computeDashPattern } from "./_orbit-math";
 
-        this.dCanvas = document.createElement("canvas");
-        this.dCtx = this.dCanvas.getContext("2d");
-        this.resize(scale);
+    const baseCanvas = document.querySelector<HTMLCanvasElement>(".drawing");
+    const ctx = baseCanvas?.getContext("2d");
 
-        this.cur = { x: null, y: null };
-        this.prev = { x: null, y: null };
+    if (baseCanvas && ctx) {
+      const dCanvas = document.createElement("canvas");
+      const dCtx = dCanvas.getContext("2d");
 
-        this.r1 = 460;
-        this.r2 = 180;
-        this.k = this.r1 / this.r2;
-        this.ro = 0.9;
-        this.rs = 10;
-        this.da = 0.03;
-        this.angle = 0;
-        this.color = 0;
-        this.e = "🌟";
-        this.state = "playing";
+      if (dCtx) {
+        let r1 = 460;
+        let r2 = 180;
+        let ro = 0.9;
+        let rs = 10;
+        let da = 0.03;
+        let angle = 0;
+        let marker = "🌟";
 
-        this.tick = this.tick.bind(this);
-        this.toggleState = this.toggleState.bind(this);
+        const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        let playing = !reducedMotion;
+        let rafId = 0;
 
-        this.resize(scale);
-      }
+        const initCtx = (): void => {
+          ctx.lineWidth = 5;
+          ctx.strokeStyle = "hsl(0 0% 100% / 0.2)";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          dCtx.lineWidth = Math.max(1, Math.round(rs * 2));
+          dCtx.textAlign = "center";
+          dCtx.textBaseline = "middle";
+        };
 
-      resize(scale) {
-        this.scale = scale;
+        const render = (): void => {
+          dCtx.save();
+          dCtx.translate(500, 500);
+          dCtx.rotate(angle);
+          dCtx.translate(r1 - r2, 0);
+          dCtx.rotate(-(angle * r1) / r2);
+          dCtx.translate(r2 * ro, 0);
+          dCtx.strokeStyle = `hsl(${(angle * 180) / Math.PI}, 100%, 70%)`;
+          dCtx.beginPath();
+          dCtx.ellipse(0, 0, rs, rs, 0, 0, 2 * Math.PI);
+          dCtx.stroke();
+          dCtx.restore();
 
-        this.rescale(this.canvas, this.ctx);
-        this.rescale(this.dCanvas, this.dCtx);
-        this.postSet();
-      }
+          ctx.clearRect(0, 0, 1000, 1000);
+          ctx.drawImage(dCanvas, 0, 0, 1000, 1000);
 
-      rescale(canvas, ctx) {
-        canvas.width = 1000 * this.scale;
-        canvas.height = 1000 * this.scale;
-        ctx.scale(this.scale, this.scale);
-      }
+          ctx.save();
+          ctx.translate(500, 500);
 
-      initCtx() {
-        this.ctx.lineWidth = 5;
-        this.ctx.strokeStyle = "hsl(0, 0%, 100%, .2)";
-        this.ctx.textAlign = "center";
-        this.ctx.textBaseline = "middle";
-      }
+          ctx.beginPath();
+          ctx.setLineDash(computeDashPattern(r1, 60, 15));
+          ctx.ellipse(0, 0, r1, r1, 0, 0, 2 * Math.PI);
+          ctx.stroke();
 
-      initDCtx() {
-        this.dCtx.lineWidth = parseInt(this.rs * 2);
-        this.dCtx.textAlign = "center";
-        this.dCtx.textBaseline = "middle";
-      }
+          ctx.rotate(angle);
+          ctx.translate(r1 - r2, 0);
+          ctx.rotate(-(angle * r1) / r2);
 
-      setR1(val) {
-        this.r1 = val;
-        this.postSet();
-      }
+          ctx.beginPath();
+          ctx.setLineDash(computeDashPattern(r2, 60, 15));
+          ctx.ellipse(0, 0, r2, r2, 0, 0, 2 * Math.PI);
+          ctx.stroke();
 
-      setR2(val) {
-        this.r2 = val;
-        this.postSet();
-      }
+          ctx.translate(r2 * ro, 0);
+          ctx.setLineDash(computeDashPattern(rs * 5, 8, 5));
+          ctx.beginPath();
+          ctx.font = `${rs * 8}px sans-serif`;
+          ctx.fillText(marker, 0, 0);
+          ctx.stroke();
 
-      setRs(val) {
-        this.rs = val;
-        this.postSet();
-      }
+          ctx.restore();
+        };
 
-      setRo(val) {
-        this.ro = val;
-        this.postSet();
-      }
+        const resize = (): void => {
+          const dpr = window.devicePixelRatio || 1;
+          const cssSize = Math.max(100, baseCanvas.getBoundingClientRect().width);
+          const backing = Math.floor(cssSize * dpr);
+          const scale = backing / 1000;
 
-      setDa(val) {
-        this.da = val / 1000;
-        this.postSet();
-      }
+          baseCanvas.width = backing;
+          baseCanvas.height = backing;
+          ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
-      setE(val) {
-        this.e = val;
-        this.postSet();
-      }
+          dCanvas.width = backing;
+          dCanvas.height = backing;
+          dCtx.setTransform(scale, 0, 0, scale, 0, 0);
 
-      toggleState() {
-        if (this.state === "playing") {
-          this.state = "paused";
-        } else {
-          this.state = "playing";
-          window.requestAnimationFrame(this.tick);
+          initCtx();
+          render();
+        };
+
+        const postSet = (): void => {
+          initCtx();
+          if (!playing) {
+            render();
+          }
+        };
+
+        const tick = (): void => {
+          rafId = 0;
+          if (!playing || document.hidden) return;
+          render();
+          angle += da;
+          rafId = window.requestAnimationFrame(tick);
+        };
+
+        const syncLoop = (): void => {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+          if (playing && !document.hidden) {
+            rafId = window.requestAnimationFrame(tick);
+          }
+        };
+
+        const r1Input = document.querySelector<HTMLInputElement>('input[name="r1"]');
+        const r2Input = document.querySelector<HTMLInputElement>('input[name="r2"]');
+        const rsInput = document.querySelector<HTMLInputElement>('input[name="rs"]');
+        const roInput = document.querySelector<HTMLInputElement>('input[name="ro"]');
+        const daInput = document.querySelector<HTMLInputElement>('input[name="da"]');
+        const eInput = document.querySelector<HTMLInputElement>('input[name="e"]');
+        const ppBtn = document.querySelector<HTMLButtonElement>('button[name="pp"]');
+        const clBtn = document.querySelector<HTMLButtonElement>('button[name="cl"]');
+
+        if (r1Input) r1Input.value = String(r1);
+        if (r2Input) r2Input.value = String(r2);
+        if (rsInput) rsInput.value = String(rs);
+        if (roInput) roInput.value = String(ro);
+        if (daInput) daInput.value = String(da * 1000);
+        if (eInput) eInput.value = marker;
+        if (ppBtn) {
+          ppBtn.textContent = playing ? "⏸️" : "▶️";
+          ppBtn.setAttribute("aria-label", playing ? "Pause drawing" : "Play drawing");
         }
-      }
 
-      postSet() {
-        this.initCtx();
-        this.initDCtx();
+        resize();
+        window.addEventListener("resize", resize, { passive: true });
+        document.addEventListener("visibilitychange", syncLoop);
 
-        if (this.state === "paused") {
-          this.render();
-        }
-      }
+        r1Input?.addEventListener("input", () => {
+          if (Number.isFinite(r1Input.valueAsNumber) && r1Input.valueAsNumber > 0) {
+            r1 = r1Input.valueAsNumber;
+            postSet();
+          }
+        });
+        r2Input?.addEventListener("input", () => {
+          if (Number.isFinite(r2Input.valueAsNumber) && r2Input.valueAsNumber > 0) {
+            r2 = r2Input.valueAsNumber;
+            postSet();
+          }
+        });
+        rsInput?.addEventListener("input", () => {
+          if (Number.isFinite(rsInput.valueAsNumber) && rsInput.valueAsNumber > 0) {
+            rs = rsInput.valueAsNumber;
+            postSet();
+          }
+        });
+        roInput?.addEventListener("input", () => {
+          if (Number.isFinite(roInput.valueAsNumber)) {
+            ro = roInput.valueAsNumber;
+            postSet();
+          }
+        });
+        daInput?.addEventListener("input", () => {
+          if (Number.isFinite(daInput.valueAsNumber)) {
+            da = daInput.valueAsNumber / 1000;
+            postSet();
+          }
+        });
+        eInput?.addEventListener("focus", () => eInput.select());
+        eInput?.addEventListener("input", () => {
+          marker = eInput.value;
+          postSet();
+        });
+        ppBtn?.addEventListener("click", () => {
+          playing = !playing;
+          ppBtn.textContent = playing ? "⏸️" : "▶️";
+          ppBtn.setAttribute("aria-label", playing ? "Pause drawing" : "Play drawing");
+          syncLoop();
+        });
+        clBtn?.addEventListener("click", () => {
+          dCtx.clearRect(0, 0, 1000, 1000);
+          render();
+        });
 
-      clear() {
-        this.dCtx.clearRect(0, 0, 1000, 1000);
-        this.render();
-      }
-
-      tick() {
-        this.render();
-
-        if (this.state === "playing") {
-          this.angle += this.da;
-          window.requestAnimationFrame(this.tick);
-        }
-      }
-
-      render() {
-        this.dCtx.save();
-        this.dCtx.translate(500, 500);
-        this.dCtx.rotate(this.angle);
-        this.dCtx.translate(this.r1 - this.r2, 0);
-        this.dCtx.rotate(-(this.angle * this.r1) / this.r2);
-        this.dCtx.translate(this.r2 * this.ro, 0);
-        this.dCtx.strokeStyle = `hsl(${(this.angle * 180) / Math.PI}, 100%, 70%)`;
-        this.dCtx.beginPath();
-        this.dCtx.ellipse(0, 0, this.rs, this.rs, 0, 0, 2 * Math.PI);
-        this.dCtx.stroke();
-        this.dCtx.restore();
-
-        this.ctx.clearRect(0, 0, 1000, 1000);
-        this.ctx.drawImage(this.dCanvas, 0, 0, 1000, 1000);
-
-        this.ctx.save();
-
-        this.ctx.translate(500, 500);
-
-        this.ctx.beginPath();
-        this.ctx.setLineDash([15, (2 * Math.PI * this.r1) / 60 - 15]);
-        this.ctx.ellipse(0, 0, this.r1, this.r1, 0, 0, 2 * Math.PI);
-        this.ctx.stroke();
-
-        this.ctx.rotate(this.angle);
-        this.ctx.translate(this.r1 - this.r2, 0);
-        this.ctx.rotate(-(this.angle * this.r1) / this.r2);
-
-        this.ctx.beginPath();
-        this.ctx.setLineDash([15, (2 * Math.PI * this.r2) / 60 - 15]);
-        this.ctx.ellipse(0, 0, this.r2, this.r2, 0, 0, 2 * Math.PI);
-        this.ctx.stroke();
-
-        this.ctx.translate(this.r2 * this.ro, 0);
-
-        this.ctx.setLineDash([5, (2 * Math.PI * this.rs * 5) / 8 - 5]);
-        this.ctx.beginPath();
-        this.ctx.font = `${this.rs * 8}px sans`;
-        this.ctx.fillText(this.e, 0, 0);
-        this.ctx.stroke();
-
-        this.ctx.restore();
+        syncLoop();
       }
     }
-
-    const baseCanvas = document.querySelector(".drawing");
-    const initScale = baseCanvas.getBoundingClientRect().width / 1000;
-    const renderer = new Renderer(baseCanvas, initScale);
-
-    document.querySelector("input[name=r1]").value = renderer.r1;
-    document.querySelector("input[name=r2]").value = renderer.r2;
-    document.querySelector("input[name=rs]").value = renderer.rs;
-    document.querySelector("input[name=ro]").value = renderer.ro;
-    document.querySelector("input[name=da]").value = renderer.da * 1000;
-    document.querySelector("input[name=e]").value = renderer.e;
-
-    window.addEventListener("resize", () => {
-      renderer.resize(baseCanvas.getBoundingClientRect().width / 1000);
-    });
-
-    document.querySelector("input[name=r1]").addEventListener("input", (e) => {
-      renderer.setR1(e.target.value);
-    });
-    document.querySelector("input[name=r2]").addEventListener("input", (e) => {
-      renderer.setR2(e.target.value);
-    });
-    document.querySelector("input[name=rs]").addEventListener("input", (e) => {
-      renderer.setRs(e.target.value);
-    });
-    document.querySelector("input[name=ro]").addEventListener("input", (e) => {
-      renderer.setRo(e.target.value);
-    });
-    document.querySelector("input[name=da]").addEventListener("input", (e) => {
-      renderer.setDa(e.target.value);
-    });
-    document.querySelector("input[name=e]").addEventListener("focus", (e) => {
-      e.target.select();
-    });
-    document.querySelector("input[name=e]").addEventListener("mouseup", () => {
-      return false;
-    });
-    document.querySelector("input[name=e]").addEventListener("input", (e) => {
-      renderer.setE(e.target.value);
-    });
-    document.querySelector("button[name=pp]").addEventListener("click", (e) => {
-      renderer.toggleState();
-
-      if (renderer.state === "playing") {
-        e.target.textContent = "⏸️";
-      } else {
-        e.target.textContent = "▶️";
-      }
-    });
-    document.querySelector("button[name=cl]").addEventListener("click", () => {
-      renderer.clear();
-    });
-
-    window.requestAnimationFrame(renderer.tick);
-  </script></MetaOnlyLayout>
+  </script>
+</MetaOnlyLayout>

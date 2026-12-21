@@ -2,30 +2,40 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
 import footprintsImg from "./assets/footprints_1f463.png";
 ---
 
 <MetaOnlyLayout
   title="Stepping Feet 👣 optical illusion"
-  description="Inspired by a tweet from @SteveStuWill here's a CSS version of the Stepping Feet illusion.Both rectangles are moving steadily together, but they appear out of sync. Give me a shout at @rowan_m with any comments"
+  description="A CSS version of the Stepping Feet optical illusion. Both rectangles are moving steadily together, but they appear out of sync."
   pubDate="2020-02-09"
 >
-  <meta name="theme-color" content="slategray" />
-  <link rel="shortcut icon" href={footprintsImg.src} />
+  <meta slot="head" name="theme-color" content="slategray" />
+  <link slot="head" rel="shortcut icon" href={footprintsImg.src} />
 
   <style is:inline>
     body {
       font-family: sans-serif;
-      margin: 0 2vw 0 2vw;
-      padding: 0;
+      margin: 0;
+      padding: 0 2vw;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
     }
-    p {
-      max-width: 80vw;
+
+    .intro {
+      max-width: 72ch;
+      margin: 0.75rem auto;
+      line-height: 1.45;
     }
+
     .bars {
       position: relative;
       width: 95vw;
-      height: 60vh;
+      height: 60dvh;
+      margin: 0 auto;
       background: repeating-linear-gradient(
         90deg,
         rgba(0, 0, 0, 1) 0vw,
@@ -34,64 +44,70 @@ import footprintsImg from "./assets/footprints_1f463.png";
         rgba(0, 0, 0, 0) 4vw
       );
     }
+
     .flat {
       width: 100%;
       height: 100%;
       background: grey;
       animation: 8s infinite ease fade;
     }
+
     .stepper {
       position: absolute;
       width: 8vw;
-      height: 6vh;
+      height: 6dvh;
       animation: 7s infinite alternate linear slide;
     }
+
     .alpha {
-      top: 17vh;
+      top: 17dvh;
       background: blue;
     }
+
     .beta {
-      top: 27vh;
+      top: 27dvh;
       background: yellow;
     }
+
     @keyframes slide {
       from {
         transform: translateX(0);
       }
       to {
-        transform: translateX(87.2vw);
+        transform: translateX(87vw);
       }
     }
+
     @keyframes fade {
-      0% {
-        opacity: 0.01;
-      }
-      60% {
-        opacity: 0.01;
-      }
-      70% {
-        opacity: 1;
-      }
-      90% {
-        opacity: 1;
-      }
+      0%,
+      60%,
       100% {
         opacity: 0.01;
       }
+      70%,
+      90% {
+        opacity: 1;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .flat,
+      .stepper {
+        animation-play-state: paused;
+      }
     }
   </style>
-  <p>
-    Inspired by a tweet from
-    <a href="https://twitter.com/SteveStuWill/status/1225746539898781698">🐦 @SteveStuWill</a>
-    here's a CSS version of the Stepping Feet 👣 illusion.Both rectangles are moving steadily together, but they appear
-    out of sync and in a stepping motion. Fade in a solid background and their steady movement can be seen. Give me a
-    shout at <a href="https://twitter.com/rowan_m">🐦 @rowan_m</a> with any comments, feel free to remix and modify with
-    that little fish button over there 🎏↗️
-  </p>
+  <main>
+    <p class="intro">
+      A CSS version of the Stepping Feet 👣 illusion. Both rectangles are moving steadily together, but they appear out
+      of sync and in a stepping motion. Fade in a solid background and their steady movement can be seen.
+    </p>
 
-  <div class="bars">
-    <div class="flat"></div>
-    <div class="stepper alpha"></div>
-    <div class="stepper beta"></div>
-  </div>
+    <div class="bars" role="img" aria-label="Stepping feet optical illusion">
+      <div class="flat"></div>
+      <div class="stepper alpha"></div>
+      <div class="stepper beta"></div>
+    </div>
+  </main>
+  <MadeFooter slug="stepping-feet" />
 </MetaOnlyLayout>

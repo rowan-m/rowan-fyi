@@ -2,396 +2,251 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
 import snowflakeImg from "./assets/snowflake.png";
-
-const flakeUrl = snowflakeImg.src;
 ---
 
-<MetaOnlyLayout title="Snow blower" description="Interactive PixiJS particle snow blower canvas." pubDate="2021-02-06">
-  <link rel="icon" href={flakeUrl} />
+<MetaOnlyLayout title="Snow blower" description="Interactive particle snow blower canvas." pubDate="2021-02-06">
+  <link slot="head" rel="icon" href={snowflakeImg.src} />
   <style is:inline>
     body {
       margin: 0;
       padding: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: linear-gradient(0deg, hsl(214, 90%, 70%) 0%, hsl(214, 40%, 30%) 100%);
+      color: #f4f8ff;
     }
 
     main {
-      position: absolute;
-      top: 0;
-      right: 0;
-      bottom: 0;
-      left: 0;
-      margin: 0;
-      padding: 0;
-      background: rgb(97, 161, 246);
-      background: linear-gradient(0deg, hsl(214, 90%, 70%) 0%, hsl(214, 40%, 30%) 100%);
+      position: relative;
+      flex: 1;
+      min-height: 0;
     }
 
     .main-canvas {
-      position: relative;
+      display: block;
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
-      margin: 0;
-      padding: 0;
       touch-action: none;
     }
 
     .snow-butt {
       font-size: 2rem;
-      padding: 1rem;
+      padding: 1rem 1.25rem;
       border: 3px outset hsl(214, 90%, 70%);
       background: hsl(214, 60%, 25%);
+      color: #ffffff;
       border-radius: 10px;
       position: absolute;
       top: 50%;
       left: 50%;
       transform: translate(-50%, -50%);
+      cursor: pointer;
+    }
+
+    .made-footer {
+      background: rgba(15, 35, 65, 0.35);
+      --made-footer-link: #ffffff;
     }
   </style>
   <main>
-    <canvas class="main-canvas" draggable="false" width="512" height="512"></canvas>
-    <button type="button" class="snow-butt">👆➡️❄️</button>
+    <canvas
+      class="main-canvas"
+      draggable="false"
+      data-flake={snowflakeImg.src}
+      aria-label="Interactive snow blower canvas"
+    ></canvas>
+    <button type="button" class="snow-butt" aria-label="Start snow blower">👆➡️❄️</button>
   </main>
-  <script is:inline src="https://cdn.jsdelivr.net/npm/pixi.js@6.5.9/dist/browser/pixi.min.js"></script>
-  <script is:inline define:vars={{ flakeUrl }}>
-    "use strict";
+  <MadeFooter slug="snow-blower" />
 
-    class World {
-      constructor() {
-        this.cvs = document.querySelector(".main-canvas");
-        this.butt = document.querySelector(".snow-butt");
-        this.maxflakes = 10000;
-        this.flakes = [];
-        this.width = this.cvs.getBoundingClientRect().width;
-        this.height = this.cvs.getBoundingClientRect().height;
-        this.friction = new FrictionMap(this.width, this.height);
-        this.gravity = { x: 0, xdir: 1, y: 9.8 };
-        this.wind = {
-          angle: Math.random() * 2 * Math.PI,
-          v: 0,
-          vmax: 1,
-          x: 0,
-          y: 0,
-        };
+  <script>
+    import {
+      FrictionMap,
+      applyDeviceMotionGravity,
+      createSnowFlake,
+      stepSnowFlakes,
+      type GravityVector,
+      type SnowFlake,
+      type WindState,
+    } from "./_snow-physics";
 
-        this.app = new PIXI.Application({
-          view: this.cvs,
-          width: this.width,
-          height: this.height,
-          antialias: false,
-          backgroundAlpha: 0,
-        });
-        this.sprites = new PIXI.ParticleContainer(this.maxflakes, {
-          scale: true,
-          position: true,
-          rotation: false,
-          uvs: false,
-          alpha: false,
-        });
-        this.app.stage.addChild(this.sprites);
-
-        this.handleAccel = this.handleAccel.bind(this);
-        this.handleResize = this.handleResize.bind(this);
-        this.handlePointerdown = this.handlePointerdown.bind(this);
-        this.handlePointermove = this.handlePointermove.bind(this);
-        this.handlePointerup = this.handlePointerup.bind(this);
-        this.spawnFlake = this.spawnFlake.bind(this);
-        this.start = this.start.bind(this);
-        this.tick = this.tick.bind(this);
-      }
-
-      init() {
-        this.butt.addEventListener("click", this.start);
-        this.handleResize();
-        window.addEventListener("resize", this.handleResize);
-      }
-
-      start() {
-        if (window.DeviceMotionEvent) {
-          if (DeviceMotionEvent.requestPermission) {
-            DeviceMotionEvent.requestPermission().then((response) => {
-              if (response === "granted") {
-                window.addEventListener("devicemotion", this.handleAccel);
-              }
-            });
-          } else {
-            this.gravity.xdir = -1;
-            window.addEventListener("devicemotion", this.handleAccel);
-          }
-        }
-
-        this.butt.style.display = "none";
-        this.app.ticker.add((delta) => this.tick(delta));
-        this.cvs.addEventListener("pointerdown", this.handlePointerdown);
-        this.cvs.addEventListener("click", this.spawnFlake);
-      }
-
-      handleAccel(e) {
-        const orientation = (screen.orientation || {}).type || screen.mozOrientation || screen.msOrientation;
-
-        switch (orientation) {
-          case "portrait-primary":
-            this.gravity.x = this.gravity.xdir * e.accelerationIncludingGravity.x;
-            this.gravity.y = e.accelerationIncludingGravity.y + e.accelerationIncludingGravity.z * 0.1;
-            break;
-          case "landscape-primary":
-            this.gravity.y = -(this.gravity.xdir * e.accelerationIncludingGravity.x);
-            this.gravity.x = e.accelerationIncludingGravity.y + e.accelerationIncludingGravity.z * 0.1;
-            break;
-          case "landscape-secondary":
-            this.gravity.y = this.gravity.xdir * e.accelerationIncludingGravity.x;
-            this.gravity.x = -(e.accelerationIncludingGravity.y + e.accelerationIncludingGravity.z * 0.1);
-            break;
-          case "portrait-secondary":
-            this.gravity.x = this.gravity.xdir * e.accelerationIncludingGravity.x;
-            this.gravity.y = -(e.accelerationIncludingGravity.y + e.accelerationIncludingGravity.z * 0.1);
-            break;
-        }
-      }
-
-      handleResize() {
-        this.width = this.cvs.getBoundingClientRect().width;
-        this.height = this.cvs.getBoundingClientRect().height;
-        this.cvs.width = this.width;
-        this.cvs.height = this.height;
-        this.app.renderer.resize(this.width, this.height);
-        this.friction.resize(this.width, this.height);
-      }
-
-      spawnFlake(e) {
-        if (this.flakes.length < this.maxflakes) {
-          const x = e.pageX - this.cvs.offsetLeft;
-          const y = e.pageY - this.cvs.offsetTop;
-          const flake = new Flake(this);
-
-          flake.dx = Math.random() * 10 - 5;
-          flake.dy = Math.random() * -7 - 14;
-          flake.sprite.x = x;
-          flake.sprite.y = y;
-
-          this.flakes.push(flake);
-          this.sprites.addChild(flake.sprite);
-        }
-      }
-
-      handlePointerdown() {
-        this.cvs.addEventListener("pointermove", this.handlePointermove);
-        this.cvs.addEventListener("pointerup", this.handlePointerup);
-        this.cvs.addEventListener("pointerleave", this.handlePointerup);
-      }
-
-      handlePointermove(e) {
-        this.spawnFlake(e);
-      }
-
-      handlePointerup() {
-        this.cvs.removeEventListener("pointermove", this.handlePointermove);
-        this.cvs.removeEventListener("pointerup", this.handlePointerup);
-        this.cvs.removeEventListener("pointerleave", this.handlePointerup);
-      }
-
-      updateWind() {
-        this.wind.angle += Math.random() * 0.2 - 0.1;
-        this.wind.v += Math.random() * 0.2 - 0.1;
-
-        if (Math.abs(this.wind.v) > this.wind.vmax) {
-          this.wind.v *= Math.random() * 0.3;
-        }
-
-        this.wind.x = Math.cos(this.wind.angle) * this.wind.v * 0.5;
-        this.wind.y = (Math.sin(this.wind.angle) + 1) * this.wind.v;
-      }
-
-      tick(t) {
-        this.updateWind();
-        this.flakes.forEach((flake, i) => {
-          flake.update(t);
-
-          if (flake.melted) {
-            this.sprites.removeChild(flake.sprite);
-            flake.destroy();
-            this.flakes.splice(i, 1);
-          }
-        });
-      }
+    interface DeviceMotionConstructorWithPermission {
+      requestPermission?: () => Promise<"granted" | "denied">;
     }
 
-    class FrictionMap {
-      constructor(width, height) {
-        this.precision = 25;
-        this.max = 20;
-        this.resize(width, height);
-        this.neighbours = [
-          [-1, -1],
-          [-1, 0],
-          [-1, 1],
-          [0, -1],
-          [0, 1],
-          [1, -1],
-          [1, 0],
-          [1, 1],
-        ];
-      }
+    const canvas = document.querySelector<HTMLCanvasElement>(".main-canvas");
+    const startBtn = document.querySelector<HTMLButtonElement>(".snow-butt");
+    const ctx = canvas?.getContext("2d");
 
-      resize(width, height) {
-        this.cellx = Math.ceil(width / this.precision);
-        this.celly = Math.ceil(height / this.precision);
-        this.friction = Array.from(Array(this.precision), () => new Array(this.precision));
-      }
+    if (canvas && startBtn && ctx) {
+      const MAX_FLAKES = 4000;
+      const flakes: SnowFlake[] = [];
+      const gravity: GravityVector = { x: 0, y: 9.8, xdir: 1 };
+      const wind: WindState = {
+        angle: Math.random() * 2 * Math.PI,
+        v: 0,
+        vmax: 1,
+        x: 0,
+        y: 0,
+      };
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-      reduce(x, y) {
-        const fx = Math.floor(x / this.cellx);
-        const fy = Math.floor(y / this.celly);
+      let width = 512;
+      let height = 512;
+      const friction = new FrictionMap(width, height);
+      let rafId = 0;
+      let lastTs = 0;
+      let started = false;
+      let activePointerId: number | null = null;
 
-        if (this.friction[fx]?.[fy] > 1) {
-          this.friction[fx][fy]--;
+      const flakeImage = new Image();
+      let imageReady = false;
+      flakeImage.onload = () => {
+        imageReady = true;
+      };
+      flakeImage.src = canvas.dataset.flake ?? "";
+
+      const resize = (): void => {
+        const rect = canvas.getBoundingClientRect();
+        width = Math.max(1, rect.width);
+        height = Math.max(1, rect.height);
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        friction.resize(width, height);
+      };
+
+      const updateWind = (): void => {
+        wind.angle += Math.random() * 0.2 - 0.1;
+        wind.v += Math.random() * 0.2 - 0.1;
+        if (Math.abs(wind.v) > wind.vmax) {
+          wind.v *= Math.random() * 0.3;
         }
+        wind.x = Math.cos(wind.angle) * wind.v * 0.5;
+        wind.y = (Math.sin(wind.angle) + 1) * wind.v;
+      };
 
-        this.neighbours.forEach((n) => {
-          if (this.friction[fx + n[0]]?.[fy + n[1]] > 1) {
-            this.friction[fx + n[0]][fy + n[1]] -= 0.5;
-          }
-        });
-      }
+      const drawFlakes = (): void => {
+        ctx.clearRect(0, 0, width, height);
+        if (!imageReady) return;
+        const baseW = flakeImage.naturalWidth || 128;
+        const baseH = flakeImage.naturalHeight || 128;
 
-      increase(x, y) {
-        const fx = Math.floor(x / this.cellx);
-        const fy = Math.floor(y / this.celly);
-
-        if (this.friction[fx]?.[fy] >= 1) {
-          this.friction[fx][fy]++;
-        } else if (this.friction[fx]) {
-          this.friction[fx][fy] = 1;
+        for (const flake of flakes) {
+          const drawW = baseW * flake.scale;
+          const drawH = baseH * flake.scale;
+          ctx.save();
+          ctx.globalAlpha = flake.alpha;
+          ctx.translate(flake.x, flake.y);
+          ctx.rotate(flake.rotation);
+          ctx.drawImage(flakeImage, -drawW / 2, -drawH / 2, drawW, drawH);
+          ctx.restore();
         }
+      };
 
-        this.neighbours.forEach((n) => {
-          if (this.friction[fx + n[0]]?.[fy + n[1]] > 1) {
-            this.friction[fx + n[0]][fy + n[1]] += 0.5;
-          }
-        });
-      }
-
-      get(x, y) {
-        const fx = Math.floor(x / this.cellx);
-        const fy = Math.floor(y / this.celly);
-
-        if (this.friction[fx]?.[fy] >= this.max) {
-          return 0.9;
-        } else if (this.friction[fx]?.[fy] > 1) {
-          return this.friction[fx][fy] / this.max;
-        } else {
-          return 0;
-        }
-      }
-    }
-
-    class Flake {
-      constructor(world) {
-        this.world = world;
-        this.dx = 0;
-        this.dy = 0;
-        this.age = 0;
-        this.inceptBase = 1200;
-        this.inceptDate = this.inceptBase + Math.random() * this.inceptBase;
-        this.mass = 0.7 + Math.random() * 0.3;
-        this.calc();
-
-        this.sprite = PIXI.Sprite.from(flakeUrl);
-        this.sprite.anchor.set(0.5);
-        this.sprite.scale.set(this.scale);
-      }
-
-      destroy() {
-        this.world = null;
-        this.sprite = null;
-      }
-
-      calc() {
-        this.lifeprogress = this.age / this.inceptDate;
-        this.scaleBase = (this.world.width + this.world.height) / (6000 * this.mass);
-        this.scale = this.scaleBase - this.scaleBase * this.lifeprogress * this.lifeprogress;
-        this.melted = this.age >= this.inceptDate;
-      }
-
-      update(t) {
-        this.dt = t / 10;
-        this.calc();
-        this.deregisterPosition();
-
-        if (this.melted) {
-          this.sprite.alpha = 0;
-          this.sprite.visible = false;
+      const tick = (now: number): void => {
+        rafId = 0;
+        if (!started || document.hidden || flakes.length === 0) {
+          lastTs = 0;
+          drawFlakes();
           return;
         }
 
-        this.sprite.scale.set(this.scale);
-        this.sprite.rotation += this.dx * 0.03;
-        this.applyGravity();
-        this.applyWind();
-        this.applyFriction();
-        this.updatePosition();
-        this.checkBounds();
-        this.age++;
-        this.registerPosition();
-      }
+        const elapsedMs = lastTs > 0 ? Math.min(50, now - lastTs) : 16.67;
+        lastTs = now;
+        const speedFactor = reducedMotion ? 0.35 : 1;
+        const deltaFrames = (elapsedMs / 16.667) * speedFactor;
 
-      deregisterPosition() {
-        if (this.lifeprogress > 0.01) {
-          this.world.friction.reduce(this.sprite.x, this.sprite.y);
+        updateWind();
+        stepSnowFlakes(flakes, deltaFrames, width, height, gravity, wind, friction);
+        drawFlakes();
+
+        if (flakes.length > 0 && !document.hidden) {
+          rafId = window.requestAnimationFrame(tick);
         }
-      }
+      };
 
-      registerPosition() {
-        if (this.lifeprogress > 0.01 && this.age < this.inceptDate) {
-          this.world.friction.increase(this.sprite.x, this.sprite.y);
+      const ensureRunning = (): void => {
+        if (started && rafId === 0 && flakes.length > 0 && !document.hidden) {
+          lastTs = 0;
+          rafId = window.requestAnimationFrame(tick);
         }
-      }
+      };
 
-      applyGravity() {
-        const gravityFactor = (Math.random() * 0.2 + 0.2) * this.dt;
-        this.dy += this.world.gravity.y * gravityFactor;
-        this.dx += this.world.gravity.x * gravityFactor;
-      }
+      const spawnFlake = (e: PointerEvent): void => {
+        if (flakes.length >= MAX_FLAKES) return;
+        const rect = canvas.getBoundingClientRect();
+        flakes.push(createSnowFlake(e.clientX - rect.left, e.clientY - rect.top));
+        ensureRunning();
+      };
 
-      applyWind() {
-        const windFactor = Math.random() * 0.2 + 0.2 + this.dt * this.lifeprogress;
-        this.dx += this.world.wind.x * windFactor;
-        this.dy += this.world.wind.y * windFactor * 1.1;
-      }
+      const handleMotion = (e: DeviceMotionEvent): void => {
+        applyDeviceMotionGravity(gravity, e.accelerationIncludingGravity, screen.orientation?.type);
+      };
 
-      applyFriction() {
-        if (this.lifeprogress > 0.02) {
-          const friction =
-            this.world.friction.get(this.sprite.x, this.sprite.y) *
-            (Math.random() * 0.2 + 0.3) *
-            (1 - this.lifeprogress);
-          this.dx -= this.dx * friction;
-          this.dy -= this.dy * friction;
-        }
-      }
+      const start = (): void => {
+        if (started) return;
+        started = true;
+        startBtn.hidden = true;
 
-      updatePosition() {
-        this.sprite.x += this.dx;
-        this.sprite.y += this.dy;
-      }
-
-      checkBounds() {
-        const radius = this.scaleBase * this.scale * 120;
-        if (this.sprite.x < 0) {
-          this.sprite.x = this.world.width;
-        } else if (this.sprite.x > this.world.width) {
-          this.sprite.x = 0;
+        const dme = window.DeviceMotionEvent as unknown as DeviceMotionConstructorWithPermission | undefined;
+        if (dme) {
+          if (typeof dme.requestPermission === "function") {
+            void dme.requestPermission().then((response) => {
+              if (response === "granted") {
+                window.addEventListener("devicemotion", handleMotion);
+              }
+            });
+          } else {
+            gravity.xdir = -1;
+            window.addEventListener("devicemotion", handleMotion);
+          }
         }
 
-        if (this.sprite.y < radius) {
-          this.sprite.y = radius;
-          this.dy = this.dy * -0.1;
-        } else if (this.sprite.y > this.world.height - radius) {
-          this.sprite.y = this.world.height - radius;
-          this.dy = this.dy * -0.1;
+        canvas.addEventListener("pointerdown", (e) => {
+          activePointerId = e.pointerId;
+          try {
+            canvas.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore synthetic PointerEvents without an active browser pointer ID.
+          }
+          spawnFlake(e);
+        });
+        canvas.addEventListener("pointermove", (e) => {
+          if (activePointerId === e.pointerId) {
+            spawnFlake(e);
+          }
+        });
+        const onEnd = (e: PointerEvent): void => {
+          if (activePointerId === e.pointerId) {
+            if (canvas.hasPointerCapture(e.pointerId)) {
+              canvas.releasePointerCapture(e.pointerId);
+            }
+            activePointerId = null;
+          }
+        };
+        canvas.addEventListener("pointerup", onEnd);
+        canvas.addEventListener("pointercancel", onEnd);
+      };
+
+      resize();
+      window.addEventListener("resize", resize, { passive: true });
+      startBtn.addEventListener("click", start);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+          lastTs = 0;
+        } else {
+          ensureRunning();
         }
-      }
+      });
     }
-    const world = new World();
-    world.init();
-  </script></MetaOnlyLayout>
+  </script>
+</MetaOnlyLayout>

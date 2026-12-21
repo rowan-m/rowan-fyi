@@ -2,31 +2,49 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
+
+const pendulums = [
+  { dur: 2.15, color: "#ff0000" },
+  { dur: 2.2, color: "#ff8800" },
+  { dur: 2.25, color: "#ffff00" },
+  { dur: 2.3, color: "#00ff00" },
+  { dur: 2.35, color: "#0000ff" },
+  { dur: 2.4, color: "#4b0082" },
+  { dur: 2.45, color: "#7f00ff" },
+];
 ---
 
 <MetaOnlyLayout title="Pendulum doodle" description="Rainbow pendulum wave CSS animation." pubDate="2018-10-15">
+  <link slot="head" rel="icon" href="/img/icon.svg" type="image/svg+xml" />
   <style is:inline>
     body {
-      height: 90vh;
-      margin: 10vh auto 0 auto;
+      margin: 0;
+      padding-top: 8dvh;
+      min-height: 100dvh;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
       background: linear-gradient(to bottom right, #444455, black, #555566);
+      color: #e6e6f0;
+      overflow-x: hidden;
     }
 
     main {
       position: relative;
       width: 15vw;
-      margin: auto;
+      height: 52vw;
+      margin: 0 auto;
     }
 
     .rod {
       transform-origin: center top;
-      animation-name: swing;
-      animation-direction: alternate;
-      animation-iteration-count: infinite;
-      animation-timing-function: ease-in-out;
+      animation: swing var(--dur) ease-in-out infinite alternate;
       width: 15vw;
       height: 46vw;
       position: absolute;
+      z-index: var(--z);
       will-change: transform;
       contain: strict;
       opacity: 0.8;
@@ -36,83 +54,14 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     .bob {
       position: absolute;
       bottom: 0;
-      border: 4vw solid;
+      border: 4vw solid var(--color);
       border-radius: 50%;
       width: 6vw;
       height: 6vw;
       text-align: center;
       font-weight: bolder;
       font-size: 5vw;
-    }
-
-    .pendulum1 {
-      animation-duration: 2.15s, 2.4s;
-      z-index: -1;
-    }
-
-    .pendulum1 > .bob {
-      color: #ff0000;
-      border-color: #ff0000;
-    }
-
-    .pendulum2 {
-      animation-duration: 2.2s, 2.35s;
-      z-index: -2;
-    }
-
-    .pendulum2 > .bob {
-      color: #ff8800;
-      border-color: #ff8800;
-    }
-
-    .pendulum3 {
-      animation-duration: 2.25s, 2.3s;
-      z-index: -3;
-    }
-
-    .pendulum3 > .bob {
-      color: #ffff00;
-      border-color: #ffff00;
-    }
-
-    .pendulum4 {
-      animation-duration: 2.3s, 2.25s;
-      z-index: -4;
-    }
-
-    .pendulum4 > .bob {
-      color: #00ff00;
-      border-color: #00ff00;
-    }
-
-    .pendulum5 {
-      animation-duration: 2.35s, 2.2s;
-      z-index: -5;
-    }
-
-    .pendulum5 > .bob {
-      color: #0000ff;
-      border-color: #0000ff;
-    }
-
-    .pendulum6 {
-      animation-duration: 2.4s, 2.15s;
-      z-index: -6;
-    }
-
-    .pendulum6 > .bob {
-      color: #4b0082;
-      border-color: #4b0082;
-    }
-
-    .pendulum7 {
-      animation-duration: 2.45s, 2.1s;
-      z-index: -7;
-    }
-
-    .pendulum7 > .bob {
-      color: #7f00ff;
-      border-color: #7f00ff;
+      color: var(--color);
     }
 
     @keyframes swing {
@@ -124,42 +73,20 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       }
     }
 
-    @keyframes fade {
-      from {
-        opacity: 0.2;
-      }
-      to {
-        opacity: 0.9;
+    @media (prefers-reduced-motion: reduce) {
+      .rod {
+        animation-play-state: paused;
       }
     }
+
+    .made-footer {
+      --made-footer-link: #c9d4ff;
+    }
   </style>
-  <main>
-    <div class="rod pendulum1">
+  <main role="img" aria-label="Rainbow pendulum wave animation">
+    {pendulums.map((p, idx) => <div class="rod" style={`--dur: ${p.dur}s; --z: ${-(idx + 1)}; --color: ${p.color}`}>
       <div class="bob">♥</div>
-    </div>
-
-    <div class="rod pendulum2">
-      <div class="bob">♥</div>
-    </div>
-
-    <div class="rod pendulum3">
-      <div class="bob">♥</div>
-    </div>
-
-    <div class="rod pendulum4">
-      <div class="bob">♥</div>
-    </div>
-
-    <div class="rod pendulum5">
-      <div class="bob">♥</div>
-    </div>
-
-    <div class="rod pendulum6">
-      <div class="bob">♥</div>
-    </div>
-
-    <div class="rod pendulum7">
-      <div class="bob">♥</div>
-    </div>
+    </div>)}
   </main>
+  <MadeFooter slug="swanky-bridge" />
 </MetaOnlyLayout>
