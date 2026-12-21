@@ -1,16 +1,12 @@
 ---
 import EvpDemoShell from "./_EvpDemoShell.astro";
 import EvpTraceList from "./_EvpTraceList.astro";
-import previewImage from "./preview.png";
 import type { TraceStep, VerificationResult } from "./_verifier";
 
 interface Props {
   variant: "classic" | "pqc";
-  title: string;
   heading: string;
   subtitle: string;
-  description: string;
-  pubDate: string;
   acceptedAlgsHeader: string | null;
   verifiesSummary: string;
   siblingHref: string;
@@ -26,11 +22,8 @@ interface Props {
 
 const {
   variant,
-  title,
   heading,
   subtitle,
-  description,
-  pubDate,
   acceptedAlgsHeader,
   verifiesSummary,
   siblingHref,
@@ -45,16 +38,7 @@ const {
 } = Astro.props;
 ---
 
-<EvpDemoShell
-  title={title}
-  heading={heading}
-  subtitle={subtitle}
-  description={description}
-  pubDate={pubDate}
-  image={previewImage}
-  includeOriginTrial={true}
-  githubUrl={githubUrl}
->
+<EvpDemoShell heading={heading} subtitle={subtitle} githubUrl={githubUrl}>
   <div class="evp-boxes">
     {providerSignedIn ? (
       <div class="evp-box ok">

@@ -1,10 +1,11 @@
 ---
 export const prerender = false;
 
+import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import EvpDemoShell from "../_EvpDemoShell.astro";
 import EvpTraceList from "../_EvpTraceList.astro";
 import { handleEvpVerifierRequest } from "../_request";
-import { ALLOWED_ASYMMETRIC_ALGS } from "../_verifier";
+import { ALLOWED_ASYMMETRIC_ALGS, EVP_ORIGIN_TRIAL_HEADER } from "../_verifier";
 import previewImage from "../preview.png";
 
 interface SubmittedContact {
@@ -56,216 +57,228 @@ if (state.formData) {
 const formValues = submitted ?? emptyContact;
 ---
 
-<EvpDemoShell
+<MetaOnlyLayout
   title="Multi-field address form - Email Verification Protocol (EVP) demo"
-  heading="Multi-field address form - Email Verification demo"
-  subtitle="Checkout-style contact form for testing Email Verification opt-in suppression during full-address Autofill."
   description="Multi-field checkout/contact form demonstrating Email Verification Protocol (EVP) opt-in suppression during full-address Autofill"
   pubDate="2026-12-01"
   image={previewImage}
-  includeOriginTrial={true}
-  githubText="View the code for this form on"
-  githubUrl="https://github.com/rowan-m/rowan-fyi/blob/main/src/pages/made/email-verification/address/index.astro"
 >
-  <div class="evp-boxes">
-    {state.providerSignedIn ? (
-      <div class="evp-box ok">
-        <span class="evp-icon" aria-hidden="true">✅</span>
-        <div class="evp-box-body">
-          <strong>Demo provider: Signed in as <code>demo@rowan.fyi</code></strong>
-          <p>Mock issuer session active. <a href="/made/email-provider/">Manage demo session</a></p>
+  <Fragment slot="head">
+    <meta http-equiv="origin-trial" content={EVP_ORIGIN_TRIAL_HEADER} />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📧</text></svg>"
+    />
+  </Fragment>
+
+  <EvpDemoShell
+    heading="Multi-field address form - Email Verification demo"
+    subtitle="Checkout-style contact form for testing Email Verification opt-in suppression during full-address Autofill."
+    githubText="View the code for this form on"
+    githubUrl="https://github.com/rowan-m/rowan-fyi/blob/main/src/pages/made/email-verification/address/index.astro"
+  >
+    <div class="evp-boxes">
+      {state.providerSignedIn ? (
+        <div class="evp-box ok">
+          <span class="evp-icon" aria-hidden="true">✅</span>
+          <div class="evp-box-body">
+            <strong>Demo provider: Signed in as <code>demo@rowan.fyi</code></strong>
+            <p>Mock issuer session active. <a href="/made/email-provider/">Manage demo session</a></p>
+          </div>
+        </div>
+      ) : (
+        <div class="evp-box action">
+          <span class="evp-icon" aria-hidden="true">🔑</span>
+          <div class="evp-box-body">
+            <strong>Demo provider: Not signed in</strong>
+            <p>
+              Sign in to test with <code>demo@rowan.fyi</code>, or use a signed-in <code>@gmail.com</code> address saved
+              in a complete Autofill address profile.
+            </p>
+            <a href="/made/email-provider/" class="evp-cta">Sign in to demo provider →</a>
+          </div>
+        </div>
+      )}
+
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">🌐</span>
+        <div>
+          <strong>Browser:</strong> Requires Chrome 150+.<span id="ua-status" data-evp-variant="classic"></span>
         </div>
       </div>
-    ) : (
-      <div class="evp-box action">
-        <span class="evp-icon" aria-hidden="true">🔑</span>
-        <div class="evp-box-body">
-          <strong>Demo provider: Not signed in</strong>
-          <p>
-            Sign in to test with <code>demo@rowan.fyi</code>, or use a signed-in <code>@gmail.com</code> address saved
-            in a complete Autofill address profile.
-          </p>
-          <a href="/made/email-provider/" class="evp-cta">Sign in to demo provider →</a>
+
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">🧪</span>
+        <div>
+          <strong>Try it:</strong> Focus <strong>Full name</strong> or <strong>Street address</strong> and choose a
+          complete Chrome Autofill profile containing a non-opted-in email. All fields should populate without showing
+          the Email Verification opt-in prompt, and the form should still submit normally.
         </div>
       </div>
-    )}
-
-    <div class="evp-box">
-      <span class="evp-icon" aria-hidden="true">🌐</span>
-      <div><strong>Browser:</strong> Requires Chrome 150+.<span id="ua-status" data-evp-variant="classic"></span></div>
     </div>
 
-    <div class="evp-box">
-      <span class="evp-icon" aria-hidden="true">🧪</span>
-      <div>
-        <strong>Try it:</strong> Focus <strong>Full name</strong> or <strong>Street address</strong> and choose a
-        complete Chrome Autofill profile containing a non-opted-in email. All fields should populate without showing the
-        Email Verification opt-in prompt, and the form should still submit normally.
-      </div>
-    </div>
-  </div>
+    {submitted && !state.tokenReceived && <div class="msg-box info" role="status">
+      <h3><span aria-hidden="true">📋</span> Form submitted without a verification token</h3>
+      <p>
+        No EVP token was attached. For a non-opted-in email filled as part of a full address, this is expected - Chrome
+        suppresses the opt-in prompt and the site falls back to its standard flow (e.g. OTP or magic link).
+      </p>
+      <dl class="summary-list">
+        <dt>Name</dt>
+        <dd>{submitted.name || "—"}</dd>
+        <dt>Address</dt>
+        <dd>
+          {[submitted.streetAddress, submitted.city, submitted.postalCode, submitted.country]
+            .filter(Boolean)
+            .join(", ") || "—"}
+        </dd>
+        <dt>Phone</dt>
+        <dd>{submitted.tel || "—"}</dd>
+        <dt>Email</dt>
+        <dd>{submitted.email || "—"}</dd>
+        <dt>EVP token</dt>
+        <dd>None attached</dd>
+      </dl>
+      <p><a href="./">Reset form</a> to test again.</p>
+    </div>}
 
-  {submitted && !state.tokenReceived && <div class="msg-box info" role="status">
-    <h3><span aria-hidden="true">📋</span> Form submitted without a verification token</h3>
-    <p>
-      No EVP token was attached. For a non-opted-in email filled as part of a full address, this is expected - Chrome
-      suppresses the opt-in prompt and the site falls back to its standard flow (e.g. OTP or magic link).
-    </p>
-    <dl class="summary-list">
-      <dt>Name</dt>
-      <dd>{submitted.name || "—"}</dd>
-      <dt>Address</dt>
-      <dd>
-        {[submitted.streetAddress, submitted.city, submitted.postalCode, submitted.country]
-          .filter(Boolean)
-          .join(", ") || "—"}
-      </dd>
-      <dt>Phone</dt>
-      <dd>{submitted.tel || "—"}</dd>
-      <dt>Email</dt>
-      <dd>{submitted.email || "—"}</dd>
-      <dt>EVP token</dt>
-      <dd>None attached</dd>
-    </dl>
-    <p><a href="./">Reset form</a> to test again.</p>
-  </div>}
+    {state.verificationResult && <div class="msg-box success" role="status">
+      <h3><span aria-hidden="true">🎉</span> Form submitted with a verified email token!</h3>
+      <p>
+        Verified email as: <strong>{state.verificationResult.email}</strong> (expected if the email was already opted in
+        or autofilled directly in the email field).
+      </p>
+      <p><a href="./">Reset form</a> to test again.</p>
+    </div>}
 
-  {state.verificationResult && <div class="msg-box success" role="status">
-    <h3><span aria-hidden="true">🎉</span> Form submitted with a verified email token!</h3>
-    <p>
-      Verified email as: <strong>{state.verificationResult.email}</strong> (expected if the email was already opted in
-      or autofilled directly in the email field).
-    </p>
-    <p><a href="./">Reset form</a> to test again.</p>
-  </div>}
+    {state.errorMsg && <div class="msg-box error" role="alert">
+      <h3><span aria-hidden="true">⚠️</span> Token verification failed.</h3>
+      <p>{state.errorMsg}</p>
+      <p>The browser only offers a token on a freshly loaded page, so <a href="./">start over</a> to try again.</p>
+    </div>}
 
-  {state.errorMsg && <div class="msg-box error" role="alert">
-    <h3><span aria-hidden="true">⚠️</span> Token verification failed.</h3>
-    <p>{state.errorMsg}</p>
-    <p>The browser only offers a token on a freshly loaded page, so <a href="./">start over</a> to try again.</p>
-  </div>}
+    {state.activeTrace && <EvpTraceList trace={state.activeTrace} />}
 
-  {state.activeTrace && <EvpTraceList trace={state.activeTrace} />}
-
-  <form method="POST" id="address-form" class="address-form" data-evp-form>
-    <div class="form-group">
-      <label for="name">Full name:</label>
-      <input
-        type="text"
-        id="name"
-        name="name"
-        autocomplete="name"
-        placeholder="e.g. Demo User"
-        value={formValues.name}
-        required
-      />
-    </div>
-
-    <div class="form-group">
-      <label for="street-address">Street address:</label>
-      <textarea
-        id="street-address"
-        name="street-address"
-        autocomplete="street-address"
-        rows="2"
-        placeholder="e.g. 123 Example Street"
-        required
-      >{formValues.streetAddress}</textarea>
-    </div>
-
-    <div class="form-row">
+    <form method="POST" id="address-form" class="address-form" data-evp-form>
       <div class="form-group">
-        <label for="city">City:</label>
+        <label for="name">Full name:</label>
         <input
           type="text"
-          id="city"
-          name="city"
-          autocomplete="address-level2"
-          placeholder="e.g. London"
-          value={formValues.city}
+          id="name"
+          name="name"
+          autocomplete="name"
+          placeholder="e.g. Demo User"
+          value={formValues.name}
+          required
         />
       </div>
 
       <div class="form-group">
-        <label for="postal-code">Postal code:</label>
-        <input
-          type="text"
-          id="postal-code"
-          name="postal-code"
-          autocomplete="postal-code"
-          placeholder="e.g. N1C 4AG"
-          value={formValues.postalCode}
-        />
+        <label for="street-address">Street address:</label>
+        <textarea
+          id="street-address"
+          name="street-address"
+          autocomplete="street-address"
+          rows="2"
+          placeholder="e.g. 123 Example Street"
+          required
+        >{formValues.streetAddress}</textarea>
       </div>
-    </div>
 
-    <div class="form-row">
+      <div class="form-row">
+        <div class="form-group">
+          <label for="city">City:</label>
+          <input
+            type="text"
+            id="city"
+            name="city"
+            autocomplete="address-level2"
+            placeholder="e.g. London"
+            value={formValues.city}
+          />
+        </div>
+
+        <div class="form-group">
+          <label for="postal-code">Postal code:</label>
+          <input
+            type="text"
+            id="postal-code"
+            name="postal-code"
+            autocomplete="postal-code"
+            placeholder="e.g. N1C 4AG"
+            value={formValues.postalCode}
+          />
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label for="country">Country:</label>
+          <input
+            type="text"
+            id="country"
+            name="country"
+            autocomplete="country-name"
+            placeholder="e.g. United Kingdom"
+            value={formValues.country}
+          />
+        </div>
+
+        <div class="form-group">
+          <label for="tel">Phone:</label>
+          <input
+            type="tel"
+            id="tel"
+            name="tel"
+            autocomplete="tel"
+            placeholder="e.g. +44 20 7946 0000"
+            value={formValues.tel}
+          />
+        </div>
+      </div>
+
       <div class="form-group">
-        <label for="country">Country:</label>
+        <label for="email">Email address:</label>
+        <!-- Intentionally left blank after submission: EVP only triggers on a newly entered email. -->
         <input
-          type="text"
-          id="country"
-          name="country"
-          autocomplete="country-name"
-          placeholder="e.g. United Kingdom"
-          value={formValues.country}
+          type="email"
+          id="email"
+          name="email"
+          autocomplete="email"
+          autocorrect="off"
+          autocapitalize="none"
+          spellcheck="false"
+          placeholder="e.g. demo@rowan.fyi"
+          required
         />
       </div>
 
-      <div class="form-group">
-        <label for="tel">Phone:</label>
-        <input
-          type="tel"
-          id="tel"
-          name="tel"
-          autocomplete="tel"
-          placeholder="e.g. +44 20 7946 0000"
-          value={formValues.tel}
-        />
+      <!-- EVP Hidden Input with Server-Side Dynamic Nonce -->
+      <input type="hidden" name="token" nonce={state.activeNonce} autocomplete="email-verification-token" />
+
+      <button type="submit" id="submit-btn">Continue</button>
+    </form>
+
+    <div class="evp-boxes">
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">📧</span>
+        <div>
+          <strong>Single-field demos:</strong> Want to trigger the verification prompt directly? Use the{" "}
+          <a href="/made/email-verification/">classic relying party demo</a> or the{" "}
+          <a href="/made/email-verification/pqc/">post-quantum (ML-DSA) relying party demo</a>.
+        </div>
+      </div>
+
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">📖</span>
+        <div>
+          <strong>Docs &amp; specs:</strong>{" "}
+          <a href="https://developer.chrome.com/docs/identity/email-verification">Chrome docs</a> ·{" "}
+          <a href="https://developer.chrome.com/docs/identity/email-verification/verifier">Verifier guide</a> ·{" "}
+          <a href="https://github.com/WICG/email-verification">WICG API</a> ·{" "}
+          <a href="https://github.com/dickhardt/email-verification">IETF protocol</a>
+        </div>
       </div>
     </div>
-
-    <div class="form-group">
-      <label for="email">Email address:</label>
-      <!-- Intentionally left blank after submission: EVP only triggers on a newly entered email. -->
-      <input
-        type="email"
-        id="email"
-        name="email"
-        autocomplete="email"
-        autocorrect="off"
-        autocapitalize="none"
-        spellcheck="false"
-        placeholder="e.g. demo@rowan.fyi"
-        required
-      />
-    </div>
-
-    <!-- EVP Hidden Input with Server-Side Dynamic Nonce -->
-    <input type="hidden" name="token" nonce={state.activeNonce} autocomplete="email-verification-token" />
-
-    <button type="submit" id="submit-btn">Continue</button>
-  </form>
-
-  <div class="evp-boxes">
-    <div class="evp-box">
-      <span class="evp-icon" aria-hidden="true">📧</span>
-      <div>
-        <strong>Single-field demos:</strong> Want to trigger the verification prompt directly? Use the{" "}
-        <a href="/made/email-verification/">classic relying party demo</a> or the{" "}
-        <a href="/made/email-verification/pqc/">post-quantum (ML-DSA) relying party demo</a>.
-      </div>
-    </div>
-
-    <div class="evp-box">
-      <span class="evp-icon" aria-hidden="true">📖</span>
-      <div>
-        <strong>Docs &amp; specs:</strong>{" "}
-        <a href="https://developer.chrome.com/docs/identity/email-verification">Chrome docs</a> ·{" "}
-        <a href="https://developer.chrome.com/docs/identity/email-verification/verifier">Verifier guide</a> ·{" "}
-        <a href="https://github.com/WICG/email-verification">WICG API</a> ·{" "}
-        <a href="https://github.com/dickhardt/email-verification">IETF protocol</a>
-      </div>
-    </div>
-  </div>
-</EvpDemoShell>
+  </EvpDemoShell>
+</MetaOnlyLayout>

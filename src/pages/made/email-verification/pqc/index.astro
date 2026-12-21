@@ -1,9 +1,16 @@
 ---
 export const prerender = false;
 
+import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import EvpVerifierView from "../_EvpVerifierView.astro";
 import { handleEvpVerifierRequest } from "../_request";
-import { PQC_ACCEPTED_ALGS_HEADER_NAME, PQC_ACCEPTED_ALGS_HEADER_VALUE, PQC_ALLOWED_ALGS } from "../_verifier";
+import {
+  EVP_ORIGIN_TRIAL_HEADER,
+  PQC_ACCEPTED_ALGS_HEADER_NAME,
+  PQC_ACCEPTED_ALGS_HEADER_VALUE,
+  PQC_ALLOWED_ALGS,
+} from "../_verifier";
+import previewImage from "../preview.png";
 
 // Dedicated nonce cookie so the classic and PQC demos can be tested side-by-side in separate tabs.
 const state = await handleEvpVerifierRequest(Astro, {
@@ -25,22 +32,34 @@ if (state.badRequestResponse) {
 }
 ---
 
-<EvpVerifierView
-  variant="pqc"
+<MetaOnlyLayout
   title="Post-quantum relying party (ML-DSA) - Email Verification Protocol (EVP) demo"
-  heading="Post-quantum relying party - Email Verification demo"
-  subtitle="Advertises ML-DSA and classical fallbacks via HTTP header."
   description="Demo of an Email Verification Protocol (EVP) Relying Party advertising ML-DSA-44, ML-DSA-65, RS256, ES256, and Ed25519 via Email-Verification-Accepted-Alg-Values"
   pubDate="2026-12-17"
-  acceptedAlgsHeader={`${PQC_ACCEPTED_ALGS_HEADER_NAME}: ${PQC_ACCEPTED_ALGS_HEADER_VALUE}`}
-  verifiesSummary="Verifies ML-DSA-44, ML-DSA-65, and classical fallbacks."
-  siblingHref="/made/email-verification/"
-  siblingLabel="Classic relying party demo"
-  siblingNote="no header"
-  githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification/pqc"
-  providerSignedIn={state.providerSignedIn}
-  activeNonce={state.activeNonce}
-  verificationResult={state.verificationResult}
-  errorMsg={state.errorMsg}
-  activeTrace={state.activeTrace}
-/>
+  image={previewImage}
+>
+  <Fragment slot="head">
+    <meta http-equiv="origin-trial" content={EVP_ORIGIN_TRIAL_HEADER} />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📧</text></svg>"
+    />
+  </Fragment>
+
+  <EvpVerifierView
+    variant="pqc"
+    heading="Post-quantum relying party - Email Verification demo"
+    subtitle="Advertises ML-DSA and classical fallbacks via HTTP header."
+    acceptedAlgsHeader={`${PQC_ACCEPTED_ALGS_HEADER_NAME}: ${PQC_ACCEPTED_ALGS_HEADER_VALUE}`}
+    verifiesSummary="Verifies ML-DSA-44, ML-DSA-65, and classical fallbacks."
+    siblingHref="/made/email-verification/"
+    siblingLabel="Classic relying party demo"
+    siblingNote="no header"
+    githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification/pqc"
+    providerSignedIn={state.providerSignedIn}
+    activeNonce={state.activeNonce}
+    verificationResult={state.verificationResult}
+    errorMsg={state.errorMsg}
+    activeTrace={state.activeTrace}
+  />
+</MetaOnlyLayout>

@@ -1,9 +1,11 @@
 ---
 export const prerender = false;
 
+import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import EvpVerifierView from "./_EvpVerifierView.astro";
 import { handleEvpVerifierRequest } from "./_request";
-import { ALLOWED_ASYMMETRIC_ALGS } from "./_verifier";
+import { ALLOWED_ASYMMETRIC_ALGS, EVP_ORIGIN_TRIAL_HEADER } from "./_verifier";
+import previewImage from "./preview.png";
 
 const state = await handleEvpVerifierRequest(Astro, {
   nonceCookieName: "evp_rp_nonce",
@@ -22,22 +24,34 @@ if (state.badRequestResponse) {
 }
 ---
 
-<EvpVerifierView
-  variant="classic"
+<MetaOnlyLayout
   title="Relying party - Email Verification Protocol (EVP) demo"
-  heading="Relying party - Email Verification demo"
-  subtitle="Omits the algorithm negotiation header; verifies ML-DSA and classical tokens."
   description="Demo of an Email Verification Protocol (EVP) Relying Party omitting the algorithm negotiation header"
   pubDate="2026-06-18"
-  acceptedAlgsHeader={null}
-  verifiesSummary="Verifies ML-DSA-44, ML-DSA-65, and classical algorithms."
-  siblingHref="/made/email-verification/pqc/"
-  siblingLabel="Post-quantum (ML-DSA) demo"
-  siblingNote="with header"
-  githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification"
-  providerSignedIn={state.providerSignedIn}
-  activeNonce={state.activeNonce}
-  verificationResult={state.verificationResult}
-  errorMsg={state.errorMsg}
-  activeTrace={state.activeTrace}
-/>
+  image={previewImage}
+>
+  <Fragment slot="head">
+    <meta http-equiv="origin-trial" content={EVP_ORIGIN_TRIAL_HEADER} />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📧</text></svg>"
+    />
+  </Fragment>
+
+  <EvpVerifierView
+    variant="classic"
+    heading="Relying party - Email Verification demo"
+    subtitle="Omits the algorithm negotiation header; verifies ML-DSA and classical tokens."
+    acceptedAlgsHeader={null}
+    verifiesSummary="Verifies ML-DSA-44, ML-DSA-65, and classical algorithms."
+    siblingHref="/made/email-verification/pqc/"
+    siblingLabel="Post-quantum (ML-DSA) demo"
+    siblingNote="with header"
+    githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification"
+    providerSignedIn={state.providerSignedIn}
+    activeNonce={state.activeNonce}
+    verificationResult={state.verificationResult}
+    errorMsg={state.errorMsg}
+    activeTrace={state.activeTrace}
+  />
+</MetaOnlyLayout>

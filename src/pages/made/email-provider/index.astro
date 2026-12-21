@@ -1,6 +1,7 @@
 ---
 export const prerender = false;
 
+import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import EvpDemoShell from "../email-verification/_EvpDemoShell.astro";
 import { parseBoundedFormData } from "./_http";
 import { PROVIDER_SIGNING_ALGS } from "./_keys";
@@ -67,93 +68,103 @@ if (Astro.request.method === "POST") {
 }
 ---
 
-<EvpDemoShell
+<MetaOnlyLayout
   title="Email provider - Email Verification Protocol (EVP) demo"
-  heading="Email provider - Email Verification demo"
   description="Demo of an Email Verification Protocol (EVP) Issuer"
   pubDate="2026-06-18"
   image={previewImage}
-  githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-provider"
 >
-  <Fragment slot="subtitle">
-    Mock email issuer for <code>demo@rowan.fyi</code>. Signs verification tokens when Chrome asks on your behalf.
+  <Fragment slot="head">
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📧</text></svg>"
+    />
   </Fragment>
 
-  {isLoggedIn ? (
-    <div class="status-panel logged-in" role="status">
-      <p><span aria-hidden="true">✅</span> <strong>Signed in</strong> as <code>demo@rowan.fyi</code></p>
-      <div class="panel-actions">
-        <a href="/made/email-verification/" class="btn btn-primary">Classic relying party →</a>
-        <a href="/made/email-verification/pqc/" class="btn btn-secondary">Post-quantum (ML-DSA) relying party →</a>
+  <EvpDemoShell
+    heading="Email provider - Email Verification demo"
+    githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-provider"
+  >
+    <Fragment slot="subtitle">
+      Mock email issuer for <code>demo@rowan.fyi</code>. Signs verification tokens when Chrome asks on your behalf.
+    </Fragment>
+
+    {isLoggedIn ? (
+      <div class="status-panel logged-in" role="status">
+        <p><span aria-hidden="true">✅</span> <strong>Signed in</strong> as <code>demo@rowan.fyi</code></p>
+        <div class="panel-actions">
+          <a href="/made/email-verification/" class="btn btn-primary">Classic relying party →</a>
+          <a href="/made/email-verification/pqc/" class="btn btn-secondary">Post-quantum (ML-DSA) relying party →</a>
+          <form method="POST">
+            <input type="hidden" name="action" value="logout" />
+            <button type="submit" class="btn btn-danger">Log out</button>
+          </form>
+        </div>
+      </div>
+    ) : (
+      <div class="status-panel logged-out" role="status">
+        <p>
+          <span aria-hidden="true">🔑</span> <strong>Not signed in</strong> - start a demo session so Chrome can request
+          tokens for <code>demo@rowan.fyi</code>.
+        </p>
         <form method="POST">
-          <input type="hidden" name="action" value="logout" />
-          <button type="submit" class="btn btn-danger">Log out</button>
+          <input type="hidden" name="action" value="login" />
+          <button type="submit" class="btn btn-primary">Log in as demo@rowan.fyi</button>
         </form>
       </div>
-    </div>
-  ) : (
-    <div class="status-panel logged-out" role="status">
-      <p>
-        <span aria-hidden="true">🔑</span> <strong>Not signed in</strong> - start a demo session so Chrome can request
-        tokens for <code>demo@rowan.fyi</code>.
-      </p>
-      <form method="POST">
-        <input type="hidden" name="action" value="login" />
-        <button type="submit" class="btn btn-primary">Log in as demo@rowan.fyi</button>
-      </form>
-    </div>
-  )}
+    )}
 
-  <div class="evp-boxes">
-    <div class="evp-box">
-      <span class="evp-icon" aria-hidden="true">🔐</span>
-      <div>
-        <strong>Signing algorithms:</strong> Advertises <code>{PROVIDER_SIGNING_ALGS.join(", ")}</code> (shuffled per
-        request).{" "} <a href="/.well-known/email-verification">Metadata JSON</a> ·
-        <a href="/made/email-provider/jwks">JWKS</a>
+    <div class="evp-boxes">
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">🔐</span>
+        <div>
+          <strong>Signing algorithms:</strong> Advertises <code>{PROVIDER_SIGNING_ALGS.join(", ")}</code> (shuffled per
+          request).{" "} <a href="/.well-known/email-verification">Metadata JSON</a> ·{" "}
+          <a href="/made/email-provider/jwks">JWKS</a>
+        </div>
+      </div>
+
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">⚙️</span>
+        <div>
+          <strong>How it works:</strong> Signing in sets a <code>SameSite=None</code> session cookie and calls{" "}
+          <code>navigator.login.setStatus()</code> so the browser knows this provider has a signed-in user.
+        </div>
+      </div>
+
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">🧪</span>
+        <div>
+          <strong>Relying party demos:</strong> <a href="/made/email-verification/">Classic demo (no header)</a> ·{" "}
+          <a href="/made/email-verification/pqc/">Post-quantum demo</a> (sends{" "}
+          <code>Email-Verification-Accepted-Alg-Values</code> header)
+        </div>
+      </div>
+
+      <div class="evp-box">
+        <span class="evp-icon" aria-hidden="true">📖</span>
+        <div>
+          <strong>Docs &amp; specs:</strong>{" "}
+          <a href="https://developer.chrome.com/docs/identity/email-verification">Chrome docs</a> ·{" "}
+          <a href="https://developer.chrome.com/docs/identity/email-verification/issuer">Issuer guide</a> ·{" "}
+          <a href="https://github.com/WICG/email-verification">WICG API</a> ·{" "}
+          <a href="https://github.com/dickhardt/email-verification">IETF protocol</a>
+        </div>
       </div>
     </div>
 
-    <div class="evp-box">
-      <span class="evp-icon" aria-hidden="true">⚙️</span>
-      <div>
-        <strong>How it works:</strong> Signing in sets a <code>SameSite=None</code> session cookie and calls{" "}
-        <code>navigator.login.setStatus()</code> so the browser knows this provider has a signed-in user.
-      </div>
-    </div>
-
-    <div class="evp-box">
-      <span class="evp-icon" aria-hidden="true">🧪</span>
-      <div>
-        <strong>Relying party demos:</strong> <a href="/made/email-verification/">Classic demo (no header)</a> ·{" "}
-        <a href="/made/email-verification/pqc/">Post-quantum demo</a> (sends{" "}
-        <code>Email-Verification-Accepted-Alg-Values</code> header)
-      </div>
-    </div>
-
-    <div class="evp-box">
-      <span class="evp-icon" aria-hidden="true">📖</span>
-      <div>
-        <strong>Docs &amp; specs:</strong>{" "}
-        <a href="https://developer.chrome.com/docs/identity/email-verification">Chrome docs</a> ·{" "}
-        <a href="https://developer.chrome.com/docs/identity/email-verification/issuer">Issuer guide</a> ·{" "}
-        <a href="https://github.com/WICG/email-verification">WICG API</a> ·{" "}
-        <a href="https://github.com/dickhardt/email-verification">IETF protocol</a>
-      </div>
-    </div>
-  </div>
-
-  <Fragment slot="scripts">
-    <script is:inline define:vars={{ triggerLoginStatusUpdate }}>
-      // Synchronize browser's login status with the Issuer session
-      // This is required for FedCM accounts-discovery and verification steps.
-      // We ONLY invoke setStatus when an explicit action (login/logout) was performed, NOT on standard GET requests.
-      if (triggerLoginStatusUpdate && navigator.login && navigator.login.setStatus) {
-        navigator.login
-          .setStatus(triggerLoginStatusUpdate)
-          .then(() => console.log(`navigator.login.setStatus(${triggerLoginStatusUpdate})`))
-          .catch((err) => console.error(`navigator.login.setStatus(${triggerLoginStatusUpdate}) error:`, err));
-      }
-    </script>
-  </Fragment>
-</EvpDemoShell>
+    <Fragment slot="scripts">
+      <script is:inline define:vars={{ triggerLoginStatusUpdate }}>
+        // Synchronize browser's login status with the Issuer session
+        // This is required for FedCM accounts-discovery and verification steps.
+        // We ONLY invoke setStatus when an explicit action (login/logout) was performed, NOT on standard GET requests.
+        if (triggerLoginStatusUpdate && navigator.login && navigator.login.setStatus) {
+          navigator.login
+            .setStatus(triggerLoginStatusUpdate)
+            .then(() => console.log(`navigator.login.setStatus(${triggerLoginStatusUpdate})`))
+            .catch((err) => console.error(`navigator.login.setStatus(${triggerLoginStatusUpdate}) error:`, err));
+        }
+      </script>
+    </Fragment>
+  </EvpDemoShell>
+</MetaOnlyLayout>
