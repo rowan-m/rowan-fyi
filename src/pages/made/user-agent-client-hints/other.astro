@@ -41,9 +41,9 @@ Astro.response.headers.set("Cache-Control", "no-store");
   <h1>Client Hints image delegation</h1>
   <p><a href="/made/user-agent-client-hints/">⬅ Back to User-Agent Client Hints</a></p>
   <div class="archive-note" role="note">
-    <strong>📦 Archived cross-origin demo:</strong> This page originally delegated <code>Sec-CH-Width</code> and
+    <strong>📦 Archived cross-origin demo:</strong> This page originally delegated <code>Sec-CH-Width</code> and{" "}
     <code>Sec-CH-DPR</code> hints to an external Glitch CDN host via <code>Permissions-Policy</code>. That CDN host has
-    been retired, so the image below now loads same-origin with
+    been retired, so the image below now loads same-origin with{" "}
     <code>Permissions-Policy: ch-width=(self), ch-dpr=(self)</code>.
   </div>
   <img sizes="100vw" src={eyesIcon.src} width={eyesIcon.width} height={eyesIcon.height} alt="Eyes" />
