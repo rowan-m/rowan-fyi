@@ -8,7 +8,7 @@
   title: Anamorphosis
   description: A flat pattern turns into a three-dimensional image when folded.
   pubDate: 2023-02-18
-  image: ../pages/made/anamorphosis/preview.png
+  image: ../pages/made/anamorphosis/preview.jpg
 
 - slug: atoll
   title: Atoll
@@ -30,8 +30,8 @@
   image: ../pages/made/atomatic/preview.png
 
 - slug: atomatic-canvas
-  title: ⚛️ Atomatic
-  description: Visualise the atoms from the periodic table of elements.
+  title: ⚛️ Atomatic (Canvas)
+  description: Visualise the atoms from the periodic table of elements using 2D Canvas.
   pubDate: 2020-07-27
   image: ../pages/made/atomatic-canvas/preview.png
 
@@ -39,83 +39,13 @@
   title: Barnsley Ferns
   description: Quick version of the classic Barnsley Fern fractal with tweakable parameters.
   pubDate: 2023-07-16
-  image: ../pages/made/barnsley-ferns/preview.png
+  image: ../pages/made/barnsley-ferns/preview.jpg
 
 - slug: bouncy-dvd-logo
   title: Bouncing DVD logo
   description: The classic bouncing DVD logo with clean, efficient CSS animation.
   pubDate: 2022-08-20
   image: ../pages/made/bouncy-dvd-logo/preview.png
-
-- slug: building-rotavo-01
-  title: Building Rotavo
-  description: How to build a touch-sensitive rotating knob web component.
-  pubDate: 2019-07-08
-  image: ../pages/made/building-rotavo-01/preview.png
-  listed: false
-
-- slug: building-rotavo-02
-  title: Building Rotavo
-  description: How to build a touch-sensitive rotating knob web component.
-  pubDate: 2019-07-08
-  image: ../pages/made/building-rotavo-02/preview.png
-  listed: false
-
-- slug: building-rotavo-03
-  title: Building Rotavo
-  description: How to build a touch-sensitive rotating knob web component.
-  pubDate: 2019-07-08
-  image: ../pages/made/building-rotavo-03/preview.png
-  listed: false
-
-- slug: building-rotavo-04
-  title: Building Rotavo
-  description: How to build a touch-sensitive rotating knob web component.
-  pubDate: 2019-07-19
-  image: ../pages/made/building-rotavo-04/preview.png
-  listed: false
-
-- slug: building-rotavo-05
-  title: Building Rotavo
-  description: How to build a touch-sensitive rotating knob web component.
-  pubDate: 2019-07-19
-  image: ../pages/made/building-rotavo-05/preview.png
-  listed: false
-
-- slug: building-rotavo-06
-  title: Building Rotavo
-  description: How to build a touch-sensitive rotating knob web component.
-  pubDate: 2019-07-19
-  image: ../pages/made/building-rotavo-06/preview.png
-  listed: false
-
-- slug: building-rotavo-07
-  title: Building Rotavo
-  description: How to build a touch-sensitive rotating knob web component.
-  pubDate: 2019-07-19
-  image: ../pages/made/building-rotavo-07/preview.png
-  listed: false
-
-- slug: building-rotavo-08
-  title: Building Rotavo
-  description: How to build a touch-sensitive rotating knob web component.
-  pubDate: 2019-07-19
-  image: ../pages/made/building-rotavo-08/preview.png
-  listed: false
-
-- slug: building-rotavo-09
-  title: Building Rotavo
-  description: How to build a touch-sensitive rotating knob web component.
-  pubDate: 2019-07-22
-  image: ../pages/made/building-rotavo-09/preview.png
-  listed: false
-
-- slug: building-rotavo-10
-  title: Building Rotavo
-  description: How to build a touch-sensitive rotating knob web component.
-  pubDate: 2019-07-22
-  image: ../pages/made/building-rotavo-10/preview.png
-  listed: false
 
 - slug: color-date-picker
   title: Color date picker
@@ -176,7 +106,7 @@
   title: Gradient watch
   description: A CSS conic-gradient and SVG filter watch face inspired by LAWA.
   pubDate: 2025-09-16
-  image: ../pages/made/gradient-watch/preview.png
+  image: ../pages/made/gradient-watch/preview.jpg
 
 - slug: heavy-ads
   title: Heavy Ad Intervention ⚖️ demo
@@ -194,7 +124,7 @@
   title: 👁❤😈
   description: I love you / Satan emoji toggle.
   pubDate: 2021-11-23
-  image: ../pages/made/i-love-you-satan/preview.png
+  image: ../pages/made/i-love-you-satan/preview.jpg
 
 - slug: iframer
   title: iframer 🖼
@@ -208,7 +138,7 @@
     Interactive CSS animation showing how points moving along straight tracks
     form rotating circles and squares.
   pubDate: 2022-07-24
-  image: ../pages/made/illusion-gonna/preview.png
+  image: ../pages/made/illusion-gonna/preview.jpg
 
 - slug: input-knob
   title: <input-knob> demo
@@ -224,7 +154,9 @@
 
 - slug: jake-in-the-box
   title: Jake in the Box
-  description: Jake in the Box
+  description: >-
+    Turn the crank to play Pop Goes the Weasel and pop Jake out of the box using
+    a custom input-knob Web Component and Web Audio.
   pubDate: 2019-07-19
   image: ../pages/made/jake-in-the-box/assets/itb-preview.png
 
@@ -249,7 +181,7 @@
   title: Strange attractions
   description: Animated version of the Lorenz Attractor using Three.js
   pubDate: 2024-05-14
-  image: ../pages/made/lorenz-flow/preview.png
+  image: ../pages/made/lorenz-flow/preview.jpg
 
 - slug: musaic-box
   title: Musaic Box
@@ -264,7 +196,7 @@
   title: Naughty naughty no alt
   description: CSS selector highlighting images missing alt attributes.
   pubDate: 2020-02-02
-  image: ../pages/made/naughty-no-alt/preview.png
+  image: ../pages/made/naughty-no-alt/preview.jpg
 
 - slug: newtons-disc
   title: Newton's disc
@@ -272,7 +204,7 @@
     Newton's disc persistence of vision demo illustrating screen refresh rate
     limitations.
   pubDate: 2023-07-17
-  image: ../pages/made/newtons-disc/preview.png
+  image: ../pages/made/newtons-disc/preview.jpg
 
 - slug: not-wheely
   title: Not wheely
@@ -292,13 +224,13 @@
   title: Click 4 cats
   description: Click and drag to spawn bouncing cat emojis.
   pubDate: 2021-01-20
-  image: ../pages/made/overly-particular/preview.png
+  image: ../pages/made/overly-particular/preview.jpg
 
 - slug: paul-spinlan
   title: Paul ⟳ Spinlan
   description: Paul ⟳ Spinlan. You spin me right round.
   pubDate: 2019-07-08
-  image: ../pages/made/paul-spinlan/preview.png
+  image: ../pages/made/paul-spinlan/preview.jpg
 
 - slug: peg-solo
   title: Peg Solitaire / Solo Noble
@@ -325,12 +257,10 @@
 - slug: rolling-circle
   title: Rolling circle 🎡 optical illusion
   description: >-
-    A tweet from @SteveStuWill and originally from @brusspup reminded me of one
-    of my favourite illusions: Rolling Circles. Each individual circle is just
-    moving back and forth on a straight line, but the combined effect creates a
-    larger movement. Give me a shout at @rowan_m
+    CSS Rolling Circles optical illusion where individual circles move along
+    straight lines while forming a larger rolling motion.
   pubDate: 2020-02-10
-  image: ../pages/made/rolling-circle/preview.png
+  image: ../pages/made/rolling-circle/preview.jpg
 
 - slug: samesite-sandbox
   title: SameSite 🍪 sandbox
@@ -342,7 +272,7 @@
   title: Shadowy depths
   description: CSS animated underwater tentacle and bubbles.
   pubDate: 2019-07-05
-  image: ../pages/made/shadowy-depths/preview.png
+  image: ../pages/made/shadowy-depths/preview.jpg
 
 - slug: sinister-math
   title: Sinister Math
@@ -352,25 +282,23 @@
 
 - slug: snow-blower
   title: Snow blower
-  description: Interactive PixiJS particle snow blower canvas.
+  description: Interactive particle snow blower canvas.
   pubDate: 2021-02-06
-  image: ../pages/made/snow-blower/preview.png
+  image: ../pages/made/snow-blower/preview.jpg
 
 - slug: spectacular-optical
   title: Müller-Lyer ↕↕ optical illusion
   description: >-
-    Inspired by tweets from @Chris_Said and @gsarcone here's an SVG version of
-    the Müller-Lyer illusion. None of the coloured lines are moving, they all
-    remain the same length!
+    An SVG version of the Müller-Lyer optical illusion where none of the
+    coloured lines change length.
   pubDate: 2020-01-06
-  image: ../pages/made/spectacular-optical/preview.png
+  image: ../pages/made/spectacular-optical/preview.jpg
 
 - slug: stepping-feet
   title: Stepping Feet 👣 optical illusion
   description: >-
-    Inspired by a tweet from @SteveStuWill here's a CSS version of the Stepping
-    Feet illusion. Both rectangles are moving steadily together, but they appear
-    out of sync. Give me a shout at @rowan_m with any comments
+    A CSS version of the Stepping Feet optical illusion. Both rectangles are
+    moving steadily together, but they appear out of sync.
   pubDate: 2020-02-09
   image: ../pages/made/stepping-feet/preview.png
 
@@ -378,19 +306,19 @@
   title: Strange Attraction
   description: Chaotic attractors creating attractive artwork.
   pubDate: 2021-05-31
-  image: ../pages/made/strange-attraction/preview.png
+  image: ../pages/made/strange-attraction/preview.jpg
 
 - slug: strangely
-  title: Strange Attraction
+  title: Strangely — Animated Attractors
   description: More chaotic attractors creating attractive animated artwork.
   pubDate: 2021-09-12
-  image: ../pages/made/strangely/preview.png
+  image: ../pages/made/strangely/preview.jpg
 
 - slug: swanky-bridge
   title: Pendulum doodle
   description: Rainbow pendulum wave CSS animation.
   pubDate: 2018-10-15
-  image: ../pages/made/swanky-bridge/preview.png
+  image: ../pages/made/swanky-bridge/preview.jpg
 
 - slug: user-agent-client-hints
   title: User-Agent 👀 Client Hints
@@ -408,7 +336,7 @@
 
 - slug: xn--cr8h
   title: 👽
-  description: Bouncing alien emoji PixiJS canvas.
+  description: Click and drag to spawn bouncing alien emojis.
   pubDate: 2021-09-01
   image: ../pages/made/xn--cr8h/preview.png
 
