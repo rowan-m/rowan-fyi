@@ -211,7 +211,11 @@ import snowflakeImg from "./assets/snowflake.png";
 
         canvas.addEventListener("pointerdown", (e) => {
           activePointerId = e.pointerId;
-          canvas.setPointerCapture(e.pointerId);
+          try {
+            canvas.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore synthetic PointerEvents without an active browser pointer ID.
+          }
           spawnFlake(e);
         });
         canvas.addEventListener("pointermove", (e) => {

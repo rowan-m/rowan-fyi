@@ -184,7 +184,11 @@ export function mountSpriteEmitter(options: SpriteEmitterOptions): void {
 
   const onPointerDown = (e: PointerEvent): void => {
     activePointerId = e.pointerId;
-    canvas.setPointerCapture(e.pointerId);
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic PointerEvents without an active browser pointer ID.
+    }
     spawnAtEvent(e);
   };
 

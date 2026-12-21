@@ -134,7 +134,10 @@ const bubbles = [
     }
 
     @media (prefers-reduced-motion: reduce) {
-      main,
+      main {
+        animation: none;
+      }
+
       .part,
       div.bubble,
       span.bubble {
