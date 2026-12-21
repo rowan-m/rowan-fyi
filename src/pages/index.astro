@@ -8,6 +8,7 @@ import DefaultBodyLayout from "@/layouts/DefaultBodyLayout.astro";
 import { Image } from "astro:assets";
 import imgRowanMerewood from "@/assets/rowan-merewood.jpg";
 import { buildFeedList } from "./made/_projects";
+import { STANDARD_SITE_PUBLICATION_URI } from "@/utils/standard-site";
 
 import { getCollection } from "astro:content";
 
@@ -53,6 +54,7 @@ const feedList = buildFeedList(rawSources, localImages, posts);
 <html lang="en">
   <head>
     <DefaultHead title={title} description={description} />
+    <link rel="site.standard.publication" href={STANDARD_SITE_PUBLICATION_URI} />
     <script is:inline type="application/ld+json" set:html={JSON.stringify(profileData)}></script>
     <meta property="og:url" content={new URL(Astro.site)} />
     <meta property="og:type" content="website" />

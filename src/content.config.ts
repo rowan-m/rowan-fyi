@@ -1,5 +1,6 @@
 import { defineCollection, z } from "astro:content";
 import { glob } from "astro/loaders";
+import { isValidTid } from "@/utils/standard-site";
 
 const posts = defineCollection({
   loader: glob({ pattern: "**/[^_]*.{md,mdx}", base: "./src/content/posts" }),
@@ -21,7 +22,10 @@ const posts = defineCollection({
       tags: z.array(z.string()).optional(),
       blueskyUrl: z.string().url().optional(),
       mastodonUrl: z.string().url().optional(),
-      standardSiteDoc: z.string().optional(),
+      standardSiteDoc: z
+        .string()
+        .refine(isValidTid, "standardSiteDoc must be a valid 13-character ATProto TID")
+        .optional(),
     }),
 });
 

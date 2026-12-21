@@ -15,6 +15,7 @@
     "lint:security": "eslint src astro.config.mjs -c eslint.security.config.js",
     "lint:sonar": "eslint src -c eslint.sonar.config.js",
     "preview": "astro preview",
+    "standard-site:sync": "node scripts/sync-standard-site.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "typecheck": "astro sync && tsc --noEmit"
