@@ -6,14 +6,58 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 
 <MetaOnlyLayout title="iframer 🖼" description="Cross-origin iframe restrictions demos." pubDate="2020-06-29">
   <link rel="icon" href="data:;base64,iVBORw0KGgo=" />
+  <style is:inline>
+    body {
+      font-family: sans-serif;
+      max-width: 72ch;
+      margin: 1rem auto;
+      padding: 0 1rem;
+      line-height: 1.5;
+    }
+
+    ul {
+      padding-left: 1.25rem;
+    }
+
+    li {
+      margin-bottom: 0.5rem;
+    }
+
+    footer {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-top: 2rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid #ddd;
+      font-size: 0.9rem;
+    }
+  </style>
   <h1>iframer 🖼</h1>
   <p>
-    Cross-origin <code>iframe</code> elements have a number of restrictions. This is a collection of demos to illustrate
-    them.
+    Cross-origin <code>iframe</code> elements have a number of restrictions. This is a collection of demos illustrating
+    them (cross-origin companion frames originally hosted on Glitch are now archived).
   </p>
-  <script is:inline>
-    "use strict";
-    if (location.protocol !== "https:" && location.hostname !== "localhost") {
-      location.protocol = "https:";
-    }
-  </script></MetaOnlyLayout>
+  <nav aria-label="iframer demos">
+    <ul>
+      <li>
+        <a href="/made/iframer/alert/"><code>window.alert()</code> in cross-origin iframes</a> — top-level dialog test
+        (cross-origin frame archived).
+      </li>
+      <li>
+        <a href="/made/iframer/localstorage/"><code>localStorage</code> in cross-origin iframes</a> — archived
+        cross-origin storage test.
+      </li>
+      <li>
+        <a href="/made/iframer/ua-ch-js/">User-Agent Client Hints JS API &amp; <code>Permissions-Policy</code></a> —
+        demonstrates <code>navigator.userAgentData</code> alongside restrictive <code>Permissions-Policy</code> headers.
+      </li>
+    </ul>
+  </nav>
+  <footer>
+    <a href="https://rowan.fyi">🌐 rowan.fyi</a>
+    <a href="https://bsky.app/profile/rowan.fyi">🦋 @rowan.fyi</a>
+    <a href="https://mastodon.social/@rowan_m">🦣 @rowan_m@mastodon.social</a>
+    <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/iframer">🐙 Code on GitHub</a>
+  </footer>
+</MetaOnlyLayout>

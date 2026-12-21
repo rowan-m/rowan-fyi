@@ -2,20 +2,57 @@
 export const prerender = false;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import eyesIcon from "./assets/eyes_1f440.png";
 
-Astro.response.headers.set(
-  "Permissions-Policy",
-  'ch-width=(self "https://rowan.fyi/made/cdn"), ch-dpr=(self "https://rowan.fyi/made/cdn")',
-);
+Astro.response.headers.set("Permissions-Policy", "ch-width=(self), ch-dpr=(self)");
 Astro.response.headers.set("Accept-CH", "Sec-CH-Width, Sec-CH-DPR");
+Astro.response.headers.set("Cache-Control", "no-store");
 ---
 
-<MetaOnlyLayout title="Client Hints" description="👀 Client Hints">
-  <link rel="icon" href="data:;base64,iVBORw0KGgo=" />
-  <img
-    sizes="100vw"
-    srcset="https://rowan.fyi/made/cdn/195b7e72-ff57-4304-8ade-ebbb1cf2022d%2Feyes_1f440.png 100vw"
-    src="https://rowan.fyi/made/cdn/195b7e72-ff57-4304-8ade-ebbb1cf2022d%2Feyes_1f440.png"
-    alt="Eyes"
-  />
+<MetaOnlyLayout title="Client Hints (archived)" description="👀 Client Hints cross-origin image delegation (archived)">
+  <link rel="icon" href={eyesIcon.src} type="image/x-icon" />
+  <style is:inline>
+    body {
+      font-family: sans-serif;
+      max-width: 72ch;
+      margin: 1rem auto;
+      padding: 0 1rem;
+      line-height: 1.5;
+    }
+
+    .archive-note {
+      background: #fff8e1;
+      border: 1px solid #e0c36c;
+      border-left: 4px solid #b58900;
+      padding: 0.75rem 1rem;
+      margin: 1rem 0;
+    }
+
+    footer {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-top: 2rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid #ddd;
+      font-size: 0.9rem;
+    }
+  </style>
+  <h1>Client Hints image delegation</h1>
+  <p><a href="/made/user-agent-client-hints/">⬅ Back to User-Agent Client Hints</a></p>
+  <div class="archive-note" role="note">
+    <strong>📦 Archived cross-origin demo:</strong> This page originally delegated <code>Sec-CH-Width</code> and
+    <code>Sec-CH-DPR</code> hints to an external Glitch CDN host via <code>Permissions-Policy</code>. That CDN host has
+    been retired, so the image below now loads same-origin with
+    <code>Permissions-Policy: ch-width=(self), ch-dpr=(self)</code>.
+  </div>
+  <img sizes="100vw" src={eyesIcon.src} width={eyesIcon.width} height={eyesIcon.height} alt="Eyes" />
+  <footer>
+    <a href="https://rowan.fyi">🌐 rowan.fyi</a>
+    <a href="https://bsky.app/profile/rowan.fyi">🦋 @rowan.fyi</a>
+    <a href="https://mastodon.social/@rowan_m">🦣 @rowan_m@mastodon.social</a>
+    <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/user-agent-client-hints"
+      >🐙 Code on GitHub</a
+    >
+  </footer>
 </MetaOnlyLayout>

@@ -4,19 +4,46 @@ export const prerender = true;
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 ---
 
-<MetaOnlyLayout title="LocalStorage 🖼 iframer" description="LocalStorage in cross-origin iframes.">
+<MetaOnlyLayout title="LocalStorage 🖼 iframer" description="LocalStorage in cross-origin iframes (archived).">
   <link rel="icon" href="data:;base64,iVBORw0KGgo=" />
   <style is:inline>
-    iframe {
-      width: 100%;
-      height: 35rem;
+    body {
+      font-family: sans-serif;
+      max-width: 72ch;
+      margin: 1rem auto;
+      padding: 0 1rem;
+      line-height: 1.5;
+    }
+
+    .archive-note {
+      background: #fff8e1;
+      border: 1px solid #e0c36c;
+      border-left: 4px solid #b58900;
+      padding: 0.75rem 1rem;
+      margin: 1rem 0;
+    }
+
+    footer {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-top: 2rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid #ddd;
+      font-size: 0.9rem;
     }
   </style>
   <h1>LocalStorage 🖼 iframer</h1>
-  <iframe title="Cross-origin localStorage test" src="https://rowan.fyi/made/x-origin-src/localstorage/"></iframe>
-  <script is:inline>
-    "use strict";
-    if (location.protocol !== "https:" && location.hostname !== "localhost") {
-      location.protocol = "https:";
-    }
-  </script></MetaOnlyLayout>
+  <p><a href="/made/iframer/">⬅ All iframer demos</a></p>
+  <div class="archive-note" role="note">
+    <strong>📦 Archived cross-origin demo:</strong> This page originally embedded a separate Glitch origin
+    (<code>x-origin-src.glitch.me</code>) to test <code>localStorage</code> access and storage partitioning inside
+    cross-origin iframes. That companion host has been retired.
+  </div>
+  <footer>
+    <a href="https://rowan.fyi">🌐 rowan.fyi</a>
+    <a href="https://bsky.app/profile/rowan.fyi">🦋 @rowan.fyi</a>
+    <a href="https://mastodon.social/@rowan_m">🦣 @rowan_m@mastodon.social</a>
+    <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/iframer">🐙 Code on GitHub</a>
+  </footer>
+</MetaOnlyLayout>

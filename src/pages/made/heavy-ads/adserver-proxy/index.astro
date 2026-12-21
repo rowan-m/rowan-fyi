@@ -7,10 +7,9 @@ export const prerender = true;
   <head>
     <meta charset="utf-8" />
     <title>Proxy Advertisement</title>
-    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link id="favicon" rel="icon" href="data:" type="image/x-icon" />
-    <meta name="Description" content="Heavy Network Advertisement" />
+    <meta name="description" content="Proxy Advertisement" />
     <style is:inline>
       body,
       html,
@@ -50,47 +49,21 @@ export const prerender = true;
       <p><em>Content will only be unloaded if it exceeds thresholds.</em></p>
     </header>
     <main></main>
-    <script is:inline>
-      "use strict";
+    <script>
+      import { DEFAULT_AD_PATH, resolveProxySiteUrl, setupInterventionReporting } from "../_helpers";
 
-      async function sendReports(reports) {
-        for (const report of reports) {
-          // Process the reports for your own logging, this demo just sends the JSON to the parent for display
-          window.parent.postMessage(JSON.stringify(report, null, 2), "/");
-          // Only use a beacon request to send reports, not a fetch or equivalent
-          // You can look at the Network Trace to see what appears in this beacon request
-          // This is purely for DevTools viewing, the demo does not make use of it
-          navigator.sendBeacon("/made/heavy-ads/", report);
-        }
-      }
+      setupInterventionReporting();
 
-      const observer = new ReportingObserver(
-        (reports) => {
-          sendReports(reports);
-        },
-        { buffered: true },
-      );
-      observer.observe();
-
-      window.addEventListener("pagehide", () => {
-        const reports = observer.takeRecords();
-        sendReports(reports);
-      });
-
-      // create an iframe for the ad
+      // Create a sandboxed iframe for the ad (omitting allow-same-origin)
       const frame = document.createElement("iframe");
       frame.setAttribute("allow", "autoplay");
-      let iframeSrc = "/made/heavy-ads/adserver-empty/";
+      frame.setAttribute("sandbox", "allow-scripts");
+
       const urlParams = new URLSearchParams(window.location.search);
+      const safeSiteUrl = resolveProxySiteUrl(urlParams.get("site"));
+      frame.src = safeSiteUrl ?? DEFAULT_AD_PATH;
 
-      if (urlParams.get("site")) {
-        // or load the user's content
-        iframeSrc = urlParams.get("site");
-      }
-
-      // update the iframe URL and add it to the page
-      frame.src = iframeSrc;
-      document.querySelector("main").appendChild(frame);
+      document.querySelector("main")?.appendChild(frame);
     </script>
   </body>
 </html>

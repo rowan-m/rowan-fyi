@@ -6,6 +6,7 @@ import cookieIcon from "./assets/cookie.png";
 import { SAMESITE_SANDBOX_COOKIES } from "./_cookies";
 
 Astro.response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+Astro.response.headers.set("Cache-Control", "no-store");
 for (const cookieHeader of SAMESITE_SANDBOX_COOKIES) {
   Astro.response.headers.append("Set-Cookie", cookieHeader);
 }
@@ -25,6 +26,15 @@ for (const cookieHeader of SAMESITE_SANDBOX_COOKIES) {
       color: maroon;
     }
 
+    .archive-banner {
+      background: #fff8e1;
+      border: 1px solid #e0c36c;
+      border-left: 4px solid #b58900;
+      padding: 0.75rem 1rem;
+      margin: 0.75rem 0;
+      max-width: 72ch;
+    }
+
     .ua,
     .summary > td {
       background: ghostwhite;
@@ -33,7 +43,7 @@ for (const cookieHeader of SAMESITE_SANDBOX_COOKIES) {
     }
 
     .ua,
-    .setwith {
+    .setWith {
       font-size: 80%;
     }
 
@@ -47,6 +57,11 @@ for (const cookieHeader of SAMESITE_SANDBOX_COOKIES) {
     .valid {
       background: honeydew;
       color: darkgreen;
+    }
+
+    .archived {
+      background: #f3f4f6;
+      color: #4b5563;
     }
 
     .warning {
@@ -64,116 +79,103 @@ for (const cookieHeader of SAMESITE_SANDBOX_COOKIES) {
       font-weight: bold;
     }
 
-    .progress {
-      animation: fadeOut 0.5s ease-in-out 1s infinite alternate;
-    }
-
-    .hidden {
-      display: none;
-    }
-
-    @keyframes fadeOut {
-      0% {
-        opacity: 1;
-      }
-      100% {
-        opacity: 0.1;
-      }
-    }
-    iframe {
-      border: 0;
-      height: 0;
-      width: 0;
-    }
-
     abbr {
-      -webkit-touch-callout: none;
       -webkit-user-select: none;
-      -khtml-user-select: none;
-      -moz-user-select: none;
-      -ms-user-select: none;
       user-select: none;
+      cursor: help;
+    }
+
+    footer {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-top: 1.5rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid #ddd;
+      font-size: 0.9rem;
     }
   </style>
   <h1>SameSite 🍪 sandbox</h1>
+  <div class="archive-banner" role="note">
+    <strong>📦 Archived cross-origin demo:</strong> The companion cross-origin Glitch host originally used to test
+    third-party cookie sending has been retired. Same-site cookie setting below is still live-tested in your browser,
+    while the cross-site column is archived. See also the
+    <a href="/made/samesite-sandbox/crosssite/">archived cross-site form submission note</a>.
+  </div>
   <p>
-    ⚠ Note: This site is out of date as
+    ⚠ Note: This site is historical as
     <a href="https://developer.google.com/privacy-sandbox/3pcd"
-      >Chrome moves towards restricting third-party cookies by default.</a
+      >browsers have evolved third-party cookie restrictions well beyond the original SameSite rollout.</a
     >
   </p>
   <details>
     <summary><b>Test your browser's SameSite cookie behaviour</b><br /> ↕️ Tap for more info</summary>
     <p>
-      This page attempts to set a number of cookies and then tests if they are available for use in a cross-site /
-      third-party context in your browser. The results are compared with the expected behaviour defined in the IETF
-      draft
+      This page sets a set of cookies scoped to <code>/made/samesite-sandbox/</code> and checks whether each cookie is
+      accepted by your browser. Originally it also embedded a separate cross-origin Glitch host to verify third-party
+      inclusion against the IETF draft
       <a href="https://tools.ietf.org/html/draft-west-cookie-incrementalism-00">"Incrementally Better Cookies"</a>
       (IBC).
     </p>
     <p>For more context, see <a href="https://web.dev/samesite-cookies-explained">"SameSite cookies explained"</a>.</p>
-    <p>
-      Ping <a href="https://twitter.com/rowan_m">@rowan_m</a> for issues / questions with these tests. You can
-      <a href="https://glitch.com/edit/#!/samesite-sandbox">💻 access the code on Glitch.</a>
-    </p>
   </details>
   <details>
     <summary><b>Legend / Key</b><br /> ↕️ Tap for details</summary>
     <p>
-      Each row shows the method used to set the cookie, if that cookie was successfully set, if it's available in a
-      cross-site / third-party context, and if that behaviour matches the new
+      Each row shows the <code>Set-Cookie</code> header used to set the cookie, whether that cookie was successfully set
+      same-site, the archived cross-site status, and whether the same-site behaviour matches the
       <abbr title="Incrementally Better Cookies">IBC</abbr> defaults.
     </p>
     <ul>
-      <li><strong>🍪 set</strong>: The cookie was set or included in this request</li>
-      <li><strong>🚫 not set</strong>: The cookie was not set or not included in this request</li>
+      <li><strong>🍪 set</strong>: The cookie was set in your browser</li>
+      <li><strong>🚫 not set</strong>: The cookie was rejected / not set</li>
       <li>
-        <strong class="valid">✔</strong>: A correct result according to
+        <strong class="valid">✔</strong>: Expected result according to
         <abbr title="Incrementally Better Cookies">IBC</abbr>
       </li>
       <li>
-        <strong class="warning">✘</strong>: A incorrect result according to
+        <strong class="warning">✘</strong>: Unexpected result according to
         <abbr title="Incrementally Better Cookies">IBC</abbr>
       </li>
       <li>
-        <strong class="warning">Careful 🚩</strong>: This cookie will affected by
-        <abbr title="Incrementally Better Cookies">IBC</abbr>, mostly restricted to first-party only.
+        <strong class="warning">Careful 🚩</strong>: Behaviour differs from
+        <abbr title="Incrementally Better Cookies">IBC</abbr> defaults.
       </li>
       <li>
         <strong class="error"><abbr title="This will explain why you may be seeing the error.">ℹ️</abbr></strong>: Tap
         the icon for more information about the status.
       </li>
       <li>
-        <strong class="error">Invalid ✘</strong>: This cookie is just doing the wrong thing and probably shouldn't be
-        working currently.
+        <strong class="error">Invalid ✘</strong>: This cookie should not be accepted under
+        <abbr title="Incrementally Better Cookies">IBC</abbr>.
       </li>
       <li>
-        <strong class="valid">Compliant ✔</strong>: Cookie behaviour inline with
+        <strong class="valid">Compliant ✔</strong>: Same-site cookie behaviour matches
         <abbr title="Incrementally Better Cookies">IBC</abbr>.
       </li>
     </ul>
   </details>
   <p>
-    <b>If all rows show a <span class="valid">green ✔</span> then your browser is implementing the new behaviour.</b
-    ><br /> User-Agent: <tt class="ua"></tt>
+    <b
+      >If all same-site rows show a <span class="valid">green ✔</span> then your browser matches the expected
+      defaults.</b
+    ><br /> User-Agent: <code class="ua"></code>
   </p>
   <table class="results">
     <thead>
       <tr>
-        <th>Cookie set?</th>
-        <th>Cross-site?</th>
-        <th><abbr title="Incrementally Better Cookies">IBC</abbr> compliant?</th>
+        <th scope="col">Cookie set?</th>
+        <th scope="col">Cross-site?</th>
+        <th scope="col"><abbr title="Incrementally Better Cookies">IBC</abbr> compliant?</th>
       </tr>
     </thead>
-    <tr>
-      <td class="progress" colspan="3">Baking cookies… 🍪 results will display here…</td>
-    </tr>
+    <tbody class="results-body"></tbody>
   </table>
 
   <template id="resultTemplate">
     <tr class="summary">
       <td colspan="3">
-        <tt class="setWith"></tt>
+        <code class="setWith"></code>
       </td>
     </tr>
     <tr class="ck">
@@ -183,50 +185,78 @@ for (const cookieHeader of SAMESITE_SANDBOX_COOKIES) {
     </tr>
   </template>
 
-  <script is:inline>
-    const cookieMap = {
-      GET: {
-        ck00: {
-          setWith: "Set-Cookie: ck00=vl00;",
-          set: true,
-          crosssite: false,
-        },
-        ck01: {
-          setWith: "Set-Cookie: ck01=vl01; SameSite=None; Secure",
-          set: true,
-          crosssite: true,
-        },
-        ck02: {
-          setWith: "Set-Cookie: ck02=vl02; SameSite=None",
-          set: false,
-          crosssite: false,
-        },
-        ck03: {
-          setWith: "Set-Cookie: ck03=vl03; SameSite=InvalidValue",
-          set: true,
-          crosssite: false,
-        },
-        ck04: {
-          setWith: "Set-Cookie: ck04=vl04; SameSite=Lax",
-          set: true,
-          crosssite: false,
-        },
-        ck05: {
-          setWith: "Set-Cookie: ck05=vl05; SameSite=Strict",
-          set: true,
-          crosssite: false,
-        },
+  <footer>
+    <a href="https://rowan.fyi">🌐 rowan.fyi</a>
+    <a href="https://bsky.app/profile/rowan.fyi">🦋 @rowan.fyi</a>
+    <a href="https://mastodon.social/@rowan_m">🦣 @rowan_m@mastodon.social</a>
+    <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/samesite-sandbox">🐙 Code on GitHub</a>
+  </footer>
+
+  <script>
+    import { parseCookieHeader } from "./_cookies";
+
+    interface ExpectedCookie {
+      setWith: string;
+      set: boolean;
+      expectedCrossSite: boolean;
+    }
+
+    const EXPECTED_COOKIES: Readonly<Record<string, ExpectedCookie>> = {
+      ck00: {
+        setWith: "Set-Cookie: ck00=vl00; Path=/made/samesite-sandbox/",
+        set: true,
+        expectedCrossSite: false,
+      },
+      ck01: {
+        setWith: "Set-Cookie: ck01=vl01; Path=/made/samesite-sandbox/; Secure; SameSite=None",
+        set: true,
+        expectedCrossSite: true,
+      },
+      ck02: {
+        setWith: "Set-Cookie: ck02=vl02; Path=/made/samesite-sandbox/; SameSite=None",
+        set: false,
+        expectedCrossSite: false,
+      },
+      ck03: {
+        setWith: "Set-Cookie: ck03=vl03; Path=/made/samesite-sandbox/; SameSite=InvalidValue",
+        set: true,
+        expectedCrossSite: false,
+      },
+      ck04: {
+        setWith: "Set-Cookie: ck04=vl04; Path=/made/samesite-sandbox/; SameSite=Lax",
+        set: true,
+        expectedCrossSite: false,
+      },
+      ck05: {
+        setWith: "Set-Cookie: ck05=vl05; Path=/made/samesite-sandbox/; SameSite=Strict",
+        set: true,
+        expectedCrossSite: false,
       },
     };
 
-    document.querySelector(".ua").textContent = navigator.userAgent;
+    const uaEl = document.querySelector<HTMLElement>(".ua");
+    if (uaEl) {
+      uaEl.textContent = navigator.userAgent;
+    }
 
-    const results = document.querySelector(".results");
-    const rowTemplate = document.querySelector("#resultTemplate");
-    const progress = document.querySelector(".progress");
-    let showingResults = false;
+    const resultsBody = document.querySelector<HTMLTableSectionElement>(".results-body");
+    const rowTemplate = document.querySelector<HTMLTemplateElement>("#resultTemplate");
+    const activeCookies = parseCookieHeader(document.cookie);
 
-    function populateIbcCell(ibcCompliantCell, ibcCompliant, ibcSeverity, cookie) {
+    function appendInfoAbbr(cell: HTMLElement, title: string): void {
+      cell.append(" ");
+      const abbr = document.createElement("abbr");
+      abbr.title = title;
+      abbr.textContent = "ℹ️";
+      cell.append(abbr);
+    }
+
+    function populateIbcCell(
+      ibcCompliantCell: HTMLElement,
+      ibcCompliant: boolean,
+      ibcSeverity: "warning" | "error",
+      cookie: string,
+    ): void {
       if (ibcCompliant) {
         ibcCompliantCell.textContent = "Compliant ✔";
         return;
@@ -238,92 +268,56 @@ for (const cookieHeader of SAMESITE_SANDBOX_COOKIES) {
       }
       ibcCompliantCell.textContent = "Invalid ✘";
       if (cookie === "ck02") {
-        ibcCompliantCell.insertAdjacentHTML(
-          "beforeend",
-          ' <abbr title="SameSite=None without Secure should be rejected.">ℹ️</abbr>',
-        );
+        appendInfoAbbr(ibcCompliantCell, "SameSite=None without Secure should be rejected.");
       }
     }
 
-    function appendResultRow(cookie, expectedCookie, csCookies) {
-      const resultRow = document.importNode(rowTemplate.content, true);
-      resultRow.querySelector(".setWith").textContent = expectedCookie.setWith;
+    if (resultsBody && rowTemplate) {
+      for (const [cookie, expectedCookie] of Object.entries(EXPECTED_COOKIES)) {
+        const fragment = document.importNode(rowTemplate.content, true);
+        const setWithEl = fragment.querySelector<HTMLElement>(".setWith");
+        const cookieSetCell = fragment.querySelector<HTMLElement>(".set");
+        const crossSiteCell = fragment.querySelector<HTMLElement>(".cs");
+        const ibcCompliantCell = fragment.querySelector<HTMLElement>(".ibc");
 
-      const cookieSet = document.cookie.indexOf(cookie) !== -1;
-      const crossSite = Object.prototype.hasOwnProperty.call(csCookies, cookie);
-      let ibcCompliant = true;
-      let ibcSeverity = "warning";
-
-      const cookieSetCell = resultRow.querySelector(".set");
-      const crossSiteCell = resultRow.querySelector(".cs");
-      const ibcCompliantCell = resultRow.querySelector(".ibc");
-
-      cookieSetCell.textContent = cookieSet ? "🍪 set" : "🚫 not set";
-      crossSiteCell.textContent = crossSite ? "🍪 set" : "🚫 not set";
-
-      if (cookieSet !== expectedCookie.set) {
-        const severity = !cookieSet ? "error" : "warning";
-        if (severity === "error") {
-          ibcSeverity = "error";
+        if (!setWithEl || !cookieSetCell || !crossSiteCell || !ibcCompliantCell) {
+          continue;
         }
-        cookieSetCell.classList.add(severity);
-        cookieSetCell.textContent += " ✘";
-        ibcCompliant = false;
-      } else {
-        cookieSetCell.textContent += " ✔";
+
+        setWithEl.textContent = expectedCookie.setWith;
+
+        const cookieSet = Object.hasOwn(activeCookies, cookie);
+        let ibcCompliant = true;
+        let ibcSeverity: "warning" | "error" = "warning";
+
+        cookieSetCell.textContent = cookieSet ? "🍪 set" : "🚫 not set";
+        if (cookieSet !== expectedCookie.set) {
+          const severity = !cookieSet || cookie === "ck02" ? "error" : "warning";
+          ibcSeverity = severity;
+          cookieSetCell.classList.add(severity);
+          cookieSetCell.textContent += " ✘";
+          ibcCompliant = false;
+        } else {
+          cookieSetCell.textContent += " ✔";
+        }
+
+        crossSiteCell.classList.add("archived");
+        crossSiteCell.textContent = expectedCookie.expectedCrossSite
+          ? "Archived (IBC expected 🍪)"
+          : "Archived (IBC expected 🚫)";
+
+        populateIbcCell(ibcCompliantCell, ibcCompliant, ibcSeverity, cookie);
+        resultsBody.appendChild(fragment);
       }
-
-      if (crossSite !== expectedCookie.crosssite) {
-        const severity = !crossSite ? "error" : "warning";
-        if (severity === "error" || !ibcCompliant) {
-          ibcSeverity = "error";
-        }
-        crossSiteCell.classList.add(severity);
-        crossSiteCell.textContent += " ✘";
-        if (cookie === "ck01") {
-          crossSiteCell.insertAdjacentHTML(
-            "beforeend",
-            ' <abbr title="Third-party cookies may be blocked. Check your browser and extension settings.">ℹ️</abbr>',
-          );
-        }
-        ibcCompliant = false;
-      } else {
-        crossSiteCell.textContent += " ✔";
-      }
-
-      populateIbcCell(ibcCompliantCell, ibcCompliant, ibcSeverity, cookie);
-      results.appendChild(resultRow);
     }
 
-    function receiveMessage(event) {
-      if (event.origin !== "https://rowan.fyi/made/x-origin-src") {
-        return;
-      }
-
-      const requestMethod = event.data.method;
-      const csCookies = event.data.cookies;
-      const expectedCookies = cookieMap[requestMethod];
-      const expectedCookieNames = Object.keys(expectedCookies);
-
-      if (!showingResults) {
-        showingResults = true;
-        progress.classList.add("hidden");
-      }
-
-      for (const cookie of expectedCookieNames) {
-        appendResultRow(cookie, expectedCookies[cookie], csCookies);
-      }
-
-      document.addEventListener("click", (e) => {
-        if (e.target.nodeName === "ABBR") {
-          alert(e.target.getAttribute("title"));
+    document.addEventListener("click", (e) => {
+      if (e.target instanceof HTMLElement && e.target.tagName === "ABBR") {
+        const title = e.target.getAttribute("title");
+        if (title) {
+          window.alert(title);
         }
-      });
-    }
-
-    window.addEventListener("message", receiveMessage, false);
-
-    const crossSiteFrame = document.createElement("iframe");
-    crossSiteFrame.setAttribute("src", "https://rowan.fyi/made/x-origin-src/samesite-sandbox-embed/");
-    document.body.appendChild(crossSiteFrame);
-  </script></MetaOnlyLayout>
+      }
+    });
+  </script>
+</MetaOnlyLayout>
