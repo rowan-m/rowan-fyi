@@ -1,0 +1,44 @@
+---
+import type { TraceStep } from "./_verifier";
+
+interface Props {
+  trace: TraceStep[];
+}
+
+const { trace } = Astro.props;
+---
+
+<div class="trace-container">
+  <h2>Verification steps</h2>
+  <p>Expand the sections to see debugging detail for each step:</p>
+
+  <ol class="trace-list">
+    {trace.map((step) => <li class={`trace-step ${step.status}`}>
+      <div class="trace-step-header">
+        <h3 class="trace-step-title">{step.name}</h3>
+        <span class="status-badge">{step.status === "pending" ? "not run" : step.status}</span>
+      </div>
+
+      <p class="trace-step-desc">{step.description}</p>
+
+      {step.error && <p class="trace-step-error">Error: {step.error}</p>}
+
+      {(step.serverCalled || step.inputSent || step.outputReceived) && <details class="trace-details">
+        <summary>Show debugging detail</summary>
+        <div class="trace-details-content">
+          {step.serverCalled && <p><strong>Server Called:</strong> <code>{step.serverCalled}</code></p>}
+
+          {step.inputSent && <div class="trace-section-mb">
+            <strong>Inputs Sent:</strong>
+            <pre class="trace-json"><code>{JSON.stringify(step.inputSent, null, 2)}</code></pre>
+          </div>}
+
+          {step.outputReceived && <div class="trace-section-mb">
+            <strong>Outputs Received:</strong>
+            <pre class="trace-json"><code>{JSON.stringify(step.outputReceived, null, 2)}</code></pre>
+          </div>}
+        </div>
+      </details>}
+    </li>)}
+  </ol>
+</div>

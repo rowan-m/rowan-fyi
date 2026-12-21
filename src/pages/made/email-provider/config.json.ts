@@ -1,6 +1,7 @@
 export const prerender = false;
 
 import type { APIRoute } from "astro";
+import { jsonResponse } from "./_http";
 
 /**
  * FedCM Identity Provider Configuration File
@@ -15,23 +16,14 @@ import type { APIRoute } from "astro";
  * - login_url
  * to be declared in this manifest, otherwise the configuration is rejected.
  */
-export const GET: APIRoute = async ({ url }) => {
+export const GET: APIRoute = ({ url }) => {
   const origin = url.origin;
-  return new Response(
-    JSON.stringify({
+  return jsonResponse(
+    {
       accounts_endpoint: `${origin}/made/email-provider/accounts`,
       id_assertion_endpoint: `${origin}/made/email-provider/issuance`,
       login_url: `${origin}/made/email-provider/`,
-    }),
-    {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json",
-        "Access-Control-Allow-Origin": "*",
-        "Cache-Control": "no-cache, no-store, must-revalidate",
-        Pragma: "no-cache",
-        Expires: "0",
-      },
     },
+    { cors: true },
   );
 };

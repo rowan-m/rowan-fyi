@@ -1,0 +1,60 @@
+---
+import type { ImageMetadata } from "astro";
+import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import "./_evp-demo.css";
+import { EVP_ORIGIN_TRIAL_HEADER } from "./_verifier";
+
+interface Props {
+  title: string;
+  heading: string;
+  subtitle?: string;
+  description: string;
+  pubDate: string;
+  image?: ImageMetadata;
+  includeOriginTrial?: boolean;
+  githubText?: string;
+  githubUrl: string;
+}
+
+const {
+  title,
+  heading,
+  subtitle,
+  description,
+  pubDate,
+  image,
+  includeOriginTrial = false,
+  githubText = "View the code for the demo on",
+  githubUrl,
+} = Astro.props;
+---
+
+<MetaOnlyLayout title={title} description={description} pubDate={pubDate} image={image}>
+  <Fragment slot="head">
+    {includeOriginTrial && <meta http-equiv="origin-trial" content={EVP_ORIGIN_TRIAL_HEADER} />}
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📧</text></svg>"
+    />
+  </Fragment>
+
+  <main>
+    <h1>{heading}</h1>
+    <p class="evp-subtitle">
+      <slot name="subtitle">{subtitle}</slot>
+    </p>
+
+    <slot />
+
+    <p class="evp-github-link">
+      <span aria-hidden="true">🧑‍💻</span>{" "} {githubText}{" "}
+      <a href={githubUrl} target="_blank" rel="noopener noreferrer">GitHub</a>
+    </p>
+  </main>
+
+  <slot name="scripts" />
+  <script>
+    import { initEvpDemoClient } from "./_evp-client";
+    initEvpDemoClient();
+  </script>
+</MetaOnlyLayout>

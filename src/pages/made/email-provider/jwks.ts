@@ -1,19 +1,15 @@
 export const prerender = false;
 
-import { PUBLIC_JWKS } from "./_keys";
 import type { APIRoute } from "astro";
+import { getPublicJwksJson } from "./_keys";
 
-export const GET: APIRoute = async () => {
-  return new Response(
-    JSON.stringify({
-      keys: PUBLIC_JWKS,
-    }),
-    {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json",
-        "Access-Control-Allow-Origin": "*",
-      },
+export const GET: APIRoute = () => {
+  return new Response(getPublicJwksJson(), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": "public, max-age=3600",
     },
-  );
+  });
 };

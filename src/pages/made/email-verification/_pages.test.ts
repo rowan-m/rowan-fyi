@@ -45,40 +45,43 @@ function extractInputTagById(html: string, id: string): string {
   return html.slice(tagStart, tagEnd + 1);
 }
 
-function buildPostRequest(url: string, fields: Record<string, string>): Request {
+function buildPostRequest(url: string, fields: Record<string, string>, headers?: HeadersInit): Request {
   const body = new URLSearchParams(fields);
   return new Request(url, {
     method: "POST",
+    headers,
     body,
   });
 }
 
-describe("EVP relying party form pages", () => {
-  it("keeps the email input blank after POST without a token on /made/email-verification/", async () => {
+function getAstroSetCookies(response: Response): string[] {
+  const cookies = Reflect.get(response, Symbol.for("astro.cookies")) as
+    { headers?: () => Iterable<string> } | undefined;
+  return cookies?.headers ? [...cookies.headers()] : [];
+}
+
+describe("EVP relying party & provider SSR pages", () => {
+  it("keeps the email input blank after POST without or with an invalid token on /made/email-verification/", async () => {
     const container = await AstroContainer.create({ astroConfig: { site: TEST_SITE } });
-    const html = await container.renderToString(EmailVerificationPage, {
+
+    const missingHtml = await container.renderToString(EmailVerificationPage, {
       request: buildPostRequest(BASE_URL, { email: SUBMITTED_EMAIL }),
       partial: false,
     });
-
-    expect(html).toContain("No verification token was sent by the browser.");
-    expect(html).toContain("DevTools Issues panel");
-    const emailInput = extractInputTagById(html, "email");
+    expect(missingHtml).toContain("No verification token was sent by the browser.");
+    expect(missingHtml).toContain("DevTools Issues panel");
+    const emailInput = extractInputTagById(missingHtml, "email");
     expect(emailInput).not.toContain(SUBMITTED_EMAIL);
     expect(emailInput).not.toContain("value=");
-  });
+    expect(emailInput).toContain('autocorrect="off"');
 
-  it("keeps the email input blank after POST with an invalid token on /made/email-verification/", async () => {
-    const container = await AstroContainer.create({ astroConfig: { site: TEST_SITE } });
-    const html = await container.renderToString(EmailVerificationPage, {
+    const invalidHtml = await container.renderToString(EmailVerificationPage, {
       request: buildPostRequest(BASE_URL, { email: SUBMITTED_EMAIL, token: "invalid-token" }),
       partial: false,
     });
-
-    expect(html).toContain("Verification steps");
-    const emailInput = extractInputTagById(html, "email");
-    expect(emailInput).not.toContain(SUBMITTED_EMAIL);
-    expect(emailInput).not.toContain("value=");
+    expect(invalidHtml).toContain("Verification steps");
+    expect(invalidHtml).toContain('<pre class="trace-json"><code>');
+    expect(extractInputTagById(invalidHtml, "email")).not.toContain("value=");
   });
 
   it("keeps the email input blank after POST without or with an invalid token on /made/email-verification/pqc/", async () => {
@@ -100,9 +103,10 @@ describe("EVP relying party form pages", () => {
     expect(extractInputTagById(invalidHtml, "email")).not.toContain("value=");
   });
 
-  it("keeps the email input blank while keeping summary and name after POST without a token on /made/email-verification/address/", async () => {
+  it("handles multi-field address form with separate evp_rp_address_nonce, full failure trace, and street-address textarea", async () => {
     const container = await AstroContainer.create({ astroConfig: { site: TEST_SITE } });
-    const html = await container.renderToString(AddressVerificationPage, {
+
+    const noTokenHtml = await container.renderToString(AddressVerificationPage, {
       request: buildPostRequest(ADDRESS_URL, {
         name: DEMO_NAME,
         "street-address": DEMO_STREET,
@@ -110,19 +114,16 @@ describe("EVP relying party form pages", () => {
       }),
       partial: false,
     });
+    expect(noTokenHtml).toContain("Form submitted without a verification token");
+    expect(noTokenHtml).toContain(SUBMITTED_EMAIL);
+    expect(extractInputTagById(noTokenHtml, "name")).toContain(`value="${DEMO_NAME}"`);
+    expect(noTokenHtml).toContain("<textarea");
+    expect(noTokenHtml).toContain('autocomplete="street-address"');
+    expect(noTokenHtml).toContain(DEMO_STREET);
+    expect(extractInputTagById(noTokenHtml, "email")).not.toContain("value=");
 
-    expect(html).toContain("Form submitted without a verification token");
-    expect(html).toContain(SUBMITTED_EMAIL);
-    const nameInput = extractInputTagById(html, "name");
-    expect(nameInput).toContain(`value="${DEMO_NAME}"`);
-    const emailInput = extractInputTagById(html, "email");
-    expect(emailInput).not.toContain(SUBMITTED_EMAIL);
-    expect(emailInput).not.toContain("value=");
-  });
-
-  it("keeps the email input blank after POST with an invalid token on /made/email-verification/address/", async () => {
-    const container = await AstroContainer.create({ astroConfig: { site: TEST_SITE } });
-    const html = await container.renderToString(AddressVerificationPage, {
+    // Invalid token renders full EvpTraceList on failure
+    const invalidTokenHtml = await container.renderToString(AddressVerificationPage, {
       request: buildPostRequest(ADDRESS_URL, {
         name: DEMO_NAME,
         "street-address": DEMO_STREET,
@@ -131,90 +132,145 @@ describe("EVP relying party form pages", () => {
       }),
       partial: false,
     });
+    expect(invalidTokenHtml).toContain("Token verification failed.");
+    expect(invalidTokenHtml).toContain("Verification steps");
+    expect(extractInputTagById(invalidTokenHtml, "email")).not.toContain("value=");
 
-    expect(html).toContain("Token verification failed.");
-    const emailInput = extractInputTagById(html, "email");
-    expect(emailInput).not.toContain(SUBMITTED_EMAIL);
-    expect(emailInput).not.toContain("value=");
+    // Uses dedicated evp_rp_address_nonce cookie (does not collide with evp_rp_nonce)
+    const missingNonceHtml = await container.renderToString(AddressVerificationPage, {
+      request: buildPostRequest(ADDRESS_URL, {
+        name: DEMO_NAME,
+        "street-address": DEMO_STREET,
+        email: SUBMITTED_EMAIL,
+        token: FAKE_STRUCTURALLY_VALID_TOKEN,
+      }),
+      partial: false,
+    });
+    expect(missingNonceHtml).toContain("evp_rp_address_nonce");
+    expect(missingNonceHtml).not.toContain("'evp_rp_nonce'");
   });
 
-  it("omits Email-Verification-Accepted-Alg-Values header and meta on /made/email-verification/ and links to PQC demo", async () => {
+  it("emits Cache-Control: no-store, avoids duplicate og:title tags, and preserves cross-links across all 4 pages", async () => {
     const container = await AstroContainer.create({ astroConfig: { site: TEST_SITE } });
-    const response = await container.renderToResponse(EmailVerificationPage, {
+
+    const classicRes = await container.renderToResponse(EmailVerificationPage, {
       request: new Request(BASE_URL),
       partial: false,
     });
-    const html = await response.text();
+    const classicHtml = await classicRes.text();
+    expect(classicRes.headers.get("cache-control")).toBe("no-store");
+    expect(classicRes.headers.get("Email-Verification-Accepted-Alg-Values")).toBeNull();
+    expect(classicHtml.match(/property="og:title"/g)).toHaveLength(1);
+    expect(classicHtml).not.toContain("[...]");
+    expect(classicHtml).toContain('<a href="/made/email-verification/pqc/">Post-quantum (ML-DSA) demo</a>');
+    expect(classicHtml).toContain('<a href="/made/email-provider/"');
+    expect(classicHtml.indexOf("<strong>Algorithms:</strong>")).toBeGreaterThan(classicHtml.indexOf("</form>"));
+    const docsStart = classicHtml.indexOf("<strong>Docs &amp; specs:</strong>");
+    expect(docsStart).toBeGreaterThan(-1);
+    expect(classicHtml.slice(docsStart, classicHtml.indexOf("</div>", docsStart))).toContain(
+      '<a href="/made/email-verification/address/">Multi-field test form</a>',
+    );
 
-    expect(response.headers.get("Email-Verification-Accepted-Alg-Values")).toBeNull();
-    expect(html).not.toContain('http-equiv="Email-Verification-Accepted-Alg-Values"');
-    expect(html).toContain('<a href="/made/email-verification/pqc/">Post-quantum (ML-DSA) demo</a>');
-    expect(html).toContain('<a href="/made/email-provider/"');
-    expect(html.indexOf("<strong>Algorithms:</strong>")).toBeGreaterThan(html.indexOf("</form>"));
-
-    const missingNonceHtml = await container.renderToString(EmailVerificationPage, {
+    const missingClassicNonceHtml = await container.renderToString(EmailVerificationPage, {
       request: buildPostRequest(BASE_URL, { email: SUBMITTED_EMAIL, token: FAKE_STRUCTURALLY_VALID_TOKEN }),
       partial: false,
     });
-    expect(missingNonceHtml).toContain("evp_rp_nonce");
+    expect(missingClassicNonceHtml).toContain("evp_rp_nonce");
 
-    expect(html).not.toContain("Multi-field form:");
-    const docsStart = html.indexOf("<strong>Docs &amp; specs:</strong>");
-    expect(docsStart).toBeGreaterThan(-1);
-    const docsEnd = html.indexOf("</div>", docsStart);
-    const docsBox = html.slice(docsStart, docsEnd);
-    expect(docsBox).toContain('<a href="/made/email-verification/address/">Multi-field test form</a>');
-  });
-
-  it("emits Email-Verification-Accepted-Alg-Values with ML-DSA and classical fallbacks on /made/email-verification/pqc/ and cross-links", async () => {
-    const container = await AstroContainer.create({ astroConfig: { site: TEST_SITE } });
-    const response = await container.renderToResponse(PqcEmailVerificationPage, {
+    const pqcRes = await container.renderToResponse(PqcEmailVerificationPage, {
       request: new Request(PQC_URL),
       partial: false,
     });
-    const html = await response.text();
-
-    expect(response.headers.get("Email-Verification-Accepted-Alg-Values")).toBe(
+    const pqcHtml = await pqcRes.text();
+    expect(pqcRes.headers.get("cache-control")).toBe("no-store");
+    expect(pqcRes.headers.get("Email-Verification-Accepted-Alg-Values")).toBe(
       "ML-DSA-44, ML-DSA-65, RS256, ES256, Ed25519",
     );
-    expect(html).not.toContain('http-equiv="Email-Verification-Accepted-Alg-Values"');
-    expect(html).toContain("Email-Verification-Accepted-Alg-Values: ML-DSA-44, ML-DSA-65, RS256, ES256, Ed25519");
-    expect(html).toContain('<a href="/made/email-verification/">Classic relying party demo</a>');
-    expect(html).toContain('<a href="/made/email-provider/"');
-    expect(html).toContain('<a href="/made/email-verification/address/">Multi-field test form</a>');
+    expect(pqcHtml.match(/property="og:title"/g)).toHaveLength(1);
+    expect(pqcHtml).toContain("Email-Verification-Accepted-Alg-Values: ML-DSA-44, ML-DSA-65, RS256, ES256, Ed25519");
+    expect(pqcHtml).toContain('<a href="/made/email-verification/">Classic relying party demo</a>');
+    expect(pqcHtml).toContain('<a href="/made/email-verification/address/">Multi-field test form</a>');
 
-    const missingNonceHtml = await container.renderToString(PqcEmailVerificationPage, {
+    const missingPqcNonceHtml = await container.renderToString(PqcEmailVerificationPage, {
       request: buildPostRequest(PQC_URL, { email: SUBMITTED_EMAIL, token: FAKE_STRUCTURALLY_VALID_TOKEN }),
       partial: false,
     });
-    expect(missingNonceHtml).toContain("evp_rp_pqc_nonce");
-  });
+    expect(missingPqcNonceHtml).toContain("evp_rp_pqc_nonce");
 
-  it("lists ML-DSA-44, ML-DSA-65, and classical algs and links to both relying party demos on /made/email-provider/", async () => {
-    const container = await AstroContainer.create({ astroConfig: { site: TEST_SITE } });
-    const html = await container.renderToString(EmailProviderPage, {
-      request: new Request(PROVIDER_URL),
-      partial: false,
-    });
-
-    expect(html).toContain("ML-DSA-44");
-    expect(html).toContain("ML-DSA-65");
-    expect(html).toContain("RS256");
-    expect(html).toContain("ES256");
-    expect(html).toContain("Ed25519");
-    expect(html).toContain('<a href="/made/email-verification/">Classic demo (no header)</a>');
-    expect(html).toContain('<a href="/made/email-verification/pqc/">');
-    expect(html).not.toContain("/made/email-verification/address/");
-  });
-
-  it("links to both classic and PQC demos from /made/email-verification/address/", async () => {
-    const container = await AstroContainer.create({ astroConfig: { site: TEST_SITE } });
-    const html = await container.renderToString(AddressVerificationPage, {
+    const addressRes = await container.renderToResponse(AddressVerificationPage, {
       request: new Request(ADDRESS_URL),
       partial: false,
     });
+    const addressHtml = await addressRes.text();
+    expect(addressRes.headers.get("cache-control")).toBe("no-store");
+    expect(addressHtml.match(/property="og:title"/g)).toHaveLength(1);
+    expect(addressHtml).toContain('<a href="/made/email-verification/">classic relying party demo</a>');
+    expect(addressHtml).toContain(
+      '<a href="/made/email-verification/pqc/">post-quantum (ML-DSA) relying party demo</a>',
+    );
+    const addressCookies = getAstroSetCookies(addressRes).join("; ");
+    expect(addressCookies).toContain("evp_rp_address_nonce=");
+    expect(addressCookies).toContain("Path=/made/email-verification/address/");
 
-    expect(html).toContain('<a href="/made/email-verification/">classic relying party demo</a>');
-    expect(html).toContain('<a href="/made/email-verification/pqc/">post-quantum (ML-DSA) relying party demo</a>');
+    const providerRes = await container.renderToResponse(EmailProviderPage, {
+      request: new Request(PROVIDER_URL),
+      partial: false,
+    });
+    const providerHtml = await providerRes.text();
+    expect(providerRes.headers.get("cache-control")).toBe("no-store");
+    expect(providerHtml.match(/property="og:title"/g)).toHaveLength(1);
+    expect(providerHtml).toContain("ML-DSA-44");
+    expect(providerHtml).toContain("ML-DSA-65");
+    expect(providerHtml).toContain("RS256");
+    expect(providerHtml).toContain("ES256");
+    expect(providerHtml).toContain("Ed25519");
+    expect(providerHtml).toContain('<a href="/made/email-verification/">Classic demo (no header)</a>');
+    expect(providerHtml).toContain('<a href="/made/email-verification/pqc/">');
+    expect(providerHtml).not.toContain("/made/email-verification/address/");
+    expect(providerHtml).toContain('rel="noopener noreferrer"');
+  });
+
+  it("returns 400 cleanly on non-form POSTs and enforces Origin fallback CSRF + matching cookie delete on email-provider", async () => {
+    const container = await AstroContainer.create({ astroConfig: { site: TEST_SITE } });
+
+    const jsonPostVerifier = await container.renderToResponse(EmailVerificationPage, {
+      request: new Request(BASE_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: SUBMITTED_EMAIL }),
+      }),
+      partial: false,
+    });
+    expect(jsonPostVerifier.status).toBe(400);
+
+    const jsonPostProvider = await container.renderToResponse(EmailProviderPage, {
+      request: new Request(PROVIDER_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+        body: JSON.stringify({ action: "login" }),
+      }),
+      partial: false,
+    });
+    expect(jsonPostProvider.status).toBe(400);
+
+    // Cross-origin Origin header when Sec-Fetch-Site is absent -> 403
+    const crossOriginPost = await container.renderToResponse(EmailProviderPage, {
+      request: buildPostRequest(PROVIDER_URL, { action: "login" }, { origin: "https://evil.example" }),
+      partial: false,
+    });
+    expect(crossOriginPost.status).toBe(403);
+
+    // Logout sets deletion Set-Cookie with matching SameSite=None; Secure; HttpOnly
+    const logoutRes = await container.renderToResponse(EmailProviderPage, {
+      request: buildPostRequest(PROVIDER_URL, { action: "logout" }, { "sec-fetch-site": "same-origin" }),
+      partial: false,
+    });
+    expect(logoutRes.status).toBe(200);
+    expect(logoutRes.headers.get("set-login")).toBe("logged-out");
+    const setCookie = getAstroSetCookies(logoutRes).join("; ");
+    expect(setCookie).toContain("__session=");
+    expect(setCookie.toLowerCase()).toContain("samesite=none");
+    expect(setCookie.toLowerCase()).toContain("secure");
+    expect(setCookie.toLowerCase()).toContain("httponly");
   });
 });

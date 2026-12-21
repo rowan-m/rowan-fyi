@@ -1,14 +1,14 @@
 export const prerender = false;
 
 import type { APIRoute } from "astro";
-import { importJWK, jwtVerify, SignJWT, decodeProtectedHeader } from "jose";
-import type { JWK } from "jose";
+import { SignJWT, type JWK } from "jose";
 import { verifySignature } from "http-message-sig";
 import { parseDictionary } from "structured-headers";
 import crypto from "node:crypto";
-import { getSigningKeyForAlgorithm, PROVIDER_SIGNING_ALGS } from "./_keys";
+import { isAllowedEvpSecFetchDest, jsonResponse, MAX_REQUEST_BODY_BYTES, readBoundedText } from "./_http";
+import { getSigningKeyForBrowserJwk, PROVIDER_SIGNING_ALGS } from "./_keys";
 
-const ML_DSA_ALGS = new Set(["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"]);
+const ML_DSA_ALGS = new Set(["ML-DSA-44", "ML-DSA-65"]);
 const ACCEPTED_SIGNATURE_KEY_ALGS = new Set<string>([...PROVIDER_SIGNING_ALGS, "EdDSA"]);
 const OKP_HTTP_SIG_ALGS = new Set(["ed25519", "Ed25519", "EdDSA"]);
 const EC_HTTP_SIG_ALGS = new Set(["es256", "ES256", "ecdsa-p256-sha256"]);
@@ -16,7 +16,6 @@ const RSA_HTTP_SIG_ALGS = new Set(["rs256", "RS256", "rsa-v1_5-sha256"]);
 const AKP_HTTP_SIG_ALGS_BY_ALG: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["ML-DSA-44", new Set(["ML-DSA-44", "ml-dsa-44"])],
   ["ML-DSA-65", new Set(["ML-DSA-65", "ml-dsa-65"])],
-  ["ML-DSA-87", new Set(["ML-DSA-87", "ml-dsa-87"])],
 ]);
 const AKP_HTTP_SIG_ALGS = [...AKP_HTTP_SIG_ALGS_BY_ALG.values()].flatMap((algs) => [...algs]);
 const HTTP_SIG_POLICY_ALGORITHMS = [
@@ -108,14 +107,15 @@ function verifyBrowserSignatureBytes(browserJwk: JWK, data: Uint8Array, signatur
   }
 }
 
-type ParsedSignatureKeyResult = { browserJwk: JWK } | { msg: string; details?: string; code?: string };
+type ParsedSignatureKeyError = { msg: string; details?: string; code?: string };
+type ParsedSignatureKeyResult = { browserJwk: JWK } | ParsedSignatureKeyError;
 
-function parseSignatureKeyJwk(signatureKeyHeader: string): ParsedSignatureKeyResult {
+function parseSignatureKeyJwk(signatureKeyHeader: string, label: string): ParsedSignatureKeyResult {
   try {
     const dictionary = parseDictionary(signatureKeyHeader);
-    const sigEntry = dictionary.get("sig");
-    if (!sigEntry) {
-      return { msg: "Signature-Key header is missing the 'sig' parameter." };
+    const sigEntry = dictionary.get(label);
+    if (!sigEntry || Array.isArray(sigEntry[0])) {
+      return { msg: `Signature-Key header is missing the '${label}' parameter.` };
     }
 
     const [schemeToken, params] = sigEntry;
@@ -170,13 +170,34 @@ function parseSignatureKeyJwk(signatureKeyHeader: string): ParsedSignatureKeyRes
 }
 
 /**
- * Extracts and verifies the HTTP Message Signature from the request using http-message-sig (Path A).
- * Returns the browser's parsed public JWK on success, or an APIRoute Response on validation failure.
+ * Validates an RFC 9530 `Content-Digest` structured dictionary header for a matching
+ * 32-byte `sha-256` Byte Sequence member using constant-time comparison.
+ */
+function verifyContentDigest(contentDigestHeader: string, rawBody: string): boolean {
+  try {
+    const dictionary = parseDictionary(contentDigestHeader);
+    const sha256Entry = dictionary.get("sha-256");
+    if (!sha256Entry || Array.isArray(sha256Entry[0])) {
+      return false;
+    }
+    const bareValue = sha256Entry[0];
+    if (!(bareValue instanceof ArrayBuffer) || bareValue.byteLength !== 32) {
+      return false;
+    }
+    const expected = crypto.createHash("sha256").update(rawBody, "utf8").digest();
+    return crypto.timingSafeEqual(expected, new Uint8Array(bareValue));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Extracts and verifies the RFC 9421 HTTP Message Signature from the request.
+ * Returns the browser's parsed public JWK on success, or a 400 Response on failure.
  */
 async function verifyRequestSignature(
   request: Request,
   url: URL,
-  responseHeaders: Record<string, string>,
   logger: { warn: (message: string) => void; error: (message: string) => void },
   rawBody: string,
 ): Promise<{ browserJwk: JWK } | Response> {
@@ -186,68 +207,32 @@ async function verifyRequestSignature(
   const contentDigestHeader = request.headers.get("content-digest");
 
   const returnError = (msg: string, details?: string, signatureErrorCode = "invalid_signature") => {
-    const errorBody = {
+    const errorBody: Record<string, unknown> = {
       error: "invalid_signature",
       error_description: msg,
-      debug: {
-        details,
-        headers: {
-          host: request.headers.get("host"),
-          "x-forwarded-host": request.headers.get("x-forwarded-host"),
-          "content-digest": contentDigestHeader,
-          "signature-key": signatureKeyHeader,
-          "signature-input": signatureInputHeader,
-          signature: signatureHeader,
-        },
-      },
     };
-    const logMsg = `EVP Request Signature Validation Failed: ${msg}${details ? " - " + details : ""}`;
-    logger.warn(logMsg);
+    if (!import.meta.env.PROD && details) {
+      errorBody.debug = { details };
+    }
+    const detailSuffix = details ? ` - ${details}` : "";
+    logger.warn(`EVP Request Signature Validation Failed: ${msg}${detailSuffix}`);
 
-    return new Response(JSON.stringify(errorBody), {
+    return jsonResponse(errorBody, {
       status: 400,
       headers: {
-        ...responseHeaders,
         "Signature-Error": `error=${signatureErrorCode}`,
       },
     });
   };
 
-  if (!signatureHeader || !signatureInputHeader || !signatureKeyHeader) {
+  if (!signatureHeader || !signatureInputHeader || !signatureKeyHeader || !contentDigestHeader) {
     return returnError(
-      "Missing required HTTP Message Signature headers (Signature, Signature-Input, or Signature-Key).",
+      "Missing required HTTP Message Signature headers (Signature, Signature-Input, Signature-Key, or Content-Digest).",
     );
   }
 
-  // Parse Signature-Key as a Structured Field Dictionary (RFC 8941)
-  const parsedKey = parseSignatureKeyJwk(signatureKeyHeader);
-  if (!("browserJwk" in parsedKey)) {
-    return returnError(parsedKey.msg, parsedKey.details, parsedKey.code);
-  }
-  const { browserJwk } = parsedKey;
-
-  // Required components check
-  const requiredComponents = ["@method", "@authority", "@path", "content-digest", "signature-key"];
-  for (const reqComp of requiredComponents) {
-    if (!signatureInputHeader.includes(`"${reqComp}"`)) {
-      return returnError(`Required component '${reqComp}' is missing from Signature-Input.`);
-    }
-  }
-
-  if (!contentDigestHeader) {
-    return returnError("Missing required Content-Digest header.");
-  }
-
-  const calculatedDigest = `sha-256=:${crypto.createHash("sha256").update(rawBody, "utf8").digest("base64")}:`;
-  if (!contentDigestHeader.includes(calculatedDigest)) {
-    return returnError(`Content-Digest verification failed. Expected digest to contain ${calculatedDigest}.`);
-  }
-
-  // Prepare components and run RFC 9421 validation via http-message-sig
-  let hostHeader = request.headers.get("x-forwarded-host") || request.headers.get("host") || url.host;
-  const isLocal = hostHeader.includes("localhost") || hostHeader.includes("127.0.0.1");
-  if (!isLocal) {
-    hostHeader = "rowan.fyi";
+  if (!verifyContentDigest(contentDigestHeader, rawBody)) {
+    return returnError("Content-Digest verification failed.");
   }
 
   const verifyHeaders: Record<string, string> = {
@@ -258,13 +243,18 @@ async function verifyRequestSignature(
   };
   const cookie = request.headers.get("cookie");
   if (cookie) {
-    verifyHeaders["cookie"] = cookie;
+    verifyHeaders.cookie = cookie;
   }
 
-  const requestLike = new Request(`${url.protocol}//${hostHeader}${url.pathname}`, {
+  // Use Astro's validated url.origin + url.pathname directly so Cloud Run previews work
+  // and spoofed X-Forwarded-Host headers can never manipulate @authority.
+  const requestLike = new Request(`${url.origin}${url.pathname}`, {
     method: request.method,
     headers: verifyHeaders,
   });
+
+  let resolvedBrowserJwk: JWK | null = null;
+  let signatureKeyError: ParsedSignatureKeyError | null = null;
 
   try {
     await verifySignature(requestLike, {
@@ -272,146 +262,49 @@ async function verifyRequestSignature(
         algorithms: HTTP_SIG_POLICY_ALGORITHMS,
         requiredComponents: ["@method", "@authority", "@path", "content-digest", "signature-key"],
         requiredParameters: ["created"],
-        clockSkew: 300,
-        validate: (verified) => {
-          const createdTime = typeof verified.parameters.created === "number" ? verified.parameters.created : NaN;
-          if (isNaN(createdTime)) {
-            throw new Error("Signature-Input is missing the 'created' parameter or it is malformed.");
-          }
-          const currentTime = Math.floor(Date.now() / 1000);
-          if (Math.abs(currentTime - createdTime) > 300) {
-            throw new Error(
-              `The signature timestamp 'created' is outside the acceptable 300-second window. Server: ${currentTime}, header: ${createdTime}`,
-            );
-          }
-        },
+        maxAge: 300,
+        clockSkew: 60,
       },
       resolveVerifier: (untrustedCandidate) => {
-        const algorithm = resolveHttpSigAlgorithm(browserJwk, untrustedCandidate.algorithm);
+        const parsedKey = parseSignatureKeyJwk(signatureKeyHeader, untrustedCandidate.label);
+        if (!("browserJwk" in parsedKey)) {
+          signatureKeyError = parsedKey;
+          throw new Error(parsedKey.msg);
+        }
+        resolvedBrowserJwk = parsedKey.browserJwk;
+        const algorithm = resolveHttpSigAlgorithm(parsedKey.browserJwk, untrustedCandidate.algorithm);
 
         return {
           algorithm,
-          verify: (data: Uint8Array, signature: Uint8Array) => verifyBrowserSignatureBytes(browserJwk, data, signature),
+          verify: (data: Uint8Array, signature: Uint8Array) =>
+            verifyBrowserSignatureBytes(parsedKey.browserJwk, data, signature),
         };
       },
     });
   } catch (err: unknown) {
+    if (signatureKeyError !== null) {
+      const keyErr: ParsedSignatureKeyError = signatureKeyError;
+      return returnError(keyErr.msg, keyErr.details, keyErr.code);
+    }
     return returnError("HTTP Message Signature verification failed.", err instanceof Error ? err.message : String(err));
   }
 
-  return { browserJwk };
+  if (!resolvedBrowserJwk) {
+    return returnError("HTTP Message Signature verification failed.");
+  }
+
+  return { browserJwk: resolvedBrowserJwk };
 }
 
 /**
- * Verifies a legacy Origin Trial request_token signed JWT (Path B).
- * Returns the verified email and browser's ephemeral public JWK, or an APIRoute Response on error.
- */
-async function verifyLegacyRequestToken(
-  request: Request,
-  contentType: string,
-  sendResponse: (bodyObj: { error?: string; error_description?: string }, status: number) => Response,
-): Promise<{ email: string; browserJwk: JWK } | Response> {
-  let requestToken = "";
-
-  if (contentType.includes("application/x-www-form-urlencoded")) {
-    const formData = await request.formData();
-    if (formData.get("private_email") || formData.get("directed_email")) {
-      return sendResponse(
-        {
-          error: "private_email_not_supported",
-          error_description: "This issuer does not support private email addresses.",
-        },
-        400,
-      );
-    }
-    requestToken = (formData.get("request_token") as string) || "";
-  } else if (contentType.includes("application/json")) {
-    try {
-      const body = await request.json();
-      if (body.private_email || body.directed_email) {
-        return sendResponse(
-          {
-            error: "private_email_not_supported",
-            error_description: "This issuer does not support private email addresses.",
-          },
-          400,
-        );
-      }
-      requestToken = body.request_token || "";
-    } catch {
-      // Fall through to missing request_token check
-    }
-  }
-
-  if (!requestToken) {
-    return sendResponse(
-      {
-        error: "invalid_request",
-        error_description: "Missing request_token in body.",
-      },
-      400,
-    );
-  }
-
-  try {
-    // Decode the JWT header to extract the browser's ephemeral public key ('jwk' claim) using jose
-    const header = decodeProtectedHeader(requestToken);
-    const browserJwk = header.jwk as JWK | undefined;
-
-    if (!browserJwk) {
-      return sendResponse(
-        {
-          error: "invalid_signature",
-          error_description: "Missing ephemeral public key (jwk) in request token header.",
-        },
-        400,
-      );
-    }
-
-    // Import browser's public key and verify the request JWT using jose
-    const publicKey = await importJWK(browserJwk, header.alg);
-    const { payload } = await jwtVerify(requestToken, publicKey);
-    const email = payload.email as string;
-
-    if (!email) {
-      return sendResponse(
-        {
-          error: "invalid_request",
-          error_description: "Missing email claim in request_token payload.",
-        },
-        400,
-      );
-    }
-
-    return { email, browserJwk };
-  } catch {
-    return sendResponse(
-      {
-        error: "invalid_signature",
-        error_description: "request_token signature verification failed.",
-      },
-      400,
-    );
-  }
-}
-
-/**
- * Issuer Issuance Endpoint (EVP Standard API Route)
+ * Issuer Issuance Endpoint (EVP Standard API Route — RFC 9421 Path A only)
  *
- * In the Email Verification Protocol (EVP), the browser makes a credentialed POST request
- * to this endpoint to request a signed Email Verification Token (EVT).
- *
- * To ease transition and support real-world browser testing today, this endpoint dynamically
- * handles both:
- * - Path A: Modern HTTP Message Signatures (RFC 9421)
- * - Path B: Deprecated signed-JWT request_token via x-www-form-urlencoded (early Chrome/Edge Origin Trials)
+ * The browser makes a credentialed JSON POST signed with HTTP Message Signatures
+ * (RFC 9421 + RFC 9530 Content-Digest + Signature-Key hwk) to obtain an EVT.
  */
 export const POST: APIRoute = async (context) => {
   const { request, cookies, url } = context;
   const logger = context.logger || console;
-  const responseHeaders: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
 
   const sendResponse = (
     bodyObj: { error?: string; error_description?: string; issuance_token?: string },
@@ -425,111 +318,99 @@ export const POST: APIRoute = async (context) => {
         logger.warn(message);
       }
     }
-    return new Response(JSON.stringify(bodyObj), {
-      status,
-      headers: responseHeaders,
-    });
+    return jsonResponse(bodyObj, { status });
   };
 
   try {
-    // ==============================================================================
-    // STEP 1: Validate Fetch Metadata (Sec-Fetch-Dest)
-    // ==============================================================================
-    // The draft spec defines "Sec-Fetch-Dest: email-verification", whereas Chromium's
-    // RequestDestination table (services/network/public/cpp/request_destination.cc)
-    // defines kEmailVerification = "emailverification" (no hyphen, matching Fetch
-    // destinations like "webidentity", "serviceworker", etc.). We accept both spellings
-    // (plus "webidentity" and missing/"empty" for test clients) while rejecting any
-    // other destination (e.g., "document", "iframe", "image").
-    const allowedSecFetchDest = new Set(["email-verification", "emailverification", "webidentity", "empty"]);
-    const secFetchDest = request.headers.get("sec-fetch-dest");
-    if (secFetchDest && !allowedSecFetchDest.has(secFetchDest)) {
+    // STEP 1: Enforce strict Fetch Metadata (Sec-Fetch-Dest)
+    if (!isAllowedEvpSecFetchDest(request)) {
       return sendResponse(
         {
           error: "invalid_request",
-          error_description: "Invalid Sec-Fetch-Dest header",
+          error_description: "Invalid or missing Sec-Fetch-Dest header.",
         },
         400,
       );
     }
 
-    // ==============================================================================
-    // STEP 2: Verify Browser Request & Extract Ephemeral Public Key (Path A or B)
-    // ==============================================================================
-    const contentType = request.headers.get("content-type") || "";
-    const useHttpMessageSignatures =
-      request.headers.has("signature") &&
-      request.headers.has("signature-input") &&
-      request.headers.has("signature-key");
-
-    let email = "";
-    let browserJwk: JWK;
-
-    if (useHttpMessageSignatures) {
-      // PATH A: HTTP Message Signatures (RFC 9421) Flow
-      if (!contentType.includes("application/json")) {
-        return sendResponse(
-          {
-            error: "invalid_request",
-            error_description: "Content-Type must be application/json.",
-          },
-          415,
-        );
-      }
-
-      const rawBody = await request.text();
-      const signatureResult = await verifyRequestSignature(request, url, responseHeaders, logger, rawBody);
-      if (signatureResult instanceof Response) {
-        return signatureResult;
-      }
-      browserJwk = signatureResult.browserJwk;
-
-      try {
-        const body = JSON.parse(rawBody);
-        if (body.private_email || body.directed_email) {
-          return sendResponse(
-            {
-              error: "private_email_not_supported",
-              error_description: "This issuer does not support private email addresses.",
-            },
-            400,
-          );
-        }
-        email = body.email;
-      } catch {
-        return sendResponse(
-          {
-            error: "invalid_request",
-            error_description: "Invalid or malformed JSON request body.",
-          },
-          400,
-        );
-      }
-
-      if (!email) {
-        return sendResponse(
-          {
-            error: "invalid_request",
-            error_description: "Missing required 'email' field in request body.",
-          },
-          400,
-        );
-      }
-    } else {
-      // PATH B: Legacy JWT Request Token Flow
-      const legacyResult = await verifyLegacyRequestToken(request, contentType, sendResponse);
-      if (legacyResult instanceof Response) {
-        return legacyResult;
-      }
-      email = legacyResult.email;
-      browserJwk = legacyResult.browserJwk;
+    // STEP 2: Require application/json (RFC 9421 Path A only)
+    const rawContentType = request.headers.get("content-type") ?? "";
+    const mediaType = rawContentType.split(";")[0].trim().toLowerCase();
+    if (mediaType !== "application/json") {
+      return sendResponse(
+        {
+          error: "invalid_request",
+          error_description: "Content-Type must be application/json.",
+        },
+        415,
+      );
     }
 
-    // ==============================================================================
-    // STEP 3: Session Authentication & Ownership Check
-    // ==============================================================================
-    const session = cookies.get("__session")?.value;
+    // STEP 3: Read bounded request body (64 KB cap) and verify HTTP Message Signature
+    const bodyRead = await readBoundedText(request, MAX_REQUEST_BODY_BYTES);
+    if (!bodyRead.ok) {
+      return sendResponse(
+        {
+          error: "invalid_request",
+          error_description: bodyRead.error,
+        },
+        bodyRead.status,
+      );
+    }
 
+    const signatureResult = await verifyRequestSignature(request, url, logger, bodyRead.text);
+    if (signatureResult instanceof Response) {
+      return signatureResult;
+    }
+    const { browserJwk } = signatureResult;
+
+    let parsedBody: unknown;
+    try {
+      parsedBody = JSON.parse(bodyRead.text);
+    } catch {
+      return sendResponse(
+        {
+          error: "invalid_request",
+          error_description: "Invalid or malformed JSON request body.",
+        },
+        400,
+      );
+    }
+
+    if (typeof parsedBody !== "object" || parsedBody === null || Array.isArray(parsedBody)) {
+      return sendResponse(
+        {
+          error: "invalid_request",
+          error_description: "Request body must be a JSON object.",
+        },
+        400,
+      );
+    }
+
+    const body = parsedBody as Record<string, unknown>;
+    if (body.private_email || body.directed_email) {
+      return sendResponse(
+        {
+          error: "private_email_not_supported",
+          error_description: "This issuer does not support private email addresses.",
+        },
+        400,
+      );
+    }
+
+    if (typeof body.email !== "string" || body.email.length === 0) {
+      return sendResponse(
+        {
+          error: "invalid_request",
+          error_description: "Missing or invalid 'email' field in request body.",
+        },
+        400,
+      );
+    }
+    const email = body.email;
+
+    // STEP 4: Session Authentication & Ownership Check
+    const session = cookies.get("__session")?.value;
     if (session !== "active" || email.toLowerCase() !== "demo@rowan.fyi") {
       return sendResponse(
         {
@@ -540,26 +421,20 @@ export const POST: APIRoute = async (context) => {
       );
     }
 
-    // ==============================================================================
-    // STEP 4: Issue Email Verification Token (EVT)
-    // ==============================================================================
-    const { signingAlg, kid, privateKeyJwk } = getSigningKeyForAlgorithm(browserJwk.alg);
-    const privateKey = await importJWK({ ...privateKeyJwk, alg: signingAlg }, signingAlg);
-    const origin = url.origin;
+    // STEP 5: Issue Email Verification Token (EVT) using deterministic alg + cached CryptoKey
+    const { signingAlg, kid, privateKey } = await getSigningKeyForBrowserJwk(browserJwk);
     const currentTime = Math.floor(Date.now() / 1000);
 
-    const evtPayload = {
-      iss: origin,
+    const evtJwt = await new SignJWT({
+      iss: url.origin,
       iat: currentTime,
-      exp: currentTime + 300, // 5 minutes
+      exp: currentTime + 300,
       cnf: {
         jwk: browserJwk,
       },
-      email: email,
+      email,
       email_verified: true,
-    };
-
-    const evtJwt = await new SignJWT(evtPayload)
+    })
       .setProtectedHeader({
         alg: signingAlg,
         kid,
@@ -567,22 +442,20 @@ export const POST: APIRoute = async (context) => {
       })
       .sign(privateKey);
 
-    // Standard SD-JWT compatibility requires appending a trailing tilde "~"
-    // to separate the signed token from the key binding section.
-    const issuanceToken = `${evtJwt}~`;
-
     return sendResponse(
       {
-        issuance_token: issuanceToken,
+        issuance_token: `${evtJwt}~`,
       },
       200,
     );
   } catch (error) {
-    const message = error instanceof Error ? error.message : "An internal error occurred during token issuance.";
+    logger.error(
+      `EVP Issuance Unhandled Error: ${error instanceof Error ? error.stack || error.message : String(error)}`,
+    );
     return sendResponse(
       {
         error: "server_error",
-        error_description: message,
+        error_description: "Internal server error.",
       },
       500,
     );

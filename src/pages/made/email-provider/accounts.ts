@@ -1,6 +1,7 @@
 export const prerender = false;
 
 import type { APIRoute } from "astro";
+import { isAllowedEvpSecFetchDest, jsonResponse } from "./_http";
 
 /**
  * FedCM Accounts Endpoint
@@ -12,10 +13,20 @@ import type { APIRoute } from "astro";
  * The browser compares the email of these accounts against the autofilled email
  * address to verify identity ownership.
  */
-export const GET: APIRoute = async ({ cookies }) => {
+export const GET: APIRoute = ({ request, cookies }) => {
+  if (!isAllowedEvpSecFetchDest(request)) {
+    return jsonResponse(
+      {
+        error: "invalid_request",
+        error_description: "Invalid or missing Sec-Fetch-Dest header.",
+      },
+      { status: 403 },
+    );
+  }
+
   const isLoggedIn = cookies.get("__session")?.value === "active";
 
-  const responseBody = {
+  return jsonResponse({
     accounts: isLoggedIn
       ? [
           {
@@ -26,15 +37,5 @@ export const GET: APIRoute = async ({ cookies }) => {
           },
         ]
       : [],
-  };
-
-  return new Response(JSON.stringify(responseBody), {
-    status: 200,
-    headers: {
-      "Content-Type": "application/json",
-      "Cache-Control": "no-cache, no-store, must-revalidate",
-      Pragma: "no-cache",
-      Expires: "0",
-    },
   });
 };
