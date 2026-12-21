@@ -6,7 +6,7 @@ import type { HTMLAttributes } from "astro/types";
 import { getImage } from "astro:assets";
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import FolioDialog from "./_FolioDialog.astro";
-import { ATOLL_DESCRIPTION, ROW_SIZES, START_INDEX } from "./_game";
+import { ROW_SIZES, START_INDEX } from "./_game";
 import LogbookDialog from "./_LogbookDialog.astro";
 import iconMaskableSrc from "./assets/icon-maskable.png";
 import iconPngSrc from "./assets/icon.png";
@@ -127,7 +127,7 @@ const socialImageAlt =
 
 <MetaOnlyLayout
   title="Atoll"
-  description={ATOLL_DESCRIPTION}
+  description="Sail across a 37-hex lagoon of sinking islets—collect pearls and treasure chests, trigger Tide Beacons, and dock at a corner pier before getting stranded."
   pubDate="2026-12-14"
   socialTitle="Atoll — Daily Hexagonal Lagoon Puzzle"
   image={previewImg}
