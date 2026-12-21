@@ -218,6 +218,12 @@ class AppController {
 
     this.visualizerPromise = (async () => {
       try {
+        const probe = document.createElement("canvas");
+        const gl = probe.getContext("webgl2") ?? probe.getContext("webgl");
+        if (!gl) {
+          this.handleWebGLUnavailable("WebGL is unavailable in this browser or device.");
+          return null;
+        }
         const { Visualizer: VisualizerCtor, WebGLUnavailableError } = await import("./_visualizer");
         if (this.disposed) return null;
         try {
