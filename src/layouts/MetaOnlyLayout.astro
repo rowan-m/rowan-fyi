@@ -1,6 +1,5 @@
 ---
 import type { ImageMetadata } from "astro";
-import { getImage } from "astro:assets";
 import CommonMeta from "@/components/CommonMeta.astro";
 import SocialMeta from "@/components/SocialMeta.astro";
 
@@ -15,32 +14,51 @@ interface Props {
   viewportFit?: "cover";
 }
 
+// Narrow preview-only globs keep MetaOnlyLayout decoupled from astro:content (avoiding
+// pulling blog post markdown or non-preview sprites/assets into SSR) while providing
+// static /_astro/* og:image URLs that work without runtime sharp in production.
+const madePreviewModules = import.meta.glob<{ default: ImageMetadata }>(
+  [
+    "../pages/made/*/{preview,*-preview}.{png,jpg,jpeg,webp}",
+    "../pages/made/*/assets/{*-preview,screenshot-wide-1,*-screenshot}.{png,jpg,jpeg,webp}",
+  ],
+  { eager: true },
+);
+const postFallbackModules = import.meta.glob<{ default: ImageMetadata }>(
+  "../content/posts/{color-date-picker,musaic-box}/background.{png,jpg}",
+  { eager: true },
+);
+
+const previewBySlug = new Map<string, ImageMetadata>();
+for (const [filePath, mod] of Object.entries(madePreviewModules)) {
+  const slug = /^\.\.\/pages\/made\/([^/]+)\//.exec(filePath)?.[1];
+  if (slug && !previewBySlug.has(slug)) {
+    previewBySlug.set(slug, mod.default);
+  }
+}
+for (const [filePath, mod] of Object.entries(postFallbackModules)) {
+  const slug = /^\.\.\/content\/posts\/([^/]+)\//.exec(filePath)?.[1];
+  if (slug && !previewBySlug.has(slug)) {
+    previewBySlug.set(slug, mod.default);
+  }
+}
+
 const { title, description, pubDate, image, ogImageUrl, imageAlt, socialTitle, viewportFit } = Astro.props;
 const baseSite = Astro.site ?? new URL("https://rowan.fyi");
+
+const madeSlug = /^\/made\/([^/]+)\/?$/.exec(Astro.url.pathname)?.[1];
+const effectiveImage = image ?? (!ogImageUrl && madeSlug ? previewBySlug.get(madeSlug) : undefined);
 
 let resolvedImageUrl: URL | undefined;
 let resolvedImageWidth: number | undefined;
 let resolvedImageHeight: number | undefined;
 let resolvedImageType: string | undefined;
 
-if (image) {
-  if (image.format === "jpg" && image.width <= 1200) {
-    resolvedImageUrl = new URL(image.src, baseSite);
-    resolvedImageWidth = image.width;
-    resolvedImageHeight = image.height;
-    resolvedImageType = "image/jpeg";
-  } else {
-    const optimized = await getImage({
-      src: image,
-      width: Math.min(image.width, 1200),
-      format: "jpeg",
-      quality: 80,
-    });
-    resolvedImageUrl = new URL(optimized.src, baseSite);
-    resolvedImageWidth = typeof optimized.attributes.width === "number" ? optimized.attributes.width : undefined;
-    resolvedImageHeight = typeof optimized.attributes.height === "number" ? optimized.attributes.height : undefined;
-    resolvedImageType = "image/jpeg";
-  }
+if (effectiveImage) {
+  resolvedImageUrl = new URL(effectiveImage.src, baseSite);
+  resolvedImageWidth = effectiveImage.width;
+  resolvedImageHeight = effectiveImage.height;
+  resolvedImageType = effectiveImage.format === "jpg" ? "image/jpeg" : `image/${effectiveImage.format}`;
 } else if (ogImageUrl) {
   resolvedImageUrl = new URL(ogImageUrl, baseSite);
 }

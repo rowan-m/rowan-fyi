@@ -46,6 +46,10 @@ body {
   margin: 0;
 }
 
+svg[hidden] {
+  display: none;
+}
+
 input,
 button,
 textarea,
