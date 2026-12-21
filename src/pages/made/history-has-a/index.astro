@@ -2,6 +2,7 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
 ---
 
 <MetaOnlyLayout
@@ -9,131 +10,114 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
   description="Testing History API pushState, replaceState, and location methods."
   pubDate="2021-04-12"
 >
-  <link rel="icon" href="data:;base64,iVBORw0KGgo=" />
+  <link slot="head" rel="icon" href="data:;base64,iVBORw0KGgo=" />
   <style is:inline>
+    body {
+      font-family: system-ui, sans-serif;
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    main {
+      max-width: 42rem;
+      margin: 1rem auto;
+      padding: 0 1rem;
+    }
+
     button {
       display: block;
-      margin-bottom: 1rem;
-      padding: 0.5rem;
+      margin-bottom: 0.75rem;
+      padding: 0.5rem 0.75rem;
+      cursor: pointer;
     }
   </style>
-  <h1>History has issues</h1>
-  <p>Open <code>about:history</code> so you can see and refresh it after each button press.</p>
-  <form method="get" action="/">
-    <button type="button" name="push-state">
-      <code>history.pushState('/?a=b')</code>
-    </button>
-    <button type="button" name="push-state-hash">
-      <code>history.pushState('/#a=b')</code>
-    </button>
-    <button type="button" name="replace-state">
-      <code>history.replaceState('/?a=b')</code>
-    </button>
-    <button type="button" name="replace-state-hash">
-      <code>history.replaceState('/#a=b')</code>
-    </button>
-    <button type="button" name="assign">
-      <code>location.assign('/?a=b')</code>
-    </button>
-    <button type="button" name="assign-hash">
-      <code>location.assign('/#a=b')</code>
-    </button>
-    <button type="button" name="replace">
-      <code>location.replace('/?a=b')</code>
-    </button>
-    <button type="button" name="replace-hash">
-      <code>location.replace('/#a=b')</code>
-    </button>
-  </form>
-  <script is:inline>
-    "use strict";
+  <main>
+    <h1>History has issues</h1>
+    <p>Open <code>about:history</code> so you can see and refresh it after each button press.</p>
+    <p>Current state: <code class="status"></code></p>
+    <form method="get" action="">
+      <button type="button" name="push-state">
+        <code>history.pushState('?action=pushState&amp;…')</code>
+      </button>
+      <button type="button" name="push-state-hash">
+        <code>history.pushState('#action=pushStateHash&amp;…')</code>
+      </button>
+      <button type="button" name="replace-state">
+        <code>history.replaceState('?action=replaceState&amp;…')</code>
+      </button>
+      <button type="button" name="replace-state-hash">
+        <code>history.replaceState('#action=replaceStateHash&amp;…')</code>
+      </button>
+      <button type="button" name="assign">
+        <code>location.assign('?action=assign&amp;…')</code>
+      </button>
+      <button type="button" name="assign-hash">
+        <code>location.assign('#action=assignHash&amp;…')</code>
+      </button>
+      <button type="button" name="replace">
+        <code>location.replace('?action=replace&amp;…')</code>
+      </button>
+      <button type="button" name="replace-hash">
+        <code>location.replace('#action=replaceHash&amp;…')</code>
+      </button>
+    </form>
+  </main>
+  <MadeFooter slug="history-has-a" />
 
-    const ACTIONS = [
-      "pushState",
-      "pushStateHash",
-      "replaceState",
-      "replaceStateHash",
-      "assign",
-      "assignHash",
-      "replace",
-      "replaceHash",
-    ];
-    let action = "[none]";
-    let counter = 0;
+  <script>
+    import { buildHistoryUrl, parseHistoryState, type HistoryAction } from "./_history-url";
 
-    function updateFromUrl() {
-      const params = window.location.search ? window.location.search : window.location.hash.substring(1);
-      const urlParams = new URLSearchParams(params);
-      urlParams.forEach(function (value, key) {
-        switch (key) {
-          case "action":
-            action = ACTIONS.includes(value) ? value : "[none]";
-            break;
-          case "counter":
-            counter = parseInt(value);
-            break;
+    const state = parseHistoryState(window.location.search, window.location.hash);
+    const statusEl = document.querySelector<HTMLElement>(".status");
+
+    function generateTitle(): string {
+      return `History API issue @${state.action}:${state.counter}`;
+    }
+
+    function syncTitle(): void {
+      const title = generateTitle();
+      document.title = title;
+      if (statusEl) {
+        statusEl.textContent = `${state.action} (#${state.counter})`;
+      }
+    }
+
+    function bindAction(
+      buttonName: string,
+      action: HistoryAction,
+      kind: "query" | "hash",
+      mode: "pushState" | "replaceState" | "assign" | "replace",
+    ): void {
+      document.querySelector<HTMLButtonElement>(`button[name="${buttonName}"]`)?.addEventListener("click", () => {
+        state.action = action;
+        state.counter += 1;
+        const target = buildHistoryUrl(window.location.pathname, kind, action, state.counter);
+        if (mode === "pushState") {
+          window.history.pushState({ ...state }, generateTitle(), target);
+          syncTitle();
+        } else if (mode === "replaceState") {
+          window.history.replaceState({ ...state }, generateTitle(), target);
+          syncTitle();
+        } else if (mode === "assign") {
+          window.location.assign(target);
+        } else {
+          window.location.replace(target);
+          syncTitle();
         }
       });
     }
 
-    function generateTitle() {
-      return `History API issue @${action}:${counter}`;
-    }
-
-    updateFromUrl();
-    document.title = generateTitle();
-
-    document.querySelector('button[name="push-state"]').addEventListener("click", () => {
-      action = "pushState";
-      counter++;
-      history.pushState({ action, counter }, generateTitle(), `/?action=${action}&counter=${counter}`);
-      document.title = generateTitle();
-    });
-
-    document.querySelector('button[name="push-state-hash"]').addEventListener("click", () => {
-      action = "pushStateHash";
-      counter++;
-      history.pushState({ action, counter }, generateTitle(), `/#action=${action}&counter=${counter}`);
-      document.title = generateTitle();
-    });
-
-    document.querySelector('button[name="replace-state"]').addEventListener("click", () => {
-      action = "replaceState";
-      counter++;
-      history.replaceState({ action, counter }, generateTitle(), `/?action=${action}&counter=${counter}`);
-      document.title = generateTitle();
-    });
-
-    document.querySelector('button[name="replace-state-hash"]').addEventListener("click", () => {
-      action = "replaceStateHash";
-      counter++;
-      history.replaceState({ action, counter }, generateTitle(), `/#action=${action}&counter=${counter}`);
-      document.title = generateTitle();
-    });
-
-    document.querySelector('button[name="assign"]').addEventListener("click", () => {
-      action = "assign";
-      counter++;
-      window.location.assign(`/?action=${action}&counter=${counter}`);
-    });
-
-    document.querySelector('button[name="assign-hash"]').addEventListener("click", () => {
-      action = "assignHash";
-      counter++;
-      window.location.assign(`/#action=${action}&counter=${counter}`);
-    });
-
-    document.querySelector('button[name="replace"]').addEventListener("click", () => {
-      action = "replace";
-      counter++;
-      window.location.replace(`/?action=${action}&counter=${counter}`);
-      document.title = generateTitle(); // redundant, the above triggers a request
-    });
-
-    document.querySelector('button[name="replace-hash"]').addEventListener("click", () => {
-      action = "replaceHash";
-      counter++;
-      window.location.replace(`/#action=${action}&counter=${counter}`);
-      document.title = generateTitle(); // not always redudant, this doesn't always trigger a request
-    });
-  </script></MetaOnlyLayout>
+    syncTitle();
+    bindAction("push-state", "pushState", "query", "pushState");
+    bindAction("push-state-hash", "pushStateHash", "hash", "pushState");
+    bindAction("replace-state", "replaceState", "query", "replaceState");
+    bindAction("replace-state-hash", "replaceStateHash", "hash", "replaceState");
+    bindAction("assign", "assign", "query", "assign");
+    bindAction("assign-hash", "assignHash", "hash", "assign");
+    bindAction("replace", "replace", "query", "replace");
+    bindAction("replace-hash", "replaceHash", "hash", "replace");
+  </script>
+</MetaOnlyLayout>

@@ -2,6 +2,7 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
 ---
 
 <MetaOnlyLayout
@@ -10,6 +11,7 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
   pubDate="2025-10-18"
 >
   <link
+    slot="head"
     rel="icon"
     href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎨</text></svg>"
   />
@@ -21,11 +23,25 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     body {
       font-family: sans-serif;
       margin: 0;
-      min-height: 90vh;
-      display: grid;
-      place-content: center;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
       background: var(--date-color);
       color: oklch(from var(--date-color) mod(calc(l + 0.6), 1) c h);
+    }
+
+    @supports (color: contrast-color(white)) {
+      body {
+        color: contrast-color(var(--date-color));
+      }
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      place-content: center;
+      padding: 1rem;
     }
 
     h1,
@@ -36,84 +52,30 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     output {
       display: block;
       text-align: center;
-      font-size: 3rem;
+      font-size: clamp(1.75rem, 6vw, 3rem);
       font-weight: bold;
       margin-block: 1rem;
     }
   </style>
-  <h1>Color date picker</h1>
-  <output id="date-output" for="date-input">2025/10/11</output>
-  <div>
-    <label for="date-input">Date</label>
-    <input id="date-input" type="color" value="#32cd99" />
-  </div>
-  <script is:inline>
-    "use strict";
+  <main>
+    <h1>Color date picker</h1>
+    <output id="date-output" for="date-input">2025/10/18</output>
+    <div>
+      <label for="date-input">Date</label>
+      <input id="date-input" type="color" value="#32cd99" />
+    </div>
+  </main>
+  <MadeFooter slug="color-date-picker" />
 
-    const colorPicker = document.querySelector("#date-input");
-    const dateOutput = document.querySelector("#date-output");
+  <script>
+    import { decodeHexToDate, encodeDateToHex } from "./_color-date";
 
-    /**
-     * Start year, end year, and days inbetween
-     */
-    const START_YEAR = 1900;
-    const START_DATE = new Date(START_YEAR + "-01-01T00:00:00Z");
-    const END_YEAR = 2100;
-    const END_DATE = new Date(END_YEAR + "-12-31T23:59:59Z");
-    const MS_PER_DAY = 1000 * 60 * 60 * 24;
-    const TOTAL_DAYS = Math.floor((END_DATE.getTime() - START_DATE.getTime()) / MS_PER_DAY);
+    const colorPicker = document.querySelector<HTMLInputElement>("#date-input");
+    const dateOutput = document.querySelector<HTMLOutputElement>("#date-output");
 
-    /**
-     * Decodes 6-digit hex string Date object between
-     * START_YEAR and END_YEAR
-     *
-     * @param {string} hex Hex string to decode (e.g., "#FFFFFF").
-     * @returns {Date} Equivalent date
-     */
-    function decodeHexToDate(hex) {
-      const hexAsInt = parseInt(hex.substring(1), 16);
-      const dayOffset = hexAsInt % TOTAL_DAYS;
-
-      // Start epoch at (Jan 1, 1000) and add the calculated offset.
-      const date = new Date(START_YEAR + "-01-01T00:00:00Z");
-      date.setUTCDate(date.getUTCDate() + dayOffset);
-      return date;
-    }
-
-    /**
-     * Encodes a Date object to a 6-digit hex string.
-     *
-     * @param {Date} date Date to encode
-     * @returns {string|null} Equivalent hex string, or null if the date is out of range.
-     */
-    function encodeDateToHex(date) {
-      const year = date.getUTCFullYear();
-      if (year < START_YEAR || year > END_YEAR) {
-        console.error(`Year must be between ${START_YEAR} and ${END_YEAR}`);
-        return null;
-      }
-
-      const dayOffset = Math.floor((date.getTime() - START_DATE.getTime()) / MS_PER_DAY);
-      const hexString = dayOffset.toString(16).padStart(6, "0");
-      return `#${hexString}`;
-    }
-
-    /**
-     * Event listener for color picker
-     *
-     * @param {Event} e
-     */
-    function onColorChange(e) {
-      updateColorDate(e.target.value);
-    }
-
-    /**
-     * Update UI based on new color
-     *
-     * @param {string} color
-     */
-    function updateColorDate(color) {
-      const options = {
+    function updateColorDate(color: string): void {
+      if (!dateOutput) return;
+      const options: Intl.DateTimeFormatOptions = {
         weekday: "long",
         year: "numeric",
         month: "long",
@@ -123,11 +85,14 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       document.documentElement.style.setProperty("--date-color", color);
     }
 
-    colorPicker.addEventListener("input", onColorChange);
-    colorPicker.addEventListener("change", onColorChange);
-    colorPicker.select();
-    const now = new Date();
-    const color = encodeDateToHex(now);
-    colorPicker.value = color;
-    updateColorDate(color);
-  </script></MetaOnlyLayout>
+    if (colorPicker) {
+      colorPicker.addEventListener("input", () => {
+        updateColorDate(colorPicker.value);
+      });
+
+      const initialColor = encodeDateToHex(new Date()) ?? "#32cd99";
+      colorPicker.value = initialColor;
+      updateColorDate(initialColor);
+    }
+  </script>
+</MetaOnlyLayout>

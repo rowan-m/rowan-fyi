@@ -2,33 +2,34 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
 import fontUrl from "./assets/mountains-of-christmas-v10-latin-regular.woff?url";
 
-const fontFaceCss = `@font-face { font-family: "Mountains of Christmas"; font-display: swap; src: url("${fontUrl}") format("woff2"); }`;
+const fontFaceCss = `@font-face { font-family: "Mountains of Christmas"; font-display: swap; src: url("${fontUrl}") format("woff"); }`;
 ---
 
 <MetaOnlyLayout title="Advent Calendar" description="Interactive CSS 3D Advent Calendar." pubDate="2017-12-13">
-  <meta name="theme-color" content="#1f3b08" />
+  <meta slot="head" name="theme-color" content="#1f3b08" />
 
   <style is:inline set:html={fontFaceCss}></style>
   <style is:inline>
     body {
       font-family: "Mountains of Christmas", cursive;
       color: darkred;
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
     }
 
     h1 {
       margin-top: 20px;
     }
 
-    p {
-      font-family: sans-serif;
-      color: grey;
-    }
-
     #calendar {
       width: 300px;
-      margin: 0px auto 0px auto;
+      margin: 0 auto;
       color: darkred;
       text-align: center;
     }
@@ -37,16 +38,19 @@ const fontFaceCss = `@font-face { font-family: "Mountains of Christmas"; font-di
       position: relative;
       background: linear-gradient(to bottom, #fcfff4 0%, #e9e9ce 100%);
       border: 1px solid lightgrey;
-      width: 100px;
-      height: 100px;
+      width: 128px;
+      height: 128px;
       padding: 14px;
-      margin: 0px auto 0px auto;
+      margin: 0 auto;
       display: flex;
       justify-content: center;
       align-items: center;
+      cursor: pointer;
+      font: inherit;
+      color: inherit;
     }
 
-    #scene span {
+    #scene > span {
       font-size: 50px;
     }
 
@@ -69,45 +73,63 @@ const fontFaceCss = `@font-face { font-family: "Mountains of Christmas"; font-di
       font-size: 40px;
     }
 
-    #door:hover {
-      transform: perspective(500px) translateZ(0px) translateX(0px) translateY(0px) rotateY(-20deg);
+    #scene:hover #door,
+    #scene:focus-visible #door {
+      transform: perspective(500px) rotateY(-20deg);
     }
 
-    #door.open {
-      transform: perspective(500px) translateZ(0px) translateX(0px) translateY(0px) rotateY(-120deg);
+    #scene[aria-expanded="true"] #door {
+      transform: perspective(500px) rotateY(-120deg);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #door {
+        transition: none;
+      }
     }
   </style>
 
-  <div id="calendar">
+  <main id="calendar">
     <h1>Advent Calendar</h1>
-    <div id="scene">
-      <span></span>
-      <div id="door">
+    <button type="button" id="scene" aria-expanded="false" aria-label="Open today's advent calendar door">
+      <span class="surprise" aria-live="polite"></span>
+      <span id="door" aria-hidden="true">
         <span id="date"></span>
-      </div>
-    </div>
-  </div>
+      </span>
+    </button>
+  </main>
 
-  <script is:inline>
-    const updateDate = function () {
-      const date = document.getElementById("date");
-      const today = new Date();
-      if (date.textContent !== String(today.getDate())) {
-        date.textContent = String(today.getDate());
+  <MadeFooter slug="advent-calendar" />
+
+  <script>
+    const dateEl = document.getElementById("date");
+    const sceneBtn = document.getElementById("scene");
+    const surpriseEl = document.querySelector<HTMLElement>("#scene > .surprise");
+    const scenes = ["🎁", "🎄", "⛄", "☃️", "❄️", "🌟", "🍷", "🍪", "🦌", "🤶", "🎅", "🍾", "💞", "🎉"];
+
+    function updateDate(): void {
+      if (!dateEl) return;
+      const day = String(new Date().getDate());
+      if (dateEl.textContent !== day) {
+        dateEl.textContent = day;
       }
-    };
+    }
 
     updateDate();
-    setInterval(updateDate, 60000);
-    const door = document.getElementById("door");
-    const scene = document.querySelector("#scene>span");
-    const scenes = ["🎁", "🎄", "⛄", "☃️", "❄️", "🌟", "🍷", "🍪", "🦌", "🤶", "🎅", "🍾", "💞", "🎉"];
-    document.getElementById("scene").addEventListener("click", function () {
-      if (door.className === "open") {
-        door.className = "";
+    window.setInterval(updateDate, 60_000);
+
+    sceneBtn?.addEventListener("click", () => {
+      const isOpen = sceneBtn.getAttribute("aria-expanded") === "true";
+      if (isOpen) {
+        sceneBtn.setAttribute("aria-expanded", "false");
+        sceneBtn.setAttribute("aria-label", "Open today's advent calendar door");
       } else {
-        scene.textContent = scenes[Math.floor(Math.random() * scenes.length)];
-        door.className = "open";
+        if (surpriseEl) {
+          surpriseEl.textContent = scenes[Math.floor(Math.random() * scenes.length)];
+        }
+        sceneBtn.setAttribute("aria-expanded", "true");
+        sceneBtn.setAttribute("aria-label", "Close today's advent calendar door");
       }
     });
-  </script></MetaOnlyLayout>
+  </script>
+</MetaOnlyLayout>

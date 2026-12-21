@@ -1,0 +1,58 @@
+---
+interface Props {
+  slug: string;
+  codeHref?: string;
+  class?: string;
+}
+
+const { slug, codeHref, class: className } = Astro.props;
+const resolvedCodeHref = codeHref ?? `https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/${slug}`;
+const hasExtra = Astro.slots.has("default");
+---
+
+<footer class:list={["made-footer", className]}>
+  {hasExtra && <div class="made-footer-extra">
+    <slot />
+  </div>}
+  <nav class="made-footer-links" aria-label="Site and source links">
+    <a href="https://rowan.fyi"><span aria-hidden="true">🌐</span> rowan.fyi</a>
+    <a href="https://bsky.app/profile/rowan.fyi" rel="noopener"><span aria-hidden="true">🦋</span> @rowan.fyi</a>
+    <a href="https://mastodon.social/@rowan_m" rel="noopener"
+      ><span aria-hidden="true">🦣</span> @rowan_m@mastodon.social</a
+    >
+    <a href={resolvedCodeHref} rel="noopener"><span aria-hidden="true">🐙</span> Code on GitHub</a>
+  </nav>
+</footer>
+
+<style>
+  .made-footer {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+    font-family: system-ui, sans-serif;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    text-align: center;
+    color: var(--made-footer-color, inherit);
+    background: var(--made-footer-bg, transparent);
+  }
+
+  .made-footer-extra {
+    max-width: 70ch;
+  }
+
+  .made-footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem 1.25rem;
+  }
+
+  .made-footer a {
+    color: var(--made-footer-link, currentColor);
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+</style>

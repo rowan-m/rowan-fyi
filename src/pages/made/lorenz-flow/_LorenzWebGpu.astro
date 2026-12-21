@@ -1,0 +1,198 @@
+---
+import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
+
+interface Props {
+  mode: "lines" | "points";
+  description: string;
+}
+
+const { mode, description } = Astro.props;
+---
+
+<MetaOnlyLayout title="Strange attractions" description={description}>
+  <link
+    slot="head"
+    rel="icon"
+    href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐚</text></svg>"
+  />
+  <style is:inline>
+    body {
+      margin: 0;
+      padding: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      font-family: sans-serif;
+      background: #010110;
+      color: oldlace;
+    }
+
+    h1 {
+      font-size: 1rem;
+      font-weight: normal;
+      margin: 0;
+    }
+
+    a,
+    a:active,
+    a:hover,
+    a:visited {
+      color: oldlace;
+    }
+
+    header {
+      display: flex;
+      gap: 1.5rem;
+      flex-flow: row wrap;
+      align-items: center;
+      padding: 0.5rem 1rem;
+    }
+
+    main {
+      flex: 1;
+      position: relative;
+      width: 100vw;
+      min-height: 75dvh;
+    }
+
+    canvas.viz {
+      display: block;
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      inset: 0;
+    }
+
+    .fallback {
+      padding: 2rem 1rem;
+      text-align: center;
+    }
+  </style>
+  <header>
+    <h1>Strange attractions ({mode === "points" ? "WebGPU particles" : "WebGPU lines"})</h1>
+    <a href="/made/lorenz-flow/">← WebGL version</a>
+    <a href="/posts/lorenz-attractor/">📝 Read the post</a>
+  </header>
+  <main>
+    <canvas class="viz" data-mode={mode} aria-label="WebGPU Lorenz attractor visualization"></canvas>
+    <p class="fallback" hidden>
+      WebGPU is not available in this browser. Try the <a href="/made/lorenz-flow/">WebGL version</a> instead.
+    </p>
+  </main>
+  <MadeFooter slug="lorenz-flow" />
+
+  <script>
+    import * as THREE from "three/webgpu";
+    import { Fn, abs, add, atan, div, instanceIndex, mul, storage, sub, vec3 } from "three/tsl";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { initLorenzSegments } from "./_lorenz-math";
+
+    const canvas = document.querySelector<HTMLCanvasElement>("canvas.viz");
+    const fallback = document.querySelector<HTMLElement>(".fallback");
+
+    function showFallback(): void {
+      if (canvas) canvas.hidden = true;
+      if (fallback) fallback.hidden = false;
+    }
+
+    async function bootWebGpu(targetCanvas: HTMLCanvasElement): Promise<void> {
+      if (!("gpu" in navigator) || !(navigator as Navigator & { gpu?: unknown }).gpu) {
+        showFallback();
+        return;
+      }
+
+      const mode = targetCanvas.dataset.mode === "points" ? "points" : "lines";
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(75, 1, 0.1, 1000);
+      camera.position.z = 70;
+
+      const renderer = new THREE.WebGPURenderer({ canvas: targetCanvas, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+      try {
+        await renderer.init();
+      } catch {
+        showFallback();
+        return;
+      }
+
+      const resize = (): void => {
+        const w = Math.max(1, targetCanvas.clientWidth);
+        const h = Math.max(1, targetCanvas.clientHeight);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+      };
+
+      resize();
+      window.addEventListener("resize", resize);
+
+      const numTracers = 1000;
+      const numSegments = 10;
+      const { points, colors } = initLorenzSegments(numTracers, numSegments);
+      const count = points.length / 3;
+
+      const pointsStorageAttr = new THREE.StorageBufferAttribute(points, 3);
+      const colorsStorageAttr = new THREE.StorageBufferAttribute(colors, 3);
+
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", pointsStorageAttr);
+      geometry.setAttribute("color", colorsStorageAttr);
+
+      if (mode === "points") {
+        const material = new THREE.PointsNodeMaterial({ size: 6, vertexColors: true });
+        scene.add(new THREE.Points(geometry, material));
+      } else {
+        const material = new THREE.LineBasicNodeMaterial({ vertexColors: true });
+        scene.add(new THREE.LineSegments(geometry, material));
+      }
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.update();
+
+      const pointsStorage = storage(pointsStorageAttr, "vec3", count);
+      const colorsStorage = storage(colorsStorageAttr, "vec3", count);
+
+      const computeUpdate = Fn(() => {
+        const point = vec3(pointsStorage.element(instanceIndex));
+
+        const dx = mul(10, sub(point.y, point.x));
+        const dy = sub(mul(point.x, sub(28, point.z)), point.y);
+        const dz = sub(mul(point.x, point.y), mul(div(8, 3), point.z));
+
+        const pNext = vec3(add(point.x, mul(0.005, dx)), add(point.y, mul(0.005, dy)), add(point.z, mul(0.005, dz)));
+
+        const cr = div(abs(atan(dx, dy)), 6.28318530718);
+        const cg = div(abs(atan(dy, dz)), 6.28318530718);
+        const cb = div(abs(atan(dz, dx)), 6.28318530718);
+
+        pointsStorage.element(instanceIndex).assign(pNext);
+        colorsStorage.element(instanceIndex).assign(vec3(cr, cg, cb));
+      })().compute(count);
+
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      const animate = async (): Promise<void> => {
+        await renderer.computeAsync(computeUpdate);
+        await renderer.renderAsync(scene, camera);
+      };
+
+      if (reducedMotion) {
+        await animate();
+        return;
+      }
+
+      const syncLoop = (): void => {
+        renderer.setAnimationLoop(document.hidden ? null : animate);
+      };
+
+      document.addEventListener("visibilitychange", syncLoop);
+      syncLoop();
+    }
+
+    if (canvas) {
+      void bootWebGpu(canvas);
+    }
+  </script>
+</MetaOnlyLayout>

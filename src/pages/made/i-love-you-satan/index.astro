@@ -2,67 +2,105 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
-import "@/styles/water.css";
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
 ---
 
 <MetaOnlyLayout title="👁❤😈" description="I love you / Satan emoji toggle." pubDate="2021-11-23">
   <link
+    slot="head"
     rel="icon"
     href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🖤</text></svg>"
   />
   <style is:inline>
-    .toggle {
-      width: 50vmin;
-      margin: auto;
-      text-align: center;
+    :root {
+      color-scheme: light dark;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
       font-family: system-ui, sans-serif;
+      background: light-dark(#ffffff, #202b38);
+      color: light-dark(#363636, #dbdbdb);
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      place-items: center;
+    }
+
+    .toggle {
+      appearance: none;
+      background: transparent;
+      border: none;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+      width: 60vmin;
+      padding: 1rem;
+      text-align: center;
+      border-radius: 1rem;
+    }
+
+    .toggle:focus-visible {
+      outline: 3px solid light-dark(#0076d1, #41adff);
+      outline-offset: 4px;
     }
 
     .emoji {
-      font-size: 50vmin;
+      display: block;
+      font-size: 46vmin;
+      line-height: 1.05;
       transition: transform 0.3s cubic-bezier(0, 2, 0.2, 0.4);
-      margin-top: 5vmin;
     }
 
     .subtitle {
+      display: block;
       font-size: 10vmin;
-      margin-top: 10vmin;
+      margin-top: 4vmin;
     }
 
-    .love > .emoji {
-      transform: rotate(-5deg) translateX(-10vmin);
+    .toggle[aria-pressed="false"] > .emoji {
+      transform: rotate(-5deg) translateX(-4vmin);
     }
 
-    .love > .emoji::before {
-      content: "🤟";
-    }
-
-    .satan > .emoji {
+    .toggle[aria-pressed="true"] > .emoji {
       transform: rotate(5deg);
     }
 
-    .satan > .emoji::before {
-      content: "🤘";
-    }
-
-    .love > .subtitle::before {
-      content: "❤";
-    }
-
-    .satan > .subtitle::before {
-      content: "😈";
+    @media (prefers-reduced-motion: reduce) {
+      .emoji {
+        transition: none;
+      }
     }
   </style>
-  <div class="toggle love">
-    <div class="emoji"></div>
-    <div class="subtitle"></div>
-  </div>
-  <script is:inline>
-    "use strict";
+  <main>
+    <button type="button" class="toggle" aria-pressed="false" aria-label="I love you — click to switch to Satan">
+      <span class="emoji" aria-hidden="true">🤟</span>
+      <span class="subtitle" aria-hidden="true">❤</span>
+    </button>
+  </main>
+  <MadeFooter slug="i-love-you-satan" />
 
-    const toggle = document.querySelector(".toggle");
-    toggle.addEventListener("click", () => {
-      toggle.classList.toggle("love");
-      toggle.classList.toggle("satan");
+  <script>
+    const toggle = document.querySelector<HTMLButtonElement>(".toggle");
+    const emojiEl = toggle?.querySelector<HTMLElement>(".emoji");
+    const subtitleEl = toggle?.querySelector<HTMLElement>(".subtitle");
+
+    toggle?.addEventListener("click", () => {
+      const nextSatan = toggle.getAttribute("aria-pressed") !== "true";
+      toggle.setAttribute("aria-pressed", String(nextSatan));
+      toggle.setAttribute(
+        "aria-label",
+        nextSatan ? "Satan — click to switch to I love you" : "I love you — click to switch to Satan",
+      );
+      if (emojiEl) emojiEl.textContent = nextSatan ? "🤘" : "🤟";
+      if (subtitleEl) subtitleEl.textContent = nextSatan ? "😈" : "❤";
     });
-  </script></MetaOnlyLayout>
+  </script>
+</MetaOnlyLayout>

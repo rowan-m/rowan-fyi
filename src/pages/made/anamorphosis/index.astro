@@ -2,7 +2,7 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
-import "@/styles/water.css";
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
 ---
 
 <MetaOnlyLayout
@@ -11,18 +11,38 @@ import "@/styles/water.css";
   pubDate="2023-02-18"
 >
   <link
+    slot="head"
     rel="icon"
     href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>≣</text></svg>"
   />
   <style is:inline>
     :root {
+      color-scheme: light dark;
       --unit: 6.5vmin;
     }
 
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      font-family: system-ui, sans-serif;
+      background: light-dark(#ffffff, #202b38);
+      color: light-dark(#363636, #dbdbdb);
+    }
+
+    a {
+      color: light-dark(#0076d1, #41adff);
+    }
+
     main {
+      flex: 1;
       display: flex;
       justify-content: center;
       align-items: center;
+      padding: 1rem;
+      perspective: 120vmin;
     }
 
     .staircase {
@@ -42,7 +62,7 @@ import "@/styles/water.css";
       }
 
       100% {
-        transform: rotateX(35deg) rotateY(-45deg) rotatez(0deg) translateX(calc(-2 * var(--unit)));
+        transform: rotateX(35deg) rotateY(-45deg) rotateZ(0deg) translateX(calc(-2 * var(--unit)));
       }
     }
 
@@ -69,12 +89,10 @@ import "@/styles/water.css";
     @keyframes rotate-lower {
       0% {
         transform: rotateX(0deg);
-        perspective: 0;
       }
 
       to {
         transform: rotateX(-90deg);
-        perspective: -10vmin;
       }
     }
 
@@ -152,13 +170,15 @@ import "@/styles/water.css";
       transform: skew(-45deg);
     }
 
-    footer {
-      text-align: center;
-      font-size: 2vmin;
+    @media (prefers-reduced-motion: reduce) {
+      .staircase,
+      .lower {
+        animation-play-state: paused;
+      }
     }
   </style>
   <main>
-    <div class="staircase">
+    <div class="staircase" role="img" aria-label="Folding anamorphic staircase illusion">
       <div class="upper">
         <div class="wall">
           <div class="arch"></div>
@@ -185,16 +205,10 @@ import "@/styles/water.css";
       </div>
     </div>
   </main>
-  <footer>
-    <p>
-      <a href="https://en.wikipedia.org/wiki/Anamorphosis">🧠 Anamorphosis</a> |
-      <a href="https://glitch.com/edit/#!/anamorphosis?path=index.html">🧑‍💻 Code</a>
-      |
-      <a href="https://mastodon.social/@rowan_m">🦣 @rowan_m@mastodon.social</a>
-      | <a href="https://twitter.com/rowan_m">🦤 @rowan_m@twitter.com</a>
-    </p>
-  </footer>
-  <svg width="0" height="0">
+  <MadeFooter slug="anamorphosis">
+    <a href="https://en.wikipedia.org/wiki/Anamorphosis" rel="noopener">🧠 Anamorphosis on Wikipedia</a>
+  </MadeFooter>
+  <svg width="0" height="0" style="position: absolute" aria-hidden="true">
     <filter id="grain" x="0" y="0" width="100%" height="100%">
       <feTurbulence type="fractalNoise" baseFrequency="3.14"></feTurbulence>
       <feColorMatrix type="saturate" values="0"></feColorMatrix>

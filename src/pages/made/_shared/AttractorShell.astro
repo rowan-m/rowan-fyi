@@ -1,0 +1,175 @@
+---
+import MadeFooter from "@/pages/made/_shared/MadeFooter.astro";
+import type { AttractorMode } from "@/pages/made/_shared/_attractor-engine";
+
+interface Props {
+  heading: string;
+  mode: AttractorMode;
+  slug: string;
+  offsetRange?: number;
+  zoomMax?: number;
+}
+
+const { heading, mode, slug, offsetRange = 500, zoomMax = 3 } = Astro.props;
+const hasScalarControls = mode === "dejong" || mode === "animated" || mode === "scratch";
+---
+
+<style is:inline>
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    padding: 0;
+    margin: 0;
+    min-height: 100dvh;
+    overflow: hidden;
+    color: whitesmoke;
+    background: #222;
+    font-family: sans-serif;
+    font-size: 0.85rem;
+  }
+
+  header {
+    position: relative;
+    z-index: 2;
+    padding: 0.4rem 0.75rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    background-color: rgba(0, 0, 0, 0.35);
+  }
+
+  h1 {
+    font-weight: 300;
+    font-size: 0.9rem;
+    margin: 0;
+  }
+
+  a {
+    color: palegoldenrod;
+  }
+
+  main {
+    position: fixed;
+    inset: 0;
+    user-select: none;
+    touch-action: none;
+    z-index: 0;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .controls-dock {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 2;
+    background-color: rgba(0, 0, 0, 0.45);
+  }
+
+  form {
+    padding: 0.4rem;
+    display: flex;
+    flex-flow: row wrap;
+    justify-content: space-evenly;
+    align-items: center;
+    gap: 0.35rem 0.75rem;
+    font-size: 0.95rem;
+  }
+
+  input[type="number"] {
+    width: 9ch;
+  }
+
+  input[type="range"] {
+    width: min(36vmin, 14rem);
+  }
+
+  button {
+    padding: 0.45rem 0.65rem;
+    user-select: none;
+    cursor: pointer;
+  }
+
+  .made-footer {
+    padding: 0.3rem 0.75rem 0.45rem;
+    font-size: 0.78rem;
+    --made-footer-link: palegoldenrod;
+  }
+</style>
+
+<header>
+  <h1>{heading}</h1>
+  {hasScalarControls && <section>Iterations: <span class="iterations">0</span></section>}
+</header>
+
+<main>
+  <canvas class="strange-canvas" data-mode={mode} aria-label={`${heading} chaotic attractor canvas`}></canvas>
+</main>
+
+<div class="controls-dock">
+  <form>
+    {hasScalarControls && (
+      <>
+        <label> a: <input type="number" name="a" step="0.01" /> </label>
+        <label> b: <input type="number" name="b" step="0.01" /> </label>
+        <label> c: <input type="number" name="c" step="0.01" /> </label>
+        <label> d: <input type="number" name="d" step="0.01" /> </label>
+      </>
+    )}
+    <button type="button" class="saveimage" aria-label="Save canvas as PNG">💾</button>
+    <button type="button" class="toggle-pp" aria-label="Pause animation">⏸️</button>
+    <button type="button" class="shuffle" aria-label="Shuffle parameters">🔀</button>
+    {hasScalarControls && (
+      <>
+        <label>
+          <span aria-hidden="true">↔</span>
+          <input
+            type="range"
+            name="xOff"
+            min={-offsetRange}
+            max={offsetRange}
+            value="0"
+            step="25"
+            aria-label="Horizontal offset"
+          />
+        </label>
+        <label>
+          <span aria-hidden="true">↕</span>
+          <input
+            type="range"
+            name="yOff"
+            min={-offsetRange}
+            max={offsetRange}
+            value="0"
+            step="25"
+            aria-label="Vertical offset"
+          />
+        </label>
+        <label>
+          <span aria-hidden="true">🔎</span>
+          <input type="range" name="zoom" min="-1" max={zoomMax} value="0" step="0.1" aria-label="Zoom" />
+        </label>
+      </>
+    )}
+  </form>
+  <MadeFooter slug={slug} />
+</div>
+
+<script>
+  import { mountAttractor, type AttractorMode } from "@/pages/made/_shared/_attractor-engine";
+
+  const canvas = document.querySelector<HTMLCanvasElement>(".strange-canvas");
+  const mode = canvas?.dataset.mode as AttractorMode | undefined;
+  if (canvas && mode) {
+    mountAttractor(canvas, mode);
+  }
+</script>
