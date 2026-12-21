@@ -1,0 +1,52 @@
+---
+interface Props {
+  title: string;
+  description: string;
+  type?: "website" | "article";
+  pubDate?: string | Date;
+  imageUrl?: URL | string;
+  imageWidth?: number;
+  imageHeight?: number;
+  imageType?: string;
+  imageAlt?: string;
+  socialTitle?: string;
+}
+
+const {
+  title,
+  description,
+  type = "website",
+  pubDate,
+  imageUrl,
+  imageWidth,
+  imageHeight,
+  imageType,
+  imageAlt,
+  socialTitle,
+} = Astro.props;
+
+const baseSite = Astro.site ?? new URL("https://rowan.fyi");
+const pageUrl = new URL(Astro.url.pathname, baseSite);
+const publishedTime = pubDate instanceof Date ? pubDate.toISOString() : pubDate;
+---
+
+<meta property="og:url" content={pageUrl} />
+<meta property="og:type" content={type} />
+<meta property="og:site_name" content="rowan.fyi" />
+<meta property="og:title" content={title} />
+<meta property="og:description" content={description} />
+{publishedTime && <meta property="article:published_time" content={publishedTime} />}
+{imageUrl && (
+  <>
+    <meta name="image" property="og:image" content={imageUrl} />
+    {imageWidth && <meta property="og:image:width" content={String(imageWidth)} />}
+    {imageHeight && <meta property="og:image:height" content={String(imageHeight)} />}
+    {imageType && <meta property="og:image:type" content={imageType} />}
+    {imageAlt && <meta property="og:image:alt" content={imageAlt} />}
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={socialTitle ?? title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={imageUrl} />
+    {imageAlt && <meta name="twitter:image:alt" content={imageAlt} />}
+  </>
+)}

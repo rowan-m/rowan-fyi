@@ -4,7 +4,7 @@ description: "I polled you, my social media peers, on what irked and irritated y
 pubDate: 2026-06-23
 tags: ["web", "payments", "ux", "standards"]
 image: web-payment-annoyances.jpg
-imageAlt: "A placeholder web payments diagram"
+imageAlt: "Dense collage of swearing-face, money-bag, and finger-heart emojis over a pale yellow background"
 blueskyUrl: https://bsky.app/profile/rowan.fyi/post/3moy7lh4xok27
 mastodonUrl: https://mastodon.social/@rowan_m/116801246665129793
 ---

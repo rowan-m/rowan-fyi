@@ -2,6 +2,7 @@
 title: Modern noise
 location: https://modern-noise.web.app/
 image: modern-noise.png
+imageAlt: "Screenshot of the Modern noise web app styled like a retro gray hardware sound machine with a dot-matrix LCD displaying White, a vertical volume slider, and square buttons"
 description: A noise machine for today's modern world.
 pubDate: 2025-04-01
 standardSiteDoc: 3movvj4v5nz2e
@@ -27,7 +28,7 @@ I've combined elements from both for the noise machine. I also wasn't looking fo
 
 The volume slider is another story. I'll be honest, it probably has a whole bunch of issues in Safari and Firefox. Just look at all the footnotes for [vertically-oriented range sliders on Can I use...](https://caniuse.com/mdn-html_elements_input_type_range_vertical_orientation). I might get around to fixing it if people complain.
 
-<marquee><h2>LCD marquee</h2></marquee>
+## LCD marquee
 
 The `<marquee>` tag is a classic in its beautiful mess of presentation and content lumped together. However, I still wanted that effect on the LCD display. I also wanted the appearance of the unlit pixels behind the text. Both of these came together reasonably neatly with the `ch` unit.
 

@@ -5,21 +5,26 @@ on:
     branches:
       - main
 
-permissions:
-  id-token: write
-  contents: read
-  pull-requests: write
+permissions: {}
 
 jobs:
-  build_and_preview:
-    if: ${{ github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository }}
+  check:
+    if: ${{ github.event.action != 'closed' }}
+    concurrency:
+      group: preview-check-${{ github.event.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: "npm"
@@ -30,25 +35,42 @@ jobs:
       - name: Run code checks
         run: npm run check
 
+  deploy_preview:
+    needs: check
+    if: ${{ github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository }}
+    concurrency:
+      group: cloudrun-rowan-fyi
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
       - name: Authenticate to Google Cloud
         id: auth
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
         with:
           workload_identity_provider: "projects/315620914732/locations/global/workloadIdentityPools/github-actions-pool/providers/github-provider"
           service_account: "github-action-965078087@rowan-fyi.iam.gserviceaccount.com"
 
       - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v2
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
 
       - name: Configure Docker for Artifact Registry
-        run: |
-          gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
+        run: gcloud auth configure-docker europe-west1-docker.pkg.dev --quiet
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Build and Push Container Image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
         with:
           context: .
           push: true
@@ -58,58 +80,73 @@ jobs:
 
       - name: Deploy Preview to Cloud Run
         id: deploy
-        uses: google-github-actions/deploy-cloudrun@v2
+        uses: google-github-actions/deploy-cloudrun@251330ba9a8a34bfbc1622895f42e1d53fd14522 # v2
         with:
           service: "rowan-fyi"
           region: "europe-west1"
           image: "europe-west1-docker.pkg.dev/rowan-fyi/rowan-fyi-repo/rowan-fyi:pr-${{ github.event.number }}"
           tag: "pr-${{ github.event.number }}"
           no_traffic: true
-          flags: "--concurrency=250"
+          flags: "--concurrency=250 --max-instances=10 --timeout=30"
 
       - name: Get Preview URL
         id: preview-url
+        env:
+          PR_NUMBER: ${{ github.event.number }}
         run: |
           TAG_URL=$(gcloud run services describe rowan-fyi \
             --region europe-west1 \
-            --format=json | python3 -c "import sys, json; print(next((t['url'] for t in json.load(sys.stdin).get('status', {}).get('traffic', []) if t.get('tag') == 'pr-${{ github.event.number }}'), ''))")
-          echo "tag_url=$TAG_URL" >> $GITHUB_OUTPUT
+            --format=json | python3 -c "import os, sys, json; tag = 'pr-' + os.environ['PR_NUMBER']; print(next((t['url'] for t in json.load(sys.stdin).get('status', {}).get('traffic', []) if t.get('tag') == tag), ''))")
+          if [ -z "$TAG_URL" ]; then
+            echo "Failed to resolve Cloud Run preview URL for tag pr-${PR_NUMBER}" >&2
+            exit 1
+          fi
+          echo "tag_url=$TAG_URL" >> "$GITHUB_OUTPUT"
 
       - name: Comment on PR with Preview Link
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.number }}
+          TAG_URL: ${{ steps.preview-url.outputs.tag_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          EXISTING_COMMENT_ID=$(gh pr view ${{ github.event.number }} --json comments -q '.comments[] | select(.author.login == "github-actions[bot]" and (.body | contains("Preview deployed successfully"))) | .id' | head -n 1)
+          EXISTING_COMMENT_ID=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("Preview deployed successfully"))) | .id' \
+            | head -n 1)
 
-          COMMENT_BODY="🚀 **Preview deployed successfully to Cloud Run!**
-
-          🔗 **Preview URL:** ${{ steps.preview-url.outputs.tag_url }}
-
-          _Built from commit ${{ github.event.pull_request.head.sha }}._"
+          COMMENT_BODY=$(printf '🚀 **Preview deployed successfully to Cloud Run!**\n\n🔗 **Preview URL:** %s\n\n_Built from commit %s._' "$TAG_URL" "$HEAD_SHA")
 
           if [ -n "$EXISTING_COMMENT_ID" ]; then
-            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$EXISTING_COMMENT_ID" -f body="$COMMENT_BODY"
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${EXISTING_COMMENT_ID}" -f body="$COMMENT_BODY"
           else
-            gh pr comment ${{ github.event.number }} --body "$COMMENT_BODY"
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -f body="$COMMENT_BODY"
           fi
 
   cleanup_preview:
     if: ${{ github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository }}
+    concurrency:
+      group: cloudrun-rowan-fyi
+      cancel-in-progress: false
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
     steps:
       - name: Authenticate to Google Cloud
         id: auth
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
         with:
           workload_identity_provider: "projects/315620914732/locations/global/workloadIdentityPools/github-actions-pool/providers/github-provider"
           service_account: "github-action-965078087@rowan-fyi.iam.gserviceaccount.com"
 
       - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v2
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
 
       - name: Remove Cloud Run preview traffic tag
+        env:
+          PR_NUMBER: ${{ github.event.number }}
         run: |
-          TAG="pr-${{ github.event.number }}"
+          TAG="pr-${PR_NUMBER}"
           TRAFFIC_JSON=$(gcloud run services describe rowan-fyi --region europe-west1 --format=json)
           if printf '%s' "$TRAFFIC_JSON" | python3 -c "import sys, json; data = json.load(sys.stdin); tags = {t.get('tag') for section in ('spec', 'status') for t in data.get(section, {}).get('traffic', [])}; sys.exit(0 if sys.argv[1] in tags else 1)" "$TAG"; then
             gcloud run services update-traffic rowan-fyi \
@@ -120,8 +157,10 @@ jobs:
           fi
 
       - name: Delete Artifact Registry preview image tag
+        env:
+          PR_NUMBER: ${{ github.event.number }}
         run: |
-          TAG="pr-${{ github.event.number }}"
+          TAG="pr-${PR_NUMBER}"
           IMAGE="europe-west1-docker.pkg.dev/rowan-fyi/rowan-fyi-repo/rowan-fyi"
           EXISTING_TAGS=$(gcloud artifacts docker tags list "$IMAGE" --format="value(tag.basename())")
           if printf '%s\n' "$EXISTING_TAGS" | grep -Fxq "$TAG"; then

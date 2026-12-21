@@ -10,7 +10,7 @@ import {
   sanitizeTileHtml,
   validateTileHtml,
   validateTileManifest,
-} from "./build-tiles.mjs";
+} from "./build-tiles.ts";
 
 async function readStream(stream: NodeJS.ReadableStream): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -27,11 +27,13 @@ describe("Web Tile builder", () => {
     await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
-  test("sanitizeTileHtml strips site-only metadata while keeping tile essentials", () => {
+  test("sanitizeTileHtml uses a strict head-tag allowlist and strips twitter:* and og:* tags", () => {
     const input = [
-      '<!DOCTYPE html><html lang="en">',
+      '<!DOCTYPE html><html lang="en"><head>',
       '<meta charset="utf-8">',
       '<meta name="viewport" content="width=device-width, initial-scale=1">',
+      '<meta name="color-scheme" content="dark">',
+      '<meta name="referrer" content="strict-origin-when-cross-origin">',
       '<link rel="canonical" href="https://rowan.fyi/made/bouncy-dvd-logo/">',
       '<link rel="me" href="https://bsky.app/profile/rowan.fyi">',
       '<link rel="site.standard.publication" href="at://did:plc:abc/site.standard.publication/123">',
@@ -45,37 +47,47 @@ describe("Web Tile builder", () => {
       '<meta property="og:url" content="https://rowan.fyi/made/bouncy-dvd-logo/">',
       '<meta property="article:published_time" content="2022-08-20">',
       '<meta name="image" property="og:image" content="https://rowan.fyi/_astro/preview.png">',
+      '<meta name="twitter:card" content="summary_large_image">',
+      '<meta name="twitter:title" content="Bouncing DVD logo">',
+      '<meta name="twitter:description" content="Classic DVD logo">',
+      '<meta name="twitter:image" content="https://rowan.fyi/_astro/preview.CHkAEJIe.png">',
       '<link rel="icon" href="data:image/svg+xml,&lt;svg/&gt;">',
-      "<style>body{background:#000}</style><main>DVD</main></html>",
+      '<link rel="icon" href="https://rowan.fyi/favicon.ico">',
+      "</head><body><style>body{background:#000}</style><main>DVD</main></body></html>",
     ].join("");
 
     const output = sanitizeTileHtml(input);
 
     expect(output).toContain('<meta charset="utf-8">');
+    expect(output).toContain('<meta name="color-scheme" content="dark">');
     expect(output).toContain("<title>Bouncing DVD logo</title>");
     expect(output).toContain('<meta name="description" content="Classic DVD logo">');
     expect(output).toContain('<link rel="icon" href="data:image/svg+xml,&lt;svg/&gt;">');
     expect(output).not.toContain("rowan.fyi");
     expect(output).not.toContain("og:image");
+    expect(output).not.toContain("twitter:");
+    expect(output).not.toContain("_astro");
     expect(output).not.toContain("site.standard.publication");
     expect(validateTileHtml(output)).toEqual([]);
   });
 
-  test("validateTileHtml rejects missing title/charset and external subresource loads", () => {
+  test("validateTileHtml rejects missing title/charset, protocol-relative URLs, unquoted attrs, srcset, and CSS @import", () => {
     expect(validateTileHtml("<p>no head</p>")).toHaveLength(2);
 
     const externalHtml = [
       '<!doctype html><meta charset="utf-8"><title>Bad</title>',
-      '<script src="https://cdn.example.com/app.js"></script>',
+      '<script src="//cdn.example.com/app.js"></script>',
+      '<img src=https://evil.example/a.png srcset="//cdn.example.com/2x.png 2x">',
       '<img src="/_astro/logo.png">',
-      "<style>body{background:url(https://cdn.example.com/bg.png)}</style>",
+      '<div style="background:url(https://cdn.example.com/inline.png)"></div>',
+      '<style>@import "https://cdn.example.com/theme.css";</style>',
     ].join("");
 
     const errors = validateTileHtml(externalHtml);
-    expect(errors).toHaveLength(3);
+    expect(errors.length).toBeGreaterThanOrEqual(6);
   });
 
-  test("validateTileManifest verifies required fields and resource presence", () => {
+  test("validateTileManifest verifies required fields, UTF-8 byte limits, path traversal, and resource presence", () => {
     const ok = validateTileManifest(
       {
         name: "Bouncing DVD Logo",
@@ -90,12 +102,21 @@ describe("Web Tile builder", () => {
     const bad = validateTileManifest(
       {
         name: "",
-        icons: [{ src: "icon.png" }],
+        description: "a".repeat(301),
+        icons: [{ src: "icon.png" }, { src: "/../escape.png" }],
         screenshots: [{ src: "/missing.png" }],
       },
       new Set(["/"]),
     );
-    expect(bad).toHaveLength(3);
+    expect(bad).toHaveLength(5);
+
+    const hugeBytes = validateTileManifest(
+      {
+        name: "👨‍👩‍👧‍👦".repeat(60),
+      },
+      new Set(["/"]),
+    );
+    expect(hugeBytes.some((e) => e.includes("UTF-8 bytes"))).toBe(true);
   });
 
   test("guessContentType returns expected MIME types", () => {
@@ -151,7 +172,7 @@ describe("Web Tile builder", () => {
 
     await writeFile(
       path.join(builtProjectDir, "index.html"),
-      '<!DOCTYPE html><html lang="en"><meta charset="utf-8"><link rel="canonical" href="https://rowan.fyi/made/test/"><title>Test Tile</title><main>Hello</main></html>',
+      '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><link rel="canonical" href="https://rowan.fyi/made/test/"><meta name="twitter:image" content="https://rowan.fyi/_astro/preview.png"><title>Test Tile</title></head><body><main>Hello</main></body></html>',
     );
 
     const result = await buildTile({
@@ -186,6 +207,7 @@ describe("Web Tile builder", () => {
         const html = (await readStream(root.createReadStream())).toString("utf-8");
         expect(html).toContain("<title>Test Tile</title>");
         expect(html).not.toContain("canonical");
+        expect(html).not.toContain("twitter:image");
       }
 
       const icon = reader.resolvePath("/icon.png");
@@ -211,7 +233,7 @@ describe("Web Tile builder", () => {
     }
   });
 
-  test("buildTile rejects invalid at.uri values", async () => {
+  test("buildTile rejects invalid at.uri values and path traversal icons", async () => {
     const tmp = await mkdtemp(path.join(os.tmpdir(), "rowan-fyi-tile-test-"));
     tempDirs.push(tmp);
 
@@ -241,5 +263,22 @@ describe("Web Tile builder", () => {
         tilesOutRoot,
       }),
     ).rejects.toThrow("Invalid 'at.uri'");
+
+    await writeFile(
+      path.join(sourceProjectDir, "_tile.json"),
+      JSON.stringify({
+        name: "Traversal Tile",
+        icons: [{ src: "/../outside.png" }],
+      }),
+    );
+
+    await expect(
+      buildTile({
+        slug: "traversal",
+        sourceProjectDir,
+        builtProjectDir,
+        tilesOutRoot,
+      }),
+    ).rejects.toThrow("must not contain '..'");
   });
 });

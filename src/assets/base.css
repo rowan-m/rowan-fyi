@@ -1,29 +1,24 @@
 :root {
   color-scheme: light dark;
   --main-bg: light-dark(hsl(214, 20%, 95%), hsl(206, 65%, 5%));
-  --main-fg: light-dark(hsl(206, 65%, 5%), hsl(214, 19%, 68%));
-  --main-muted-fg: light-dark(hsl(214, 19%, 38%), hsl(214, 19%, 68%));
-  --main-highlight: light-dark(hsl(206, 65%, 25%), hsl(214, 19%, 88%));
-  --main-accent: light-dark(hsl(0, 60%, 40%), hsl(0, 40%, 40%));
-  --sec-bg: light-dark(hsl(206, 65%, 15%), hsl(206, 65%, 15%));
-  --sec-fg: light-dark(hsl(214, 19%, 68%), hsl(214, 19%, 68%));
-  --sec-border: light-dark(hsl(214, 11%, 48%), hsl(214, 11%, 48%));
-  --sec-highlight: light-dark(hsl(214, 19%, 88%), hsl(214, 19%, 88%));
-  --sec-accent: light-dark(hsl(335, 32%, 29%), hsl(335, 32%, 29%));
+  --main-fg: light-dark(hsl(206, 65%, 5%), hsl(214, 22%, 85%));
+  --main-muted-fg: light-dark(hsl(214, 19%, 36%), hsl(214, 19%, 68%));
+  --main-highlight: light-dark(hsl(206, 65%, 25%), hsl(214, 19%, 92%));
+  --main-accent: light-dark(hsl(0, 60%, 38%), hsl(0, 68%, 68%));
+  --focus-ring: light-dark(hsl(0, 65%, 38%), hsl(45, 95%, 68%));
+  --sec-bg: hsl(206, 65%, 15%);
+  --sec-fg: hsl(214, 30%, 90%);
+  --sec-border: hsl(214, 11%, 48%);
+  --sec-highlight: hsl(214, 30%, 96%);
+  --sec-accent: hsl(335, 32%, 29%);
+  --sec-focus-ring: hsl(45, 95%, 70%);
   --size-step-0: 0.8rem;
   --size-step-1: clamp(1rem, calc(0.96rem + 0.22vw), 1.13rem);
   --size-step-2: clamp(1.25rem, calc(1.16rem + 0.43vw), 1.5rem);
   --size-step-3: clamp(1.56rem, calc(1.41rem + 0.76vw), 2rem);
   --size-step-4: clamp(1.95rem, calc(1.71rem + 1.24vw), 2.66rem);
-  --size-step-5: clamp(2.44rem, calc(2.05rem + 1.93vw), 3.55rem);
-  font-size: var(--size-step-1);
   font-family: sans-serif;
-  -moz-text-size-adjust: none;
-  -webkit-text-size-adjust: none;
-  text-size-adjust: none;
-  text-rendering: optimizeSpeed;
   line-height: 1.7;
-  text-wrap: pretty;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -38,14 +33,21 @@
     U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-@view-transition {
-  navigation: auto;
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
 }
 
 body {
   background-color: var(--main-bg);
+  font-size: var(--size-step-1);
   padding: 0;
   margin: 0;
+}
+
+svg[hidden] {
+  display: none;
 }
 
 input,
@@ -70,6 +72,8 @@ h3 {
   font-style: normal;
   font-weight: 400;
   font-size: var(--size-step-4);
+  font-size-adjust: from-font;
+  text-wrap: balance;
   margin-block: 0.5rem;
   line-height: 1.1;
 }
@@ -80,6 +84,12 @@ h2 {
 
 h3 {
   font-size: var(--size-step-2);
+}
+
+p,
+blockquote,
+li {
+  text-wrap: pretty;
 }
 
 p {
@@ -95,16 +105,62 @@ li::marker {
   color: var(--main-accent);
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 0.5rem;
+  z-index: 100;
+  padding: 0.5rem 0.75rem;
+  background: var(--sec-bg);
+  color: var(--sec-highlight);
+  border: 2px solid var(--sec-focus-ring);
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid var(--sec-focus-ring);
+  outline-offset: 2px;
+}
+
+.grain-bg {
+  position: relative;
+  isolation: isolate;
+
+  &::before {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(130deg, hsl(205, 66%, 15%), hsl(220, 40%, 33%));
+    filter: url(/img/grain.svg#grain);
+    clip-path: inset(0);
+    content: "";
+  }
+}
+
 .button {
   background-color: transparent;
   color: var(--main-fg);
   border: 1px solid var(--main-accent);
-  display: flex;
+  display: inline-flex;
   flex-flow: row nowrap;
   justify-content: center;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.25rem;
+  padding: 0.25rem 0.4rem;
   border-radius: 0.1rem;
   text-decoration: none;
   cursor: pointer;
@@ -121,9 +177,16 @@ li::marker {
 a:focus-visible,
 button:focus-visible,
 .button:focus-visible {
-  outline: 2px solid var(--main-accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
   border-radius: 0.1rem;
+}
+
+header a:focus-visible,
+header button:focus-visible,
+footer a:focus-visible,
+.mobile-socials-popover a:focus-visible {
+  outline-color: var(--sec-focus-ring);
 }
 
 .button > svg {
@@ -134,7 +197,7 @@ button:focus-visible,
 footer,
 header,
 main {
-  padding-inline: max(2rem, calc((100vw - 75ch) / 2));
+  padding-inline: max(2rem, calc((100% - 75ch) / 2));
 }
 
 main {
@@ -147,17 +210,6 @@ header {
   fill: var(--sec-fg);
   margin: 0;
   padding-block: 0.5rem;
-  position: relative;
-
-  &::before {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: linear-gradient(130deg, hsl(205, 66%, 15%), hsl(220, 36%, 45%));
-    filter: url(/img/grain.svg#grain);
-    clip-path: inset(0);
-    content: "";
-  }
 }
 
 header {
@@ -186,7 +238,9 @@ header .logo svg {
 footer a,
 footer a:visited,
 header a,
-header a:visited {
+header a:visited,
+.mobile-socials-popover a,
+.mobile-socials-popover a:visited {
   color: var(--sec-fg);
   text-decoration: none;
 }
@@ -194,7 +248,9 @@ header a:visited {
 footer a:active,
 footer a:hover,
 header a:active,
-header a:hover {
+header a:hover,
+.mobile-socials-popover a:active,
+.mobile-socials-popover a:hover {
   color: var(--sec-highlight);
   fill: var(--sec-highlight);
   text-decoration: underline var(--sec-accent);
@@ -217,6 +273,8 @@ main a:hover {
   justify-content: flex-end;
   gap: 1rem;
   line-height: 0;
+  list-style: none;
+  margin: 0;
   padding: 0.5rem;
 }
 
@@ -225,12 +283,10 @@ main a:hover {
   height: 1.5rem;
 }
 
-.mobile-socials {
+.mobile-socials-trigger {
   display: none;
-}
-
-.mobile-socials summary {
-  list-style: none;
+  background: transparent;
+  border: 0;
   cursor: pointer;
   line-height: 0;
   padding: 0.5rem;
@@ -238,67 +294,57 @@ main a:hover {
   fill: var(--sec-fg);
 }
 
-.mobile-socials summary::-webkit-details-marker {
-  display: none;
-}
-
-.mobile-socials summary:active {
+.mobile-socials-trigger:active {
   color: var(--sec-highlight);
   fill: var(--sec-highlight);
 }
 
 @media (hover: hover) {
-  .mobile-socials summary:hover {
+  .mobile-socials-trigger:hover {
     color: var(--sec-highlight);
     fill: var(--sec-highlight);
   }
 }
 
-.mobile-socials summary:focus-visible {
-  outline: 2px solid var(--main-accent);
-  outline-offset: 2px;
-  border-radius: 0.1rem;
-}
-
-.mobile-socials summary svg {
+.mobile-socials-trigger svg {
   width: 1.5rem;
   height: 1.5rem;
 }
 
-.mobile-socials .socials {
-  position: absolute;
-  inset-block-start: calc(100% + 2px);
+.mobile-socials-popover {
+  position: fixed;
+  margin: 0;
+  inset-block-start: 4rem;
   inset-inline: 0;
-  z-index: 10;
+  width: 100%;
   box-sizing: border-box;
-  padding-block: 1rem;
-  padding-inline: calc(max(2rem, calc((100vw - 75ch) / 2)) + 0.5rem);
+  border: 0;
   border-block-end: var(--sec-border) solid 2px;
+  padding-block: 1rem;
+  padding-inline: calc(max(2rem, calc((100% - 75ch) / 2)) + 0.5rem);
+  background: transparent;
+  color: var(--sec-fg);
+  fill: var(--sec-fg);
+  overflow: hidden;
+}
 
-  &::before {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: linear-gradient(130deg, hsl(205, 66%, 15%), hsl(220, 36%, 45%));
-    filter: url(/img/grain.svg#grain);
-    clip-path: inset(0);
-    content: "";
-  }
+.mobile-socials-popover .socials {
+  justify-content: center;
 }
 
 @media (max-width: 30rem) {
-  header > .socials {
+  header > .desktop-socials {
     display: none;
   }
 
-  .mobile-socials {
-    display: block;
+  .mobile-socials-trigger {
+    display: inline-flex;
   }
 }
 
 .post-meta {
   display: flex;
-  flex-flow: row nowrap;
+  flex-flow: row wrap;
   justify-content: flex-start;
   align-items: center;
   gap: 1rem;
@@ -308,6 +354,12 @@ main a:hover {
 .post-meta,
 .pubdate {
   font-size: var(--size-step-0);
+}
+
+/* Raise Shiki comment token contrast (#6A737D -> #9ea7b3, >= 6.0:1 on #24292E). */
+.astro-code span[style*="color:#6A737D"],
+.astro-code span[style*="color: #6A737D"] {
+  color: #9ea7b3 !important;
 }
 
 img {

@@ -1,6 +1,4 @@
 ---
-import Bluesky from "@/assets/icons/socials/bluesky-fill.svg";
-import Mastodon from "@/assets/icons/socials/mastodon-fill.svg";
 import ShareButton from "@/components/ShareButton.astro";
 
 interface Props {
@@ -19,21 +17,27 @@ const { canonicalUrl, locationUrl, blueskyUrl, mastodonUrl } = Astro.props;
     <ShareButton />
     <a
       href={blueskyUrl || "https://bsky.app/profile/rowan.fyi"}
-      title="rowan@fyi on Bluesky"
-      class="button share-button"
+      title="@rowan.fyi on Bluesky"
+      class="button"
       target="_blank"
-      rel="noopener"
+      rel="noopener noreferrer"
     >
-      <Bluesky /> Share/reply on Bluesky
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <use href="#icon-bluesky"></use>
+      </svg>
+      Share/reply on Bluesky
     </a>
     <a
       href={mastodonUrl || "https://mastodon.social/@rowan_m"}
       title="@rowan_m on Mastodon"
-      class="button share-button"
+      class="button"
       target="_blank"
-      rel="noopener"
+      rel="noopener noreferrer"
     >
-      <Mastodon /> Share/reply on Mastodon
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <use href="#icon-mastodon"></use>
+      </svg>
+      Share/reply on Mastodon
     </a>
   </div>
 
@@ -46,10 +50,51 @@ const { canonicalUrl, locationUrl, blueskyUrl, mastodonUrl } = Astro.props;
 </section>
 
 <script>
-  import "./social-comments/social-comments";
+  const target = document.querySelector("social-comments");
+  if (target) {
+    let loaded = false;
+    const loadWidget = () => {
+      if (loaded) return;
+      loaded = true;
+      import("./social-comments/social-comments").catch((err) => {
+        console.error("Failed to load comments widget:", err);
+      });
+    };
+
+    if (window.location.hash === "#comments" || !("IntersectionObserver" in window)) {
+      loadWidget();
+    } else {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            observer.disconnect();
+            loadWidget();
+          }
+        },
+        { rootMargin: "300px" },
+      );
+      observer.observe(target);
+
+      document.querySelectorAll('a[href="#comments"]').forEach((link) => {
+        link.addEventListener(
+          "click",
+          () => {
+            observer.disconnect();
+            loadWidget();
+          },
+          { once: true },
+        );
+      });
+    }
+  }
 </script>
 
 <style>
+  .social-comments {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 200px;
+  }
+
   .comment-actions {
     display: flex;
     flex-wrap: wrap;

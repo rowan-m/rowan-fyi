@@ -1,14 +1,14 @@
 ---
-export const prerender = true;
-
+import { getImage } from "astro:assets";
 import { type CollectionEntry, getCollection, render } from "astro:content";
 import DefaultHead from "@/components/DefaultHead.astro";
+import SocialMeta from "@/components/SocialMeta.astro";
 import DefaultBodyLayout from "@/layouts/DefaultBodyLayout.astro";
 import NewTabIcon from "@/assets/icons/new-tab.svg";
 import Comments from "@/assets/icons/comments.svg";
-
 import ShareButton from "@/components/ShareButton.astro";
 import SocialComments from "@/components/SocialComments.astro";
+import { escapeJsonLd } from "@/utils/feed";
 import { getStandardSiteDocumentUri, STANDARD_SITE_PUBLICATION_URI } from "@/utils/standard-site";
 
 interface Props {
@@ -25,9 +25,30 @@ export async function getStaticPaths() {
 
 const { post } = Astro.props;
 const { Content } = await render(post);
-const canonicalUrl = new URL(Astro.url.pathname, Astro.site).toString();
-const socialImageUrl = new URL(post.data.image?.src ?? "img/og-preview.png", Astro.site);
+const baseSite = Astro.site ?? new URL("https://rowan.fyi");
+const canonicalUrl = new URL(Astro.url.pathname, baseSite).toString();
+const embedLocation = post.data.location?.startsWith(baseSite.origin + "/")
+  ? post.data.location.slice(baseSite.origin.length)
+  : post.data.location;
 const standardSiteDocumentUri = getStandardSiteDocumentUri(post.id, post.data.pubDate, post.data.standardSiteDoc);
+
+let socialImageUrl = new URL("img/og-preview.png", baseSite);
+let socialImageWidth: number | undefined = 1548;
+let socialImageHeight: number | undefined = 810;
+let socialImageType = "image/png";
+
+if (post.data.image) {
+  const optimized = await getImage({
+    src: post.data.image,
+    width: Math.min(post.data.image.width, 1200),
+    format: "jpeg",
+    quality: 80,
+  });
+  socialImageUrl = new URL(optimized.src, baseSite);
+  socialImageWidth = typeof optimized.attributes.width === "number" ? optimized.attributes.width : undefined;
+  socialImageHeight = typeof optimized.attributes.height === "number" ? optimized.attributes.height : undefined;
+  socialImageType = "image/jpeg";
+}
 
 const articleData = {
   "@context": "https://schema.org",
@@ -40,7 +61,7 @@ const articleData = {
     {
       "@type": "Person",
       name: "Rowan Merewood",
-      url: Astro.site,
+      url: baseSite,
     },
   ],
 };
@@ -50,15 +71,20 @@ const articleData = {
 <html lang="en">
   <head>
     <DefaultHead title={post.data.title + " | rowan.fyi"} description={post.data.description} />
-    <script is:inline type="application/ld+json" set:html={JSON.stringify(articleData)}></script>
+    <script is:inline type="application/ld+json" set:html={escapeJsonLd(articleData)}></script>
     <link rel="site.standard.document" href={standardSiteDocumentUri} />
     <link rel="site.standard.publication" href={STANDARD_SITE_PUBLICATION_URI} />
-    <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site)} />
-    <meta property="og:type" content="article" />
-    <meta property="og:title" content={post.data.title} />
-    <meta property="og:description" content={post.data.description} />
-    <meta name="image" property="og:image" content={socialImageUrl} />
-    {post.data.image && post.data.imageAlt && <meta property="og:image:alt" content={post.data.imageAlt} />}
+    <SocialMeta
+      title={post.data.title}
+      description={post.data.description}
+      type="article"
+      pubDate={post.data.pubDate}
+      imageUrl={socialImageUrl}
+      imageWidth={socialImageWidth}
+      imageHeight={socialImageHeight}
+      imageType={socialImageType}
+      imageAlt={post.data.image ? post.data.imageAlt : undefined}
+    />
   </head>
   <DefaultBodyLayout>
     <style>
@@ -76,27 +102,31 @@ const articleData = {
         padding: 1rem;
       }
     </style>
-    <main class="h-entry">
+    <main id="main-content" class="h-entry">
       <h1 class="p-name">{post.data.title}</h1>
       <div class="post-meta">
-        <div class="pubdate">Published: {new Intl.DateTimeFormat("en-GB").format(post.data.pubDate)}</div>
-        <span class="dt-published" style="display: none">
-          {post.data.pubDate.toISOString()}
+        <time class="pubdate dt-published" datetime={post.data.pubDate.toISOString()}>
+          Published: {new Intl.DateTimeFormat("en-GB").format(post.data.pubDate)}
+        </time>
+        <span class="u-url" hidden>
+          {canonicalUrl}
         </span>
-        <span class="u-url" style="display: none">
-          {new URL(Astro.url.pathname, Astro.site)}
-        </span>
-        <span class="p-summary" style="display: none">
+        <span class="p-summary" hidden>
           {post.data.description}
         </span>
-        <a rel="author" class="p-author h-card" style="display: none" href={new URL(Astro.site)}> Rowan Merewood </a>
+        <a rel="author" class="p-author h-card" hidden href={baseSite}>Rowan Merewood</a>
         {post.data.location && <a href={post.data.location} target="_blank" rel="noopener" class="button">
-          <NewTabIcon /> Launch
+          <NewTabIcon aria-hidden="true" /> Launch
         </a>}
         <ShareButton />
-        <a href="#comments" class="button"> <Comments /> Comments </a>
+        <a href="#comments" class="button"> <Comments aria-hidden="true" /> Comments </a>
       </div>
-      {post.data.location && <iframe src={post.data.location} title={post.data.title}></iframe>}
+      {embedLocation && <iframe
+        src={embedLocation}
+        title={post.data.title}
+        loading="lazy"
+        referrerpolicy="strict-origin-when-cross-origin"
+      ></iframe>}
       <article class="e-content">
         <Content />
       </article>

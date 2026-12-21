@@ -1,33 +1,29 @@
 ---
-import Bluesky from "@/assets/icons/socials/bluesky-fill.svg";
-import Mastodon from "@/assets/icons/socials/mastodon-fill.svg";
-import GitHub from "@/assets/icons/socials/github-fill.svg";
-import Linkedin from "@/assets/icons/socials/linkedin-box-fill.svg";
-import Threads from "@/assets/icons/socials/threads-line.svg";
-import Rss from "@/assets/icons/rss.svg";
+interface Props {
+  label?: string;
+  class?: string;
+}
+
+const { label = "Social links", class: className } = Astro.props;
+
+const SOCIAL_LINKS = [
+  { href: "/rss.xml", label: "RSS feed", icon: "icon-rss" },
+  { href: "https://bsky.app/profile/rowan.fyi", label: "@rowan.fyi on Bluesky", icon: "icon-bluesky" },
+  { href: "https://mastodon.social/@rowan_m", label: "@rowan_m on Mastodon", icon: "icon-mastodon" },
+  { href: "https://github.com/rowan-m/", label: "rowan-m on GitHub", icon: "icon-github" },
+  { href: "https://www.threads.com/@rowan_m", label: "@rowan_m on Threads", icon: "icon-threads" },
+  { href: "https://www.linkedin.com/in/rowanmerewood/", label: "rowanmerewood on LinkedIn", icon: "icon-linkedin" },
+];
 ---
 
-<span class="socials">
-  <a href="/rss.xml" aria-label="RSS feed" title="RSS feed">
-    <Rss />
-  </a>
-  <a href="https://bsky.app/profile/rowan.fyi" aria-label="rowan@fyi on Bluesky" title="rowan@fyi on Bluesky">
-    <Bluesky />
-  </a>
-  <a href="https://mastodon.social/@rowan_m" aria-label="@rowan_m on Mastodon" title="@rowan_m on Mastodon">
-    <Mastodon />
-  </a>
-  <a href="https://github.com/rowan-m/" aria-label="rowan-m on GitHub" title="rowan-m on GitHub">
-    <GitHub />
-  </a>
-  <a href="https://www.threads.com/@rowan_m" aria-label="@rowan_m on Threads" title="@rowan_m on Threads">
-    <Threads />
-  </a>
-  <a
-    href="https://www.linkedin.com/in/rowanmerewood/"
-    aria-label="rowanmerewood on LinkedIn"
-    title="rowanmerewood on LinkedIn"
-  >
-    <Linkedin />
-  </a>
-</span>
+<nav aria-label={label} class={className}>
+  <ul class="socials">
+    {SOCIAL_LINKS.map((item) => <li>
+      <a href={item.href} aria-label={item.label} title={item.label}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <use href={`#${item.icon}`} />
+        </svg>
+      </a>
+    </li>)}
+  </ul>
+</nav>

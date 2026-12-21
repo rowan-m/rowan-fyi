@@ -3,7 +3,7 @@ FROM node:24-alpine AS build
 WORKDIR /app
 
 # Copy package files and install dependencies
-COPY package*.json ./
+COPY package*.json .npmrc ./
 RUN npm ci
 
 # Copy the rest of the application code and build
@@ -13,12 +13,13 @@ RUN npm run build
 # Stage 2: Runtime environment
 FROM node:24-alpine AS runtime
 WORKDIR /app
+ENV NODE_ENV=production
 
 # Copy package files and install production-only dependencies
-COPY package*.json ./
-RUN npm ci --omit=dev
+COPY package*.json .npmrc ./
+RUN npm ci --omit=dev --omit=peer --ignore-scripts && npm cache clean --force && rm -rf /root/.npm
 
-# Copy build outputs and server entrypoint
+# Copy build outputs, server entrypoint, and shared trailing-slash helper
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/server.mjs ./server.mjs
 COPY --from=build /app/src/utils/trailing-slash.ts ./src/utils/trailing-slash.ts

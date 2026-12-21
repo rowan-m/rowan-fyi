@@ -18,6 +18,9 @@ async function findEndpointRoutes(): Promise<string[]> {
       continue;
     }
     const rel = path.relative("src/pages", path.join(entry.parentPath, entry.name)).split(path.sep).join("/");
+    if (rel.split("/").some((seg) => seg.startsWith("_"))) {
+      continue;
+    }
     routes.push(`/${rel.replace(/\.(?:ts|js)$/, "")}`);
   }
 

@@ -1,6 +1,4 @@
 ---
-export const prerender = true;
-
 import DefaultHead from "@/components/DefaultHead.astro";
 import DefaultBodyLayout from "@/layouts/DefaultBodyLayout.astro";
 ---
@@ -11,7 +9,7 @@ import DefaultBodyLayout from "@/layouts/DefaultBodyLayout.astro";
     <DefaultHead title="404 Not found | rowan.fyi" description="There's no page on this URL." />
   </head>
   <DefaultBodyLayout>
-    <main>
+    <main id="main-content">
       <h1>404 Not found</h1>
       <p>There's no page on this URL. You can try exploring from the <a href="/">home page</a>.</p>
     </main>

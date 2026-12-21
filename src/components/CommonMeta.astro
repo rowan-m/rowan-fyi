@@ -4,6 +4,7 @@ interface Props {
 }
 
 const { viewportFit } = Astro.props;
+const baseSite = Astro.site ?? new URL("https://rowan.fyi");
 const isNotFoundPage = Astro.url.pathname === "/404" || Astro.url.pathname === "/404/";
 const viewportContent = viewportFit
   ? `width=device-width, initial-scale=1, viewport-fit=${viewportFit}`
@@ -12,7 +13,9 @@ const viewportContent = viewportFit
 
 <meta charset="utf-8" />
 <meta name="viewport" content={viewportContent} />
-{!isNotFoundPage && <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />}
+<meta name="text-scale" content="scale" />
+<meta name="referrer" content="strict-origin-when-cross-origin" />
+{!isNotFoundPage && <link rel="canonical" href={new URL(Astro.url.pathname, baseSite)} />}
 <link rel="me" href="https://bsky.app/profile/rowan.fyi" />
 <link rel="me" href="https://mastodon.social/@rowan_m" />
 <link rel="me" href="https://github.com/rowan-m/" />
@@ -22,5 +25,5 @@ const viewportContent = viewportFit
 <meta name="fediverse:creator" content="@rowan_m@mastodon.social" />
 <link rel="author" href="https://rowan.fyi" />
 <link rel="sitemap" href="/sitemap-index.xml" />
-<link rel="alternate" type="application/rss+xml" title="rowan.fyi" href={new URL("rss.xml", Astro.site)} />
+<link rel="alternate" type="application/rss+xml" title="rowan.fyi" href={new URL("rss.xml", baseSite)} />
 <link rel="webmention" href="https://webmention.io/rowan.fyi/webmention" />

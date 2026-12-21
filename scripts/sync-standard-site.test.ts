@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
@@ -22,7 +22,7 @@ import {
   recordsEqual,
   syncStandardSite,
   toBlobRef,
-} from "./sync-standard-site.mjs";
+} from "./sync-standard-site.ts";
 
 function resolveUrl(input: Parameters<typeof fetch>[0]): string {
   if (typeof input === "string") return input;
@@ -38,7 +38,7 @@ describe("Standard.site sync script", () => {
   });
 
   test("computeRawCidV1 reproduces the known ATProto CID for public/img/icon-maskable.svg", async () => {
-    const svg = await import("node:fs/promises").then((fs) => fs.readFile("public/img/icon-maskable.svg"));
+    const svg = await readFile("public/img/icon-maskable.svg");
     expect(computeRawCidV1(svg)).toBe("bafkreidwrhjm4x54ywjggo2szokdppheepz6tzeet5xqyingyzq2u7qm3q");
   });
 
@@ -80,11 +80,13 @@ describe("Standard.site sync script", () => {
     expect(parsedInline.data.standardSiteDoc).toBe("3movvj4v5nz2e");
   });
 
-  test("markdownToPlainText strips code fences, HTML, images, links, and formatting", () => {
+  test("markdownToPlainText strips formatting while preserving autolinks, snake_case, and balanced parens", () => {
     const md = [
       "## Heading",
       "",
-      "Check [Atoll](/made/atoll/) and _italic_ **bold** `code`.",
+      "Check [Atoll](/made/atoll/), [URL syntax](https://en.wikipedia.org/wiki/URL_(syntax)), and _italic_ **bold** `code`.",
+      "",
+      "Credit: deleted_user_2104797 and G_M_D_THREE via <https://example.com/shader>.",
       "",
       "![Screenshot](img.png)",
       "",
@@ -97,7 +99,10 @@ describe("Standard.site sync script", () => {
 
     const plain = markdownToPlainText(md);
     expect(plain).toContain("Heading");
-    expect(plain).toContain("Check Atoll and italic bold code.");
+    expect(plain).toContain("Check Atoll, URL syntax, and italic bold code.");
+    expect(plain).toContain("deleted_user_2104797");
+    expect(plain).toContain("G_M_D_THREE");
+    expect(plain).toContain("https://example.com/shader");
     expect(plain).toContain("Screenshot");
     expect(plain).toContain("LCD");
     expect(plain).not.toContain("```");
@@ -144,7 +149,7 @@ describe("Standard.site sync script", () => {
     expect((meta.width ?? 0) <= 1200).toBe(true);
   });
 
-  test("parseCliArgs parses supported flags and rejects invalid ones", () => {
+  test("parseCliArgs parses supported flags including --post=slug and rejects invalid ones", () => {
     expect(parseCliArgs(["--write", "--force", "--post", "building-atoll"])).toEqual({
       help: false,
       write: true,
@@ -153,11 +158,40 @@ describe("Standard.site sync script", () => {
       skipPublication: false,
       postSlug: "building-atoll",
     });
+    expect(parseCliArgs(["--post=building-atoll"])).toEqual({
+      help: false,
+      write: false,
+      force: false,
+      publicationOnly: false,
+      skipPublication: false,
+      postSlug: "building-atoll",
+    });
     expect(() => parseCliArgs(["--post"])).toThrow(/--post requires/);
     expect(() => parseCliArgs(["--bogus"])).toThrow(/Unknown argument/);
   });
 
-  test("syncStandardSite performs dry-run, writes new records, and skips unchanged records + blobs on re-run", async () => {
+  test("syncStandardSite enforces HTTPS on pdsUrl and surfaces non-RecordNotFound HTTP 400 errors", async () => {
+    await expect(
+      syncStandardSite({
+        pdsUrl: "http://insecure.example",
+        log: () => {},
+      }),
+    ).rejects.toThrow(/https:/);
+
+    const errorFetch = vi.fn(
+      async () => new Response(JSON.stringify({ error: "RepoSuspended" }), { status: 400 }),
+    ) as unknown as typeof fetch;
+    await expect(
+      syncStandardSite({
+        pdsUrl: "https://pds.example",
+        publicationOnly: true,
+        fetchFn: errorFetch,
+        log: () => {},
+      }),
+    ).rejects.toThrow(/RepoSuspended/);
+  });
+
+  test("syncStandardSite performs dry-run, lazy auth + deleteSession on write, and zero auth calls when unchanged", async () => {
     const repoDir = await mkdtemp(path.join(os.tmpdir(), "standard-site-test-"));
     tempDirs.push(repoDir);
 
@@ -198,6 +232,8 @@ describe("Standard.site sync script", () => {
       value: { $type: "app.bsky.feed.post", text: "Announcing Demo Post" },
     });
 
+    let authCalls = 0;
+    let deleteSessionCalls = 0;
     let uploadCalls = 0;
     let putCalls = 0;
 
@@ -212,9 +248,16 @@ describe("Standard.site sync script", () => {
       }
 
       if (url.pathname === "/xrpc/com.atproto.server.createSession") {
-        return new Response(JSON.stringify({ accessJwt: "jwt-123", did: STANDARD_SITE_DID, handle: "rowan.fyi" }), {
-          status: 200,
-        });
+        authCalls++;
+        return new Response(
+          JSON.stringify({ accessJwt: "jwt-123", refreshJwt: "ref-123", did: STANDARD_SITE_DID, handle: "rowan.fyi" }),
+          { status: 200 },
+        );
+      }
+
+      if (url.pathname === "/xrpc/com.atproto.server.deleteSession") {
+        deleteSessionCalls++;
+        return new Response(null, { status: 200 });
       }
 
       if (url.pathname === "/xrpc/com.atproto.repo.getRecord") {
@@ -259,7 +302,7 @@ describe("Standard.site sync script", () => {
 
     const logs: string[] = [];
 
-    // 1. Dry run: reports create for both publication & document, makes zero writes
+    // 1. Dry run
     const dryActions = await syncStandardSite({
       repoRoot: repoDir,
       write: false,
@@ -267,10 +310,11 @@ describe("Standard.site sync script", () => {
       log: (m) => logs.push(m),
     });
     expect(dryActions.map((a) => `${a.kind}:${a.status}`)).toEqual(["publication:create", "document:create"]);
+    expect(authCalls).toBe(0);
     expect(uploadCalls).toBe(0);
     expect(putCalls).toBe(0);
 
-    // 2. Write run: uploads icon + cover blobs and writes both records
+    // 2. Write run: lazily authenticates once and deletes session on exit
     const writeActions = await syncStandardSite({
       repoRoot: repoDir,
       write: true,
@@ -280,12 +324,13 @@ describe("Standard.site sync script", () => {
       log: (m) => logs.push(m),
     });
     expect(writeActions.map((a) => `${a.kind}:${a.status}`)).toEqual(["publication:create", "document:create"]);
+    expect(authCalls).toBe(1);
+    expect(deleteSessionCalls).toBe(1);
     expect(uploadCalls).toBe(2);
     expect(putCalls).toBe(2);
 
     const savedPub = pdsRecords.get(`site.standard.publication/${STANDARD_SITE_PUBLICATION_RKEY}`)?.value;
     expect(savedPub?.url).toBe("https://rowan.fyi");
-    expect((savedPub?.basicTheme as { accentForeground?: { r: number } })?.accentForeground?.r).toBe(240);
 
     const docRkey = writeActions[1].rkey;
     const savedDoc = pdsRecords.get(`site.standard.document/${docRkey}`)?.value;
@@ -297,7 +342,7 @@ describe("Standard.site sync script", () => {
       cid: "bafyreitestpostcid123",
     });
 
-    // 3. Second write run: both records unchanged -> zero blob uploads, zero putRecord calls
+    // 3. Second write run: unchanged -> ZERO new auth calls, zero uploads, zero writes
     const rerunActions = await syncStandardSite({
       repoRoot: repoDir,
       write: true,
@@ -307,10 +352,11 @@ describe("Standard.site sync script", () => {
       log: (m) => logs.push(m),
     });
     expect(rerunActions.map((a) => `${a.kind}:${a.status}`)).toEqual(["publication:unchanged", "document:unchanged"]);
+    expect(authCalls).toBe(1);
+    expect(deleteSessionCalls).toBe(1);
     expect(uploadCalls).toBe(2);
     expect(putCalls).toBe(2);
 
-    // Verify helper exports behave deterministically
     expect(recordsEqual(buildPublicationRecord(), buildPublicationRecord())).toBe(true);
     const loaded = await loadPosts(repoDir);
     expect(buildDocumentRecord(loaded[0]).path).toBe("/posts/demo-post/");

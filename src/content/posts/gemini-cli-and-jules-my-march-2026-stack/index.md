@@ -4,6 +4,7 @@ description: "Keep coding fun while learning to use AI/LLM tools that fit my wor
 pubDate: 2026-03-14
 tags: ["ai", "llm", "coding", "tools"]
 image: preview.jpg
+imageAlt: "Desktop screenshot showing Jules coding agent tasks alongside a GitHub pull request and the Fractious (deep) Mandelbrot explorer"
 blueskyUrl: https://bsky.app/profile/rowan.fyi/post/3mh2fjtio6c2b
 mastodonUrl: https://mastodon.social/@rowan_m/116229720268853615
 ---

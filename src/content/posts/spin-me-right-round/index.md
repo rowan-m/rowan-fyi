@@ -3,6 +3,7 @@ title: "Building Rotavo part 1: You spin me right r⟳und"
 pubDate: 2019-07-08
 description: How to build a touch-sensitive rotating knob web component.
 image: 0xs99uvmp539mke9v2pm.png
+imageAlt: "Building Rotavo graphic featuring avocado halves forming the letters O with horizontal and vertical arrow icons inside the pits"
 tags: ["rotavo"]
 ---
 
@@ -233,7 +234,7 @@ Ok, ok - you're underwhelmed, I should give you something interactive. Let's bri
 
 Try it for yourself here below. The slider should take the square from 0 to just under 2π (6.28) radians or a full rotation.
 
-<iframe src="https://rowan.fyi/made/building-rotavo-01/" class="glitch"></iframe>
+<iframe src="/made/building-rotavo-01/" title="Building Rotavo demo 1: basic rotating custom element" loading="lazy" class="glitch"></iframe>
 
 ## 🚧 Browser support
 
@@ -433,7 +434,7 @@ this.value = this._angle;
 
 Oh my goodness, take a breather. If you're still with me, you… you've earned this. You can reach out with your mouse or finger and just spin that square around all you like.
 
-<iframe src="https://rowan.fyi/made/building-rotavo-02/" class="glitch"></iframe>
+<iframe src="/made/building-rotavo-02/" title="Building Rotavo demo 2: touch and pointer rotation" loading="lazy" class="glitch"></iframe>
 
 ## 🚧 Oh wait… browser support
 
@@ -576,6 +577,6 @@ Now the browser knows we intend to change the `transform` property and it can op
 
 So far, we haven't put any content within our element - we've just styled the element itself. If you look at the [Rotavo app](https://bit.ly/rotavo-pwa) you'll see that the little 🥑 controls are just SVGs inside the tag. Turns out you can put any content you want inside that tag and render it. So, to finish things off for this article _(**with a huge thank you to the ever patient [Paul Kinlan](https://twitter.com/Paul_Kinlan) for lending me his face**)_ please feel free to get to know… Paul Spinlan.
 
-<iframe src="https://rowan.fyi/made/paul-spinlan/" class="glitch"></iframe>
+<iframe src="/made/paul-spinlan/" title="Paul Spinlan interactive rotating custom element demo" loading="lazy" class="glitch"></iframe>
 
 _Next time we will explore adding custom events, min/max values, and counting rotations to the element so we can build an app around it!_
