@@ -2,25 +2,59 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import cookieIcon from "./assets/cookie.png";
 ---
 
-<MetaOnlyLayout title="Cross-site form submission" description="Cross-site form submission test.">
+<MetaOnlyLayout title="Cross-site form submission" description="Cross-site form submission test (archived).">
+  <link rel="icon" href={cookieIcon.src} />
+  <style is:inline>
+    body {
+      font-family: sans-serif;
+      max-width: 72ch;
+      margin: 1rem auto;
+      padding: 0 1rem;
+    }
+
+    .archive-banner {
+      background: #fff8e1;
+      border: 1px solid #e0c36c;
+      border-left: 4px solid #b58900;
+      padding: 0.75rem 1rem;
+      margin: 1rem 0;
+    }
+
+    footer {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-top: 1.5rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid #ddd;
+      font-size: 0.9rem;
+    }
+  </style>
   <h1>Cross-site form submission</h1>
+  <p><a href="/made/samesite-sandbox/">⬅ Back to SameSite sandbox</a></p>
+  <div class="archive-banner" role="note">
+    <strong>📦 Archived demo:</strong> This test originally posted across sites to a separate Glitch host
+    (<code>crosssite-sandbox.glitch.me</code>), which has been retired. The live form submission is disabled below.
+  </div>
   <ol>
+    <li>The original form submitted a <code>POST</code> request to the separate cross-site host.</li>
+    <li>That host set cookies and redirected to <code>/redirected.html</code>.</li>
     <li>
-      This form will submit with a <tt>POST</tt> request to
-      <tt>https://rowan.fyi/made/crosssite-sandbox/</tt>
-    </li>
-    <li>
-      <tt>https://rowan.fyi/made/crosssite-sandbox/</tt> will set cookies then redirect to <tt>/redirected.html</tt>
-    </li>
-    <li>
-      <tt>/redirected.html</tt> should see a request header with
-      <tt>cookie: name=value</tt>
+      <code>/redirected.html</code> then inspected whether the request header included <code>cookie: name=value</code>.
     </li>
   </ol>
-  <p>Open up DevTools on the Network tab. You probably want "Preserve log" checked to see the series of requests.</p>
-  <form method="post" action="https://rowan.fyi/made/crosssite-sandbox">
-    <button type="submit">Submit</button>
-  </form>
+  <p>
+    When running a live equivalent across two distinct sites, open DevTools on the Network tab with "Preserve log"
+    checked to inspect the redirect chain.
+  </p>
+  <button type="button" disabled>Submit (archived — cross-site host retired)</button>
+  <footer>
+    <a href="https://rowan.fyi">🌐 rowan.fyi</a>
+    <a href="https://bsky.app/profile/rowan.fyi">🦋 @rowan.fyi</a>
+    <a href="https://mastodon.social/@rowan_m">🦣 @rowan_m@mastodon.social</a>
+    <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/samesite-sandbox">🐙 Code on GitHub</a>
+  </footer>
 </MetaOnlyLayout>

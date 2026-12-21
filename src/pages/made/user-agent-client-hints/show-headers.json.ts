@@ -15,6 +15,7 @@ export const GET: APIRoute = ({ request }) => {
       status: 200,
       headers: {
         "Content-Type": "application/json",
+        "Cache-Control": "no-store",
       },
     },
   );

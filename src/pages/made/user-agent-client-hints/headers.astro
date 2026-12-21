@@ -2,112 +2,24 @@
 export const prerender = false;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
-import eyesIcon from "./assets/eyes_1f440.png";
+import UachLayout from "./_UachLayout.astro";
 import { buildAcceptChHeader } from "./_uach";
 
 const { acceptCh, displayHeader } = buildAcceptChHeader(Astro.url.searchParams, ["save-data", "ch-save-data"]);
 if (acceptCh !== null) {
   Astro.response.headers.set("Accept-CH", acceptCh);
-  Astro.response.headers.set("Set-Cookie", "abc=123; SameSite=Lax; Secure");
 }
+Astro.response.headers.set("Cache-Control", "no-store");
 ---
 
 <MetaOnlyLayout title="User-Agent 👀 Client Hints" description="User-Agent 👀 Client Hints">
-  <link id="favicon" rel="icon" href={eyesIcon.src} type="image/x-icon" />
-  <style is:inline>
-    body {
-      font-family: sans-serif;
-      font-weight: 300;
-      margin: 0;
-      padding: 0;
-      color: hsl(300, 24%, 30%);
-    }
-
-    h1,
-    h2,
-    nav {
-      font-size: 1.1rem;
-      font-weight: 400;
-      padding: 0.5rem;
-      margin: 0;
-      background: hsl(300, 24%, 95%);
-    }
-
-    h2 {
-      border-top: 1px hsl(300, 24%, 55%) solid;
-    }
-
-    details {
-      font-style: italic;
-      font-size: 0.8rem;
-      font-weight: 200;
-    }
-
-    pre,
-    code {
-      font-family: monospace;
-      font-weight: 700;
-      color: #444;
-    }
-
-    pre {
-      overflow: auto;
-      white-space: pre-wrap;
-      word-break: keep-all;
-      padding: 0.8rem;
-      margin: 0;
-      background: oldlace;
-    }
-
-    label {
-      display: inline-block;
-      margin: 0.4rem;
-      padding: 0.4rem;
-      background: oldlace;
-    }
-
-    fieldset {
-      border: 2px hsl(300, 24%, 55%) ridge;
-    }
-
-    div {
-      display: inline-block;
-      margin: 0.3rem 0.15rem 0.3rem 0.15rem;
-      padding: 0.3rem 0.6rem 0.3rem 0.1rem;
-    }
-
-    button {
-      margin: 1rem;
-      padding: 0.5rem;
-      border: 1px hsl(300, 24%, 55%) solid;
-      border-radius: 2px;
-      background: linear-gradient(hsl(300, 24%, 95%), hsl(300, 24%, 90%));
-      color: hsl(300, 24%, 20%);
-    }
-
-    a {
-      color: hsl(300, 24%, 50%);
-      font-weight: 500;
-    }
-
-    footer {
-      padding-left: 1rem;
-    }
-  </style>
-  <header>
-    <h1>User-Agent 👀 Client Hints</h1>
-    <nav>
-      <a href="/made/user-agent-client-hints/">[via JavaScript]</a>
-      <a href="/made/user-agent-client-hints/headers/">[via headers]</a>
-    </nav>
-  </header>
-  <main>
+  <UachLayout>
     <h2>[Response] Server asked for:</h2>
-    <pre class="response" disabled>{displayHeader}</pre>
+    <pre class="response">{displayHeader}</pre>
     <h2>[Subsequent Request] Client sent:</h2>
-    <pre class="request" disabled>[…]</pre>
+    <pre class="request">[…]</pre>
     <h2>[For comparison] User-Agent:</h2>
-    <pre class="user-agent" disabled>[…]</pre>
+    <pre class="user-agent">[…]</pre>
     <h2>Server should ask for:</h2>
     <form method="get" action="/made/user-agent-client-hints/headers/">
       <fieldset class="hints">
@@ -160,47 +72,55 @@ if (acceptCh !== null) {
       </label>
       <button type="submit">🔄 Send</button>
     </form>
-  </main>
-  <footer>
-    <p>
-      *️⃣ Requires Chrome 84 or equivalent.<br /> 📃 Read the proposal at
-      <a href="https://github.com/WICG/ua-client-hints">github.com/WICG/ua-client-hints</a><br /> 💻
-      <a href="https://glitch.com/edit/#!/user-agent-client-hints?path=public%2Findex.html">See the demo code</a>.
+    <p slot="footer-note">
+      *️⃣ Requires Chromium 84+ or equivalent.<br /> 📃 Read the proposal at
+      <a href="https://github.com/WICG/ua-client-hints">github.com/WICG/ua-client-hints</a>.
     </p>
-  </footer>
-  <script is:inline>
-    "use strict";
-
-    const activeHeaders = new URLSearchParams(document.location.search);
-    for (const header of activeHeaders.values()) {
-      const checkbox = document.querySelector(`input[value=${header}]`);
-      if (checkbox) {
+  </UachLayout>
+  <script>
+    const activeValues = new Set(new URLSearchParams(window.location.search).values());
+    for (const checkbox of document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
+      if (activeValues.has(checkbox.value)) {
         checkbox.checked = true;
       }
     }
 
-    const availHints = document.querySelector(".hints");
-    const headerToggle = document.querySelector("#noheader");
+    const availHints = document.querySelector<HTMLFieldSetElement>(".hints");
+    const headerToggle = document.querySelector<HTMLInputElement>("#noheader");
 
     function toggleHeader() {
-      availHints.disabled = Boolean(headerToggle.checked);
+      if (availHints && headerToggle) {
+        availHints.disabled = Boolean(headerToggle.checked);
+      }
     }
 
     toggleHeader();
-    headerToggle.addEventListener("change", toggleHeader);
+    headerToggle?.addEventListener("change", toggleHeader);
 
-    fetch("/made/user-agent-client-hints/show-headers.json" + document.location.search).then((res) => {
-      if (res.status === 200) {
-        res.json().then((data) => {
-          let secChText = "";
+    interface ShowHeadersResponse {
+      "Sec-CH-UA"?: Record<string, string>;
+      "User-Agent"?: string;
+    }
 
-          for (const header in data["Sec-CH-UA"]) {
-            secChText += `${header}: ${data["Sec-CH-UA"][header]}\n`;
-          }
-
-          document.querySelector(".request").textContent = secChText;
-          document.querySelector(".user-agent").textContent = data["User-Agent"];
-        });
-      }
-    });
-  </script></MetaOnlyLayout>
+    fetch(`/made/user-agent-client-hints/show-headers.json${window.location.search}`)
+      .then((res) => (res.ok ? (res.json() as Promise<ShowHeadersResponse>) : null))
+      .then((data) => {
+        if (!data) return;
+        const secChLines = Object.entries(data["Sec-CH-UA"] ?? {}).map(([header, value]) => `${header}: ${value}`);
+        const requestEl = document.querySelector<HTMLElement>(".request");
+        const userAgentEl = document.querySelector<HTMLElement>(".user-agent");
+        if (requestEl) {
+          requestEl.textContent = secChLines.length > 0 ? secChLines.join("\n") : "[no Sec-CH-UA headers sent]";
+        }
+        if (userAgentEl) {
+          userAgentEl.textContent = data["User-Agent"] ?? "[not sent]";
+        }
+      })
+      .catch(() => {
+        const requestEl = document.querySelector<HTMLElement>(".request");
+        if (requestEl) {
+          requestEl.textContent = "[failed to load request headers]";
+        }
+      });
+  </script>
+</MetaOnlyLayout>

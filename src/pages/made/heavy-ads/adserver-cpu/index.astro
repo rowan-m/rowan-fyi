@@ -7,10 +7,9 @@ export const prerender = true;
   <head>
     <meta charset="utf-8" />
     <title>Heavy CPU Advertisement</title>
-    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link id="favicon" rel="icon" href="data:" type="image/x-icon" />
-    <meta name="Description" content="Heavy CPU Ad" />
+    <meta name="description" content="Heavy CPU Ad" />
     <style is:inline>
       body {
         font-family: sans-serif;
@@ -56,36 +55,12 @@ export const prerender = true;
       <p>Seconds: <span class="seconds">0</span></p>
       <p>Hashes generated: <span class="hashes">0</span></p>
       <div class="bad-anim"></div>
-      <p>Recent hash: <tt class="hash"></tt></p>
+      <p>Recent hash: <code class="hash"></code></p>
     </main>
-    <script is:inline src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/3.1.9-1/core.js"></script>
-    <script is:inline src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/3.1.9-1/md5.min.js"></script>
-    <script is:inline>
-      "use strict";
+    <script>
+      import { computeCpuBurnHash, setupInterventionReporting } from "../_helpers";
 
-      async function sendReports(reports) {
-        for (const report of reports) {
-          // Process the reports for your own logging, this demo just sends the JSON to the parent for display
-          window.parent.postMessage(JSON.stringify(report, null, 2), "/");
-          // Only use a beacon request to send reports, not a fetch or equivalent
-          // You can look at the Network Trace to see what appears in this beacon request
-          // This is purely for DevTools viewing, the demo does not make use of it
-          navigator.sendBeacon("/made/heavy-ads/", report);
-        }
-      }
-
-      const observer = new ReportingObserver(
-        (reports) => {
-          sendReports(reports);
-        },
-        { buffered: true },
-      );
-      observer.observe();
-
-      window.addEventListener("pagehide", () => {
-        const reports = observer.takeRecords();
-        sendReports(reports);
-      });
+      setupInterventionReporting();
 
       const NUM_PARALLEL_HASHERS = 40;
       let seed = "starting seed for hash";
@@ -94,20 +69,31 @@ export const prerender = true;
       let anim = 0;
       let direction = 1;
 
+      const hashesEl = document.querySelector<HTMLElement>(".hashes");
+      const hashEl = document.querySelector<HTMLElement>(".hash");
+      const secondsEl = document.querySelector<HTMLElement>(".seconds");
+      const badAnimEl = document.querySelector<HTMLElement>(".bad-anim");
+      const mainEl = document.querySelector<HTMLElement>("main");
+      const paragraphs = document.querySelectorAll<HTMLElement>("p");
+
       function doHash() {
-        seed = CryptoJS.MD5(seed);
+        seed = computeCpuBurnHash(seed);
         setTimeout(doHash, 0);
-        document.querySelector(".hashes").textContent = ++hashes;
-        document.querySelector(".hash").textContent = seed;
-        document.querySelector(".seconds").textContent = Math.floor((Date.now() - start) / 1000);
+        hashes += 1;
+        if (hashesEl) hashesEl.textContent = String(hashes);
+        if (hashEl) hashEl.textContent = seed;
+        if (secondsEl) secondsEl.textContent = String(Math.floor((Date.now() - start) / 1000));
+
         // These are intentionally bad, expensive animations to trigger paint and layout
-        // Don't judge me
-        document.querySelector(".bad-anim").style.height = `${10 + anim * 0.0001}px`;
-        document.querySelector(".bad-anim").style.width = `${10 + anim * 0.01}px`;
-        document.querySelector(".bad-anim").style.border =
-          `${1 + anim * 0.001}px solid hsl(${(anim * 0.01) % 360}, 100%, 50%)`;
-        document.querySelector("main").style.margin = `${anim * 0.00002}px`;
-        document.querySelectorAll("p").forEach((p) => {
+        if (badAnimEl) {
+          badAnimEl.style.height = `${10 + anim * 0.0001}px`;
+          badAnimEl.style.width = `${10 + anim * 0.01}px`;
+          badAnimEl.style.border = `${1 + anim * 0.001}px solid hsl(${(anim * 0.01) % 360}, 100%, 50%)`;
+        }
+        if (mainEl) {
+          mainEl.style.margin = `${anim * 0.00002}px`;
+        }
+        paragraphs.forEach((p) => {
           p.style.paddingTop = `${anim * 0.00001}px`;
         });
 

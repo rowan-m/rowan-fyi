@@ -1,104 +1,105 @@
 ---
 export const prerender = true;
-import previewImg from "./preview.png";
+
+import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 ---
 
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <title>Heavy Ad Intervention ⚖️ demo</title>
-    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link id="favicon" rel="icon" href="data:" type="image/x-icon" />
-    <meta name="Description" content="Demonstrate the Heavy Ad Intervention ⚖️ in Chrome" />
-    <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site ?? "https://rowan.fyi")} />
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content="Heavy Ad Intervention ⚖️ demo" />
-    <meta property="og:description" content="Demonstrate the Heavy Ad Intervention ⚖️ in Chrome" />
-    <meta name="image" property="og:image" content={new URL(previewImg.src, Astro.site ?? "https://rowan.fyi")} />
-    <meta property="og:image:width" content={String(previewImg.width)} />
-    <meta property="og:image:height" content={String(previewImg.height)} />
-    <style is:inline>
-      * {
-        box-sizing: border-box;
-      }
+<MetaOnlyLayout
+  title="Heavy Ad Intervention ⚖️ demo"
+  description="Demonstrate the Heavy Ad Intervention ⚖️ in Chrome"
+  pubDate="2020-04-22"
+>
+  <link id="favicon" rel="icon" href="data:" type="image/x-icon" />
+  <style is:inline>
+    * {
+      box-sizing: border-box;
+    }
 
-      body {
-        font-family: sans-serif;
-        margin: 1rem;
-      }
+    body {
+      font-family: sans-serif;
+      margin: 1rem;
+    }
 
-      h1 {
-        font-size: 1.2rem;
-      }
+    h1 {
+      font-size: 1.2rem;
+    }
 
-      button,
-      fieldset,
-      h1,
-      iframe,
-      p,
-      pre {
-        margin: 0.25rem;
-        max-width: 600px;
-      }
+    button,
+    fieldset,
+    h1,
+    iframe,
+    p,
+    pre {
+      margin: 0.25rem;
+      max-width: 600px;
+    }
 
-      pre {
-        padding: 1rem;
-        overflow: scroll;
-      }
+    pre {
+      padding: 1rem;
+      overflow: scroll;
+    }
 
-      iframe {
-        overflow: hidden;
-      }
+    iframe {
+      overflow: hidden;
+    }
 
-      iframe,
-      pre {
-        width: 100%;
-        height: 30vh;
-        max-height: 40rem;
-        border: 2px inset #ddd;
-      }
-    </style>
-    <meta property="article:published_time" content="2020-04-22" />
-  </head>
-  <body>
-    <header>
-      <h1>Heavy Ad Intervention ⚖️ demo</h1>
-      <p>
-        Trigger a
-        <a href="https://developers.google.com/web/updates/2020/05/heavy-ad-interventions">Heavy Ad Intervention</a>
-        in Chrome.
-      </p>
-      <form method="get" action="/made/heavy-ads/">
-        <fieldset>
-          <legend>Load heavy ad example content</legend>
-          <button name="ad" value="/made/heavy-ads/adserver-empty/" type="submit">⏮️ Reset</button>
-          <button name="ad" value="/made/heavy-ads/adserver-cpu/" type="submit">▶️ CPU</button>
-          <button name="ad" value="/made/heavy-ads/adserver-network/" type="submit">▶️ Network</button>
-          <input name="n" value="" type="hidden" class="nocache" />
-        </fieldset>
-      </form>
-      <form method="get" action="/made/heavy-ads/">
-        <fieldset>
-          <legend>Load custom ad content</legend>
-          <label for="site">URL: </label>
-          <input name="site" type="text" id="site" />
-          <button type="submit">🔀 Load</button>
-          <input name="n" value="" type="hidden" class="nocache" />
-        </fieldset>
-      </form>
-    </header>
-    <main class="ad-area"></main>
-    <footer>
-      <p>
-        📝 <b>Note:</b> For repeated testing against the same ad you may need to close the tab and clear your browsing
-        data.
-      </p>
-      <p>
-        <a href="https://glitch.com/edit/#!/heavy-ads">💻 <b>Code</b> for this demo</a>
-      </p>
-    </footer>
-    <script is:inline src="/made/heavy-ads/adsrules/ad-m.js"></script>
-  </body>
-</html>
+    iframe,
+    pre {
+      width: 100%;
+      height: 30vh;
+      max-height: 40rem;
+      border: 2px inset #ddd;
+    }
+
+    .site-footer {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-top: 1rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid #ddd;
+      max-width: 600px;
+      font-size: 0.9rem;
+    }
+  </style>
+  <header>
+    <h1>Heavy Ad Intervention ⚖️ demo</h1>
+    <p>
+      Trigger a
+      <a href="https://developer.chrome.com/blog/heavy-ad-interventions/">Heavy Ad Intervention</a>
+      in Chrome.
+    </p>
+    <form method="get" action="/made/heavy-ads/">
+      <fieldset>
+        <legend>Load heavy ad example content</legend>
+        <button name="ad" value="/made/heavy-ads/adserver-empty/" type="submit">⏮️ Reset</button>
+        <button name="ad" value="/made/heavy-ads/adserver-cpu/" type="submit">▶️ CPU</button>
+        <button name="ad" value="/made/heavy-ads/adserver-network/" type="submit">▶️ Network</button>
+        <input name="n" value="" type="hidden" class="nocache" />
+      </fieldset>
+    </form>
+    <form method="get" action="/made/heavy-ads/">
+      <fieldset>
+        <legend>Load custom ad content</legend>
+        <label for="site">HTTPS URL: </label>
+        <input name="site" type="url" id="site" placeholder="https://example.com" />
+        <button type="submit">🔀 Load</button>
+        <input name="n" value="" type="hidden" class="nocache" />
+      </fieldset>
+    </form>
+  </header>
+  <main class="ad-area"></main>
+  <footer>
+    <p>
+      📝 <b>Note:</b> For repeated testing against the same ad you may need to close the tab and clear your browsing
+      data.
+    </p>
+    <nav class="site-footer" aria-label="Site links">
+      <a href="https://rowan.fyi">🌐 rowan.fyi</a>
+      <a href="https://bsky.app/profile/rowan.fyi">🦋 @rowan.fyi</a>
+      <a href="https://mastodon.social/@rowan_m">🦣 @rowan_m@mastodon.social</a>
+      <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/heavy-ads">🐙 Code on GitHub</a>
+    </nav>
+  </footer>
+  <script is:inline src="/made/heavy-ads/adsrules/ad-m.js"></script>
+</MetaOnlyLayout>
