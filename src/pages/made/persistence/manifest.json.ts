@@ -1,4 +1,6 @@
 import type { APIRoute } from "astro";
+import icon192 from "./assets/icon-192x192.png";
+import icon512 from "./assets/icon-512x512.png";
 
 export const prerender = true;
 
@@ -7,18 +9,19 @@ export const GET: APIRoute = () => {
     name: "Persistence of Memory",
     short_name: "Persistence",
     start_url: "/made/persistence/",
+    scope: "/made/persistence/",
     icons: [
       {
-        src: "/made/persistence/assets/android-chrome-192x192.png",
-        sizes: "192x192",
+        src: icon192.src,
+        sizes: `${icon192.width}x${icon192.height}`,
         type: "image/png",
-        purpose: "any maskable",
+        purpose: "any",
       },
       {
-        src: "/made/persistence/assets/android-chrome-512x512.png",
-        sizes: "512x512",
+        src: icon512.src,
+        sizes: `${icon512.width}x${icon512.height}`,
         type: "image/png",
-        purpose: "any maskable",
+        purpose: "any",
       },
     ],
     theme_color: "#e0ebeb",

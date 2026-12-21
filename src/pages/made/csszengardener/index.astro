@@ -2,9 +2,23 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+
+const tiles = Array.from({ length: 16 }, (_, i) => String(i + 1).padStart(2, "0"));
+const directions = [
+  { key: "north", label: "Rake northwards" },
+  { key: "east", label: "Rake eastwards" },
+  { key: "south", label: "Rake southwards" },
+  { key: "west", label: "Rake westwards" },
+] as const;
 ---
 
 <MetaOnlyLayout title="CSS Zen Gardener" description="Rake in peace with a pure CSS Zen garden." pubDate="2019-01-20">
+  <link
+    slot="head"
+    rel="icon"
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪴</text></svg>"
+  />
+
   <style is:inline>
     * {
       font-family: cursive;
@@ -12,21 +26,28 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       color: saddlebrown;
     }
 
+    body {
+      margin: 1rem;
+    }
+
+    main {
+      margin-block: 1rem;
+    }
+
     form {
       position: relative;
-      display: inline-block;
+      display: grid;
+      grid-template-columns: repeat(4, 20vmin);
+      gap: 0.5vmin;
       padding: 0;
-      left: 8vmin;
-      width: 84vmin;
+      margin: 0 auto;
+      width: fit-content;
     }
 
     .texture {
       position: absolute;
       z-index: -3;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
+      inset: 0;
       background: cornsilk;
     }
 
@@ -38,7 +59,7 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       margin: 0;
       padding: 0;
       overflow: hidden;
-      display: inline-grid;
+      display: grid;
       grid-template-rows: 2fr 3fr 2fr;
       grid-template-areas:
         "north north"
@@ -63,6 +84,7 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
     }
 
     .raked {
+      display: block;
       position: absolute;
       top: -5%;
       left: -5%;
@@ -83,6 +105,13 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
         z-index 0s;
       z-index: -1;
       opacity: 1;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .raked,
+      :checked ~ .raked {
+        transition: none;
+      }
     }
 
     .north ~ .raked {
@@ -126,6 +155,13 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       text-indent: 100%;
       white-space: nowrap;
       font-size: 0;
+      cursor: pointer;
+    }
+
+    .sand label:has(input:focus-visible) {
+      outline: 3px solid saddlebrown;
+      outline-offset: -3px;
+      z-index: 2;
     }
 
     .sand input {
@@ -133,315 +169,49 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
       padding: 0;
       margin: 0;
     }
+
+    footer {
+      margin-top: 2rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.75rem 1.25rem;
+      font-size: 0.9rem;
+    }
+
+    footer a:focus-visible {
+      outline: 2px solid saddlebrown;
+      outline-offset: 2px;
+    }
   </style>
-  <h1>CSS Zen Gardener</h1>
-  <p>Rake in peace.</p>
-  <p>Get the <a href="https://glitch.com/edit/#!/csszengardener?path=index.html">dirty, dirty code</a>.</p>
 
-  <form method="get" action="/">
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="direction01" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction01" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction01" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction01" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
+  <header>
+    <h1>CSS Zen Gardener</h1>
+    <p>Rake in peace.</p>
+  </header>
 
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="direction02" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction02" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction02" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction02" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
+  <main>
+    <form>
+      {tiles.map((tile) => <div class="sand">
+        {directions.map((dir) => <label class={dir.key}>
+          {dir.label}
+          <input class={dir.key} type="radio" name={`direction${tile}`} value={dir.key} />
+          <span class="raked" />
+        </label>)}
+      </div>)}
+      <div class="texture"></div>
+    </form>
+  </main>
 
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="direction03" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction03" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction03" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction03" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
-
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="direction04" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction04" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction04" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction04" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
-
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="direction05" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction05" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction05" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction05" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
-
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="directio06" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction06" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction06" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction06" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
-
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="direction07" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction07" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction07" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction07" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
-
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="direction08" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction08" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction08" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction08" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
-
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="direction09" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction09" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction09" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction09" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
-
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="direction10" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction10" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction10" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction10" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
-
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="direction11" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction11" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction11" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction11" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
-
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="direction12" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction12" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction12" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction12" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
-
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="direction13" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction13" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction13" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction13" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
-
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="direction14" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction14" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction14" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction14" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
-
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="direction15" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction15" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction15" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction15" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
-
-    <div class="sand">
-      <label class="north">Rake northwards
-        <input class="north" type="radio" name="direction16" value="north" />
-        <div class="raked"></div>
-      </label>
-      <label class="east">Rake eastwards
-        <input class="east" type="radio" name="direction16" value="east" />
-        <div class="raked"></div>
-      </label>
-      <label class="south">Rake southwards
-        <input class="south" type="radio" name="direction16" value="south" />
-        <div class="raked"></div>
-      </label>
-      <label class="west">Rake westwards
-        <input class="west" type="radio" name="direction16" value="west" />
-        <div class="raked"></div>
-      </label>
-    </div>
-    <div class="texture"></div>
-  </form>
+  <footer>
+    <a href="https://rowan.fyi/">🌐 rowan.fyi</a>
+    <a href="https://bsky.app/profile/rowan.fyi" target="_blank" rel="noopener">🦋 @rowan.fyi</a>
+    <a href="https://mastodon.social/@rowan_m" target="_blank" rel="noopener">🦣 @rowan_m@mastodon.social</a>
+    <a
+      href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/csszengardener"
+      target="_blank"
+      rel="noopener"
+      >🐙 Code on GitHub</a
+    >
+  </footer>
 </MetaOnlyLayout>

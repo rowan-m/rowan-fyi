@@ -1,3 +1,15 @@
+:root {
+  color-scheme: light dark;
+}
+
+:root[data-theme="day"] {
+  color-scheme: light;
+}
+
+:root[data-theme="night"] {
+  color-scheme: dark;
+}
+
 * {
   margin: 0;
   padding: 0;
@@ -7,19 +19,23 @@
 body {
   font-family: sans-serif;
   margin: 1vmin;
+  background: light-dark(hsl(180, 22%, 90%), hsl(180, 10%, 10%));
+  color: light-dark(hsl(30, 75%, 25%), hsl(30, 25%, 78%));
 }
 
 header,
 footer {
-  width: 98vmin;
+  width: min(98vmin, 56rem);
   margin: auto;
   text-align: center;
-  font-size: 1.2rem;
+  font-size: 1.05rem;
   font-weight: lighter;
+  color: light-dark(hsl(30, 75%, 25%), hsl(30, 25%, 78%));
 }
 
 footer {
-  margin-top: 5vmin;
+  margin-top: 4vmin;
+  padding-bottom: 1rem;
 }
 
 .iframe header,
@@ -28,14 +44,46 @@ footer {
 }
 
 h1 {
-  font-size: 1.2rem;
+  font-size: 1.25rem;
   font-weight: lighter;
   margin-bottom: 0.5rem;
 }
 
-nav > a {
-  display: inline-block;
-  margin: 1vmin 2vmin 5vmin 1vmin;
+a,
+a:visited {
+  color: light-dark(hsl(30, 75%, 25%), hsl(30, 30%, 80%));
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 3px solid light-dark(hsl(30, 75%, 30%), hsl(156, 90%, 60%));
+  outline-offset: 2px;
+}
+
+footer nav {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.footer-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.6rem 1.25rem;
+}
+
+.theme-toggle {
+  font: inherit;
+  font-size: 0.95rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  cursor: pointer;
+  color: light-dark(hsl(30, 75%, 25%), hsl(30, 25%, 88%));
+  background: light-dark(hsl(30, 75%, 93%), hsl(30, 15%, 18%));
+  border: 2px solid light-dark(hsl(30, 75%, 35%), hsl(30, 25%, 60%));
 }
 
 .start {
@@ -50,12 +98,18 @@ nav > a {
   right: 0;
   width: 45vmin;
   font-size: 1.2rem;
-  font-weight: lighter;
+  font-weight: 500;
   border-radius: 4px;
   z-index: 100;
+  cursor: pointer;
+  color: light-dark(hsl(30, 75%, 25%), hsl(30, 25%, 90%));
+  border: 2px solid light-dark(hsl(30, 75%, 30%), hsl(30, 25%, 68%));
+  background: light-dark(hsl(30, 75%, 93%), hsl(30, 15%, 18%));
+  box-shadow: 0.5vmin 0.5vmin 2vmin rgba(0, 0, 0, 0.75);
 }
 
 .watch {
+  position: relative;
   width: 93vmin;
   height: 98vmin;
   margin: auto;
@@ -66,6 +120,8 @@ nav > a {
   width: 20vmin;
   margin: auto;
   border-radius: 40%;
+  background: light-dark(#e6994c, hsl(30, 10%, 30%));
+  border: 2px solid light-dark(hsl(30, 75%, 50%), hsl(30, 10%, 10%));
 }
 
 .casing {
@@ -73,6 +129,11 @@ nav > a {
   height: 93vmin;
   padding: 5vmin;
   border-radius: 50%;
+  background: light-dark(
+    radial-gradient(circle, hsl(30, 75%, 50%), hsl(30, 75%, 50%) 65%, hsl(30, 75%, 70%) 75%, hsl(30, 75%, 50%) 75%),
+    radial-gradient(circle, hsl(30, 10%, 20%), hsl(30, 10%, 30%) 65%, hsl(30, 10%, 20%) 75%, hsl(30, 10%, 20%) 75%)
+  );
+  border: 2px solid light-dark(hsl(30, 75%, 50%), hsl(30, 10%, 10%));
 }
 
 .face {
@@ -81,9 +142,40 @@ nav > a {
   width: 100%;
   height: 100%;
   contain: layout paint style;
+  background: light-dark(hsl(30, 75%, 93%), hsl(30, 20%, 15%));
+  border: 2px solid light-dark(hsl(30, 75%, 50%), hsl(30, 10%, 20%));
 }
 
-/* SVG styles */
+.fallback-banner {
+  position: absolute;
+  inset: 12%;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  text-align: center;
+  border-radius: 1rem;
+  background: light-dark(hsl(30, 75%, 96%), hsl(30, 15%, 16%));
+  border: 2px solid light-dark(hsl(30, 75%, 35%), hsl(30, 25%, 60%));
+  color: light-dark(hsl(30, 75%, 22%), hsl(30, 25%, 90%));
+}
+
+.fallback-banner p {
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+.fallback-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem 1.25rem;
+}
+
+/* SVG / WebGPU dial numbers */
 .hour-numbers {
   width: 100%;
   margin-top: 0.5vmin;
@@ -95,64 +187,17 @@ nav > a {
   top: 50%;
   left: 50%;
   transform-origin: 0 40vmin;
+  transform: rotate(calc(var(--i) * 30deg)) translateX(-50%);
   font-family: serif;
   font-size: 8vmin;
   width: 8vmin;
   height: 8vmin;
   font-weight: bold;
-}
-
-.num-1 {
-  transform: rotate(30deg) translateX(-50%);
-}
-
-.num-2 {
-  transform: rotate(60deg) translateX(-50%);
-}
-
-.num-3 {
-  transform: rotate(90deg) translateX(-50%);
-}
-
-.num-4 {
-  transform: rotate(120deg) translateX(-50%);
-}
-
-.num-5 {
-  transform: rotate(150deg) translateX(-50%);
-}
-
-.num-6 {
-  transform: rotate(180deg) translateX(-50%);
-}
-
-.num-7 {
-  transform: rotate(210deg) translateX(-50%);
-}
-
-.num-8 {
-  transform: rotate(240deg) translateX(-50%);
-}
-
-.num-9 {
-  transform: rotate(270deg) translateX(-50%);
-}
-
-.num-10 {
-  transform: rotate(300deg) translateX(-50%);
-}
-
-.num-11 {
-  transform: rotate(330deg) translateX(-50%);
-}
-
-.num-12 {
-  transform: translateX(-50%);
+  color: light-dark(#333, hsl(156, 90%, 60%));
 }
 
 .hour-num > span {
   display: block;
-  will-change: transform;
 }
 
 svg.watch-hands,
@@ -170,5 +215,15 @@ canvas.watch-hands {
   stroke-linecap: round;
   stroke-linejoin: round;
   transform-origin: 50% 50%;
-  will-change: transform;
+}
+
+.second-hand {
+  fill: light-dark(#e99, hsl(156, 90%, 55%));
+  stroke: light-dark(#e66, hsl(156, 90%, 35%));
+}
+
+.minute-hand,
+.hour-hand {
+  fill: light-dark(#999, hsl(156, 90%, 75%));
+  stroke: light-dark(#666, hsl(156, 90%, 35%));
 }

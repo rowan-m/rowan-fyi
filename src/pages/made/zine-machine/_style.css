@@ -9,6 +9,19 @@
 
 body {
   font-family: sans-serif;
+  color: #111;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 h1,
@@ -28,7 +41,7 @@ h3,
   font-size: 140%;
   font-weight: normal;
   margin: 0.2rem 0 0 0;
-  padding: 0.2rem 0 0.2rem;
+  padding: 0.2rem 0;
 }
 
 th {
@@ -48,7 +61,7 @@ ul {
   list-style: none;
 }
 
-.zine-li:before {
+.zine-li::before {
   content: "\21D2";
   margin-left: -20px;
   margin-right: 10px;
@@ -60,11 +73,28 @@ ul {
   color: #073763;
 }
 
+a:focus-visible,
+button:focus-visible {
+  outline: 3px solid #741b47;
+  outline-offset: 2px;
+}
+
+pre.astro-code {
+  margin: 0.4rem 0;
+  padding: 0.5rem;
+  border: 1px solid #d0d7de;
+  border-radius: 4px;
+  overflow-x: auto;
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+
 .captioned-img {
   object-fit: contain;
   max-height: 100%;
   max-width: 100%;
-  padding: 0 2rem 0 2rem;
+  height: auto;
+  padding: 0 2rem;
 }
 
 figcaption {
@@ -73,28 +103,43 @@ figcaption {
   font-style: italic;
   background: #c9daf8;
   color: #073763;
-  margin: 0 1rem 0 1rem;
+  margin: 0 1rem;
+  padding: 0.15rem 0.25rem;
 }
 
 .full-img {
   object-fit: contain;
   max-height: 100%;
   max-width: 100%;
+  height: auto;
   padding: 1rem;
 }
 
 .mini-img {
   max-width: 10rem;
-}
-
-.glitchButton {
-  float: left;
-  padding: 1rem 0.5rem 0 0.5rem;
+  width: 100%;
+  height: auto;
 }
 
 .cc-licence {
   float: right;
-  margin: 1rem 0.5rem 0 0.5rem;
+  margin: 0.5rem 0.25rem 0.25rem 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid #073763;
+  border-radius: 3px;
+  text-decoration: none;
+  font-size: 0.75rem;
+  font-weight: bold;
+}
+
+.zine-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.6rem;
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
 }
 
 /* Any styles that you **only** want to appear on a device should go in here! */
@@ -115,6 +160,16 @@ figcaption {
 
   .zine-page {
     margin-top: 10px;
+  }
+
+  .zine-li {
+    margin-block: 0.45rem;
+  }
+
+  .zine-li .zine-link {
+    display: inline-block;
+    padding: 0.3rem 0.4rem;
+    line-height: 1.4;
   }
 }
 
@@ -141,44 +196,50 @@ figcaption {
 
   h1,
   h2 {
-    font-size: 140% !important;
+    font-size: 140%;
   }
 
   h3,
   .subhead {
-    font-size: 110% !important;
-    margin: 0.15rem 0 0.1rem 0 !important;
-    padding: 0.1rem 0 !important;
+    font-size: 110%;
+    margin: 0.15rem 0 0.1rem 0;
+    padding: 0.1rem 0;
   }
 
   p {
-    padding: 0.1rem 0.2rem !important;
-    font-size: 90% !important;
+    padding: 0.1rem 0.2rem;
+    font-size: 90%;
   }
 
   ul {
-    padding-left: 1.2rem !important;
+    padding-left: 1.2rem;
   }
 
   .zine-li {
-    font-size: 90% !important;
+    font-size: 90%;
   }
 
-  pre[class*="language-"],
-  code[class*="language-"] {
-    font-size: 0.65rem !important;
-    padding: 2px !important;
-    margin: 2px 0 !important;
-    line-height: 1 !important;
+  pre.astro-code,
+  pre.astro-code code {
+    font-size: 0.62rem;
+    padding: 2px;
+    margin: 2px 0;
+    line-height: 1;
+    border: 0;
   }
 
   .zine-instructions td {
-    padding: 0.1rem !important;
-    font-size: 90% !important;
+    padding: 0.1rem;
+    font-size: 90%;
   }
 
   .mini-img {
-    max-width: 3.5rem !important;
+    max-width: 3.5rem;
+  }
+
+  .zine-footer-links {
+    font-size: 75%;
+    gap: 0.2rem 0.4rem;
   }
 
   /* The styles below here are specifically for creating the page layout.

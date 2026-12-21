@@ -1,1470 +1,334 @@
 ---
 export const prerender = true;
+
+import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import "./_atomatic.css";
 import previewImg from "./preview.png";
 ---
 
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <title>⚛️ Atomatic</title>
-    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="Description" content="Visualise the atoms from the periodic table of elements." />
-    <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site ?? "https://rowan.fyi")} />
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content="⚛️ Atomatic" />
-    <meta property="og:description" content="Visualise the atoms from the periodic table of elements." />
-    <meta name="image" property="og:image" content={new URL(previewImg.src, Astro.site ?? "https://rowan.fyi")} />
-    <meta property="og:image:width" content={String(previewImg.width)} />
-    <meta property="og:image:height" content={String(previewImg.height)} />
-    <link rel="icon" href="data:;base64,=" />
-    <style is:inline>
-      body {
-        margin: 0;
-        padding: 0;
-        font-family: sans-serif;
-        background: darkslategrey;
-      }
+<MetaOnlyLayout
+  title="⚛️ Atomatic"
+  description="Visualise the atoms from the periodic table of elements."
+  pubDate="2020-07-27"
+  image={previewImg}
+>
+  <link
+    slot="head"
+    rel="icon"
+    href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚛️</text></svg>"
+  />
 
-      header {
-        margin: auto;
-        padding: 1rem;
-        width: 80vw;
-        display: flex;
-        justify-content: space-between;
-        align-items: baseline;
-        color: oldlace;
-      }
-
-      h1 {
-        font-weight: lighter;
-        font-size: 1.2rem;
-        margin: 0;
-        padding: 0;
-      }
-
-      h2 {
-        font-weight: lighter;
-        font-size: 1.2rem;
-        margin: 0;
-        padding: 0;
-      }
-      main {
-        width: 100%;
-        display: flex;
-        flex-flow: row wrap;
-        justify-content: space-evenly;
-        background: oldlace;
-        color: darkslategray;
-      }
-
-      main a {
-        color: darkslategray;
-        text-decoration: none;
-      }
-
-      .visualisation {
-        position: relative;
-        width: 100vw;
-        height: 100vw;
-        max-width: 78vh;
-        max-height: 78vh;
-      }
-
-      canvas {
-        position: absolute;
-        width: 100%;
-        height: 100%;
-      }
-
-      nav {
-        display: flex;
-        justify-content: space-around;
-        align-items: center;
-        justify-items: center;
-      }
-
-      .current {
-        font-size: 0.6rem;
-      }
-
-      .next,
-      .previous {
-        font-size: 0.4rem;
-      }
-
-      .card {
-        display: inline-flex;
-        flex-flow: column nowrap;
-        justify-content: center;
-        align-items: center;
-        border: 0.1rem solid darkslategray;
-        border-radius: 0.3rem;
-        margin: 0 1vmin 2vmin 1vmin;
-        padding: 1vmin;
-        min-width: 25ch;
-      }
-
-      .number {
-        align-self: start;
-        font-size: 1.2em;
-      }
-
-      .symbol {
-        font-size: 4em;
-        font-weight: bold;
-      }
-
-      .name {
-        font-size: 2em;
-      }
-
-      .mass {
-        font-size: 1.2em;
-      }
-
-      footer {
-        margin: auto;
-        padding: 1rem;
-        width: 80vw;
-        color: oldlace;
-        font-weight: lighter;
-        font-size: 0.8rem;
-        text-align: center;
-      }
-
-      footer a {
-        color: oldlace;
-      }
-    </style>
-    <meta property="article:published_time" content="2020-07-27" />
-  </head>
-  <body>
-    <header>
-      <h1>⚛️ Atomatic</h1>
-      <h2></h2>
-    </header>
-    <main>
-      <section class="visualisation">
-        <canvas class="atom" height="1000" width="1000"></canvas>
+  <header>
+    <h1>⚛️ Atomatic</h1>
+    <h2></h2>
+  </header>
+  <main>
+    <section class="visualisation">
+      <canvas class="atom" height="1000" width="1000"></canvas>
+    </section>
+    <nav aria-label="Element navigation">
+      <section class="previous">
+        <a href="./" class="card">
+          <span class="number"></span>
+          <span class="symbol"></span>
+          <span class="name"></span>
+          <span class="mass"></span>
+        </a>
       </section>
-      <nav>
-        <section class="previous">
-          <a href="./" class="card">
-            <span class="number"></span>
-            <span class="symbol"></span>
-            <span class="name"></span>
-            <span class="mass"></span>
-          </a>
-        </section>
-        <section class="current">
-          <div class="card">
-            <span class="number"></span>
-            <span class="symbol"></span>
-            <span class="name"></span>
-            <span class="mass"></span>
-          </div>
-        </section>
-        <section class="next">
-          <a href="./" class="card">
-            <span class="number"></span>
-            <span class="symbol"></span>
-            <span class="name"></span>
-            <span class="mass"></span>
-          </a>
-        </section>
-      </nav>
-    </main>
-    <footer>
-      💜
-      <a href="https://mastodon.social/@rowan_m">@rowan_m@mastodon.social</a>
-      &nbsp;&nbsp;💻 <a href="https://glitch.com/edit/#!/atomatic">Code</a>
-    </footer>
-    <script is:inline type="importmap">
-      {
-        "imports": {
-          "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
-          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
-        }
+      <section class="current">
+        <div class="card">
+          <span class="number"></span>
+          <span class="symbol"></span>
+          <span class="name"></span>
+          <span class="mass"></span>
+        </div>
+      </section>
+      <section class="next">
+        <a href="./" class="card">
+          <span class="number"></span>
+          <span class="symbol"></span>
+          <span class="name"></span>
+          <span class="mass"></span>
+        </a>
+      </section>
+    </nav>
+  </main>
+  <footer>
+    <a href="/made/atomatic-canvas/">2D Canvas version</a>
+    <a href="https://rowan.fyi/">🌐 rowan.fyi</a>
+    <a href="https://bsky.app/profile/rowan.fyi" target="_blank" rel="noopener">🦋 @rowan.fyi</a>
+    <a href="https://mastodon.social/@rowan_m" target="_blank" rel="noopener">🦣 @rowan_m@mastodon.social</a>
+    <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/atomatic" target="_blank" rel="noopener"
+      >🐙 Code on GitHub</a
+    >
+  </footer>
+
+  <script>
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import {
+      bindElementNavigation,
+      createAtomState,
+      MAX_DT_SEC,
+      renderAtomCards,
+      resolveElementIndex,
+      type AtomState,
+    } from "./_atom-model";
+    import { ELEMENTS } from "./_elements";
+
+    const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    class ThreeRenderer {
+      private cvs: HTMLCanvasElement;
+      private renderer: THREE.WebGLRenderer;
+      private scene: THREE.Scene;
+      private camera: THREE.OrthographicCamera;
+      private controls: OrbitControls;
+      private center: THREE.Object3D | null = null;
+      private nucleusCenter: THREE.Object3D | null = null;
+      private electrons: THREE.Object3D[] = [];
+      private disposables: { dispose(): void }[] = [];
+
+      constructor(canvas: HTMLCanvasElement) {
+        this.cvs = canvas;
+        this.renderer = new THREE.WebGLRenderer({ canvas: this.cvs, antialias: true });
+        this.scene = new THREE.Scene();
+        this.scene.background = new THREE.Color(0xfdf5e6);
+
+        this.camera = new THREE.OrthographicCamera(-100, 100, 100, -100, 0.1, 1000);
+        this.camera.position.z = 100;
+
+        this.scene.add(new THREE.AmbientLight(0xffffff, 1.5));
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 2.2);
+        directionalLight.position.set(1, 1, 4).normalize();
+        this.scene.add(directionalLight);
+
+        this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+        this.controls.enableDamping = true;
+        this.resizeRendererToDisplay();
       }
-    </script>
-    <script is:inline type="module">
-      import * as THREE from "three";
-      import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-      const _2PI = Math.PI * 2;
+      resizeRendererToDisplay(): boolean {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const width = Math.max(1, Math.floor(this.cvs.clientWidth * dpr));
+        const height = Math.max(1, Math.floor(this.cvs.clientHeight * dpr));
+        const needResize = this.cvs.width !== width || this.cvs.height !== height;
 
-      class ThreeRenderer {
-        constructor(canvas) {
-          this.cvs = canvas;
-
-          this.renderer = new THREE.WebGLRenderer({ canvas: this.cvs });
-          this.resizeRendererToDisplay();
-          this.initScene();
-
-          this.atomChanged = true;
+        if (needResize) {
+          this.renderer.setSize(width, height, false);
+          const aspect = width / height;
+          const halfH = 100;
+          const halfW = halfH * aspect;
+          this.camera.left = -halfW;
+          this.camera.right = halfW;
+          this.camera.top = halfH;
+          this.camera.bottom = -halfH;
+          this.camera.updateProjectionMatrix();
         }
 
-        resizeRendererToDisplay() {
-          this.width = this.cvs.width;
-          this.height = this.cvs.height;
-          const needResize = this.cvs.width !== this.width || this.cvs.height !== this.height;
+        return needResize;
+      }
 
-          if (needResize) {
-            this.renderer.setSize(this.width, this.height, false);
-          }
-
-          return needResize;
+      private clearAtom(): void {
+        if (this.center) {
+          this.scene.remove(this.center);
+          this.center = null;
         }
-
-        initScene() {
-          this.scene = new THREE.Scene();
-          this.scene.background = new THREE.Color(0xfdf5e6);
-          const fSize = 0.2;
-          this.camera = new THREE.OrthographicCamera(
-            (fSize * this.width) / -2,
-            (fSize * this.width) / 2,
-            (fSize * this.height) / 2,
-            (fSize * this.height) / -2,
-            0.1,
-            1000,
-          );
-          this.camera.position.z = 100;
-
-          this.scene.add(new THREE.AmbientLight(0xffffff, 1.5));
-          const directionalLight = new THREE.DirectionalLight(0xffffff, 2.2);
-          directionalLight.position.set(1, 1, 4).normalize();
-          this.scene.add(directionalLight);
-
-          this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+        this.nucleusCenter = null;
+        this.electrons = [];
+        for (const resource of this.disposables) {
+          resource.dispose();
         }
+        this.disposables = [];
+      }
 
-        buildAtom(atom) {
-          const nTotal = atom.protons + atom.neutrons;
-          let pBudget = atom.protons;
-          let nBudget = atom.neutrons;
+      buildAtom(atom: AtomState): void {
+        this.clearAtom();
 
-          this.center = new THREE.Object3D();
+        const nTotal = atom.protons + atom.neutrons;
+        let pBudget = atom.protons;
+        let nBudget = atom.neutrons;
 
-          const protonMat = new THREE.MeshStandardMaterial({ color: 0xb0c4de }); // lightsteelblue
-          const neutronMat = new THREE.MeshStandardMaterial({ color: 0xb22222 }); // firebrick
-          const particleGeo = new THREE.SphereGeometry(2.7, 9, 9);
-          this.nucleusCenter = new THREE.Object3D();
+        this.center = new THREE.Object3D();
 
-          const turnFraction = 1.1618;
-          const radius = Math.sqrt(nTotal) * 0.1 + 2;
+        const protonMat = new THREE.MeshStandardMaterial({ color: 0xb0c4de });
+        const neutronMat = new THREE.MeshStandardMaterial({ color: 0xb22222 });
+        const particleGeo = new THREE.SphereGeometry(2.7, 9, 9);
+        this.disposables.push(protonMat, neutronMat, particleGeo);
 
-          for (let n = 0; n < nTotal; n++) {
+        this.nucleusCenter = new THREE.Object3D();
+        const turnFraction = 1.1618;
+        const radius = Math.sqrt(nTotal) * 0.1 + 2;
+
+        for (let n = 0; n < nTotal; n++) {
+          let x = 0;
+          let y = 0;
+          let z = 0;
+          if (nTotal > 1) {
             const t = n / (nTotal - 1);
             const inclination = Math.acos(1 - 2 * t);
             const azimuth = 2 * Math.PI * turnFraction * n;
-            const x = radius * Math.sin(inclination) * Math.cos(azimuth);
-            const y = radius * Math.sin(inclination) * Math.sin(azimuth);
-            const z = radius * Math.cos(inclination);
+            x = radius * Math.sin(inclination) * Math.cos(azimuth) + (Math.random() - 0.5) * 0.2 * radius;
+            y = radius * Math.sin(inclination) * Math.sin(azimuth) + (Math.random() - 0.5) * 0.2 * radius;
+            z = radius * Math.cos(inclination) + (Math.random() - 0.5) * 0.2 * radius;
+          }
 
-            let particle = null;
+          let particle: THREE.Mesh;
+          if ((Math.random() >= 0.5 && pBudget > 0) || nBudget <= 0) {
+            particle = new THREE.Mesh(particleGeo, protonMat);
+            pBudget--;
+          } else {
+            particle = new THREE.Mesh(particleGeo, neutronMat);
+            nBudget--;
+          }
 
-            if ((Math.random() >= 0.5 && pBudget > 0) || nBudget <= 0) {
-              // protons
-              particle = new THREE.Mesh(particleGeo, protonMat);
-              pBudget--;
-            } else if (nBudget > 0) {
-              // neutrons
-              particle = new THREE.Mesh(particleGeo, neutronMat);
-              nBudget--;
+          particle.position.set(x, y, z);
+          this.nucleusCenter.add(particle);
+        }
+
+        this.center.add(this.nucleusCenter);
+
+        const orbitMat = new THREE.MeshStandardMaterial({
+          color: 0xaabbaa,
+          transparent: true,
+          opacity: 0.15,
+        });
+        const electronMat = new THREE.MeshStandardMaterial({ color: 0x6b8e23 });
+        const electronGeo = new THREE.SphereGeometry(1.7, 8, 8);
+        this.disposables.push(orbitMat, electronMat, electronGeo);
+
+        for (const e of atom.electrons) {
+          const ep = new THREE.Object3D();
+          const orbitGeo = new THREE.TorusGeometry(e.w * 200, 0.12, 4, 96);
+          this.disposables.push(orbitGeo);
+
+          const orbit = new THREE.Mesh(orbitGeo, orbitMat);
+          const ec = new THREE.Mesh(electronGeo, electronMat);
+          ec.position.x = e.w * 200;
+
+          orbit.add(ec);
+          orbit.rotation.x = 0.45;
+          orbit.rotation.z = e.oa;
+
+          ep.add(orbit);
+          ep.rotation.z = e.ea;
+          this.center.add(ep);
+          this.electrons.push(ep);
+        }
+
+        this.scene.add(this.center);
+      }
+
+      render(atom: AtomState, dtSec: number): void {
+        this.resizeRendererToDisplay();
+        const frameScale = Math.min(Math.max(dtSec, 0), MAX_DT_SEC) * 60;
+
+        if (!reducedMotionQuery.matches && frameScale > 0) {
+          this.electrons.forEach((ep, idx) => {
+            const orbit = ep.children[0];
+            const electron = atom.electrons[idx];
+            if (orbit && electron) {
+              orbit.rotation.z -= electron.ep * 0.008 * frameScale;
+              ep.rotation.z += electron.ep * 0.002 * frameScale;
             }
+          });
 
-            particle.position.x = x + (Math.random() - 0.5) * 0.2 * radius;
-            particle.position.y = y + (Math.random() - 0.5) * 0.2 * radius;
-            particle.position.z = z + (Math.random() - 0.5) * 0.2 * radius;
-
-            this.nucleusCenter.add(particle);
+          if (this.nucleusCenter) {
+            this.nucleusCenter.rotation.y -= 0.01 * frameScale;
+            this.nucleusCenter.rotation.z -= 0.02 * frameScale;
           }
-
-          this.center.add(this.nucleusCenter);
-
-          this.electrons = [];
-          const orbitMat = new THREE.MeshStandardMaterial({
-            color: 0xaabbaa,
-            transparent: true,
-            opacity: 0.1,
-          });
-          const electronMat = new THREE.MeshStandardMaterial({ color: 0x6b8e23 }); // olivedrab
-          const electronGeo = new THREE.SphereGeometry(1.7, 8, 8);
-
-          atom.electrons.forEach((e) => {
-            // center pivot
-            const ep = new THREE.Object3D();
-
-            // orbits
-            const orbitGeo = new THREE.TorusGeometry(e.w * 200, 0.1, 3, 180);
-            const orbit = new THREE.Mesh(orbitGeo, orbitMat);
-            ep.add(orbit);
-
-            // electrons
-            const ec = new THREE.Mesh(electronGeo, electronMat);
-
-            ec.position.x = e.w * 200;
-
-            orbit.add(ec);
-            orbit.rotation.x = 0.45;
-            orbit.rotation.z = e.oa;
-
-            ep.add(orbit);
-            ep.rotation.z = e.ea;
-            this.center.add(ep);
-            this.electrons.push(ep);
-          });
-
-          this.scene.add(this.center);
-
-          this.atomChanged = false;
         }
 
-        render(atom) {
-          if (this.atomChanged) {
-            this.buildAtom(atom);
-          }
+        this.controls.update();
+        this.renderer.render(this.scene, this.camera);
+      }
+    }
 
-          this.electrons.forEach((e, idx) => {
-            // e.rotation.x += atom.electrons[idx].ep * 0.001 * (-1 + (idx % 2) * 2);
-            // e.rotation.y += atom.electrons[idx].ep * 0.006 * (-1 + (idx % 2) * 2);
-            e.children[0].rotation.z -= atom.electrons[idx].ep * 0.008; // * (-1 + (idx % 2) * 2);
-            e.rotation.z += atom.electrons[idx].ep * 0.002;
-          });
+    function showWebGLFallback(container: HTMLElement | null, tag: string): void {
+      if (!container) return;
+      container.querySelector("canvas")?.remove();
+      const box = document.createElement("div");
+      box.className = "webgl-fallback";
+      box.setAttribute("role", "status");
+      const msg = document.createElement("p");
+      msg.textContent = "3D WebGL rendering is unavailable in this browser or device.";
+      const link = document.createElement("a");
+      link.href = `/made/atomatic-canvas/?e=${encodeURIComponent(tag)}`;
+      link.textContent = "Open the 2D Canvas version of Atomatic";
+      box.append(msg, link);
+      container.appendChild(box);
+    }
 
-          // this.nucleusCenter.rotation.x -= 0.01;
-          this.nucleusCenter.rotation.y -= 0.01;
-          this.nucleusCenter.rotation.z -= 0.02;
-          this.controls.update();
-          this.renderer.render(this.scene, this.camera);
+    const params = new URLSearchParams(window.location.search);
+    let curIndex = resolveElementIndex(params.get("e"));
+    let curAtom = createAtomState(renderAtomCards(curIndex, ELEMENTS));
+
+    const canvas = document.querySelector<HTMLCanvasElement>("canvas.atom");
+    const visContainer = document.querySelector<HTMLElement>(".visualisation");
+
+    let renderer: ThreeRenderer | null = null;
+    if (canvas) {
+      try {
+        renderer = new ThreeRenderer(canvas);
+        renderer.buildAtom(curAtom);
+      } catch {
+        renderer = null;
+        showWebGLFallback(visContainer, curAtom.tag);
+      }
+    }
+
+    let rafId: number | null = null;
+    let lastTime = performance.now();
+
+    function stopLoop(): void {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    }
+
+    function frame(now: number): void {
+      if (!renderer || document.hidden) {
+        rafId = null;
+        return;
+      }
+      const dtSec = (now - lastTime) / 1000;
+      lastTime = now;
+      renderer.render(curAtom, dtSec);
+      rafId = window.requestAnimationFrame(frame);
+    }
+
+    function startLoop(): void {
+      if (!renderer || document.hidden || rafId !== null) return;
+      lastTime = performance.now();
+      rafId = window.requestAnimationFrame(frame);
+    }
+
+    bindElementNavigation((nextIndex) => {
+      curIndex = nextIndex;
+      curAtom = createAtomState(renderAtomCards(curIndex, ELEMENTS));
+      if (renderer) {
+        renderer.buildAtom(curAtom);
+        renderer.render(curAtom, 0);
+      } else {
+        const fallbackLink = visContainer?.querySelector<HTMLAnchorElement>(".webgl-fallback a");
+        if (fallbackLink) {
+          fallbackLink.href = `/made/atomatic-canvas/?e=${encodeURIComponent(curAtom.tag)}`;
         }
       }
+    });
 
-      class AtomModel {
-        constructor(structure, renderer) {
-          this.initStructure(structure);
-
-          this.updating = false;
-          this.renderer = renderer;
-          this.tick = this.tick.bind(this);
-        }
-
-        initStructure(structure) {
-          this.name = structure.name;
-          this.symbol = structure.symbol;
-          this.number = structure.number;
-          this.mass = structure.mass;
-          // https://en.wikipedia.org/wiki/Electron_shell#List_of_elements_with_electrons_per_shell
-          this.shells = structure.shells;
-          // min 25, max 265 - empirical radius from https://en.wikipedia.org/wiki/Atomic_radii_of_the_elements_(data_page)
-          this.radius = structure.radius;
-
-          this.protons = this.number;
-          this.neutrons = Math.ceil(this.mass) - this.number;
-
-          this.electrons = [];
-          const numShells = this.shells.length;
-          const orbitUnits = 0.49 / 265;
-
-          for (let curShell = 1; curShell <= numShells; curShell++) {
-            const ePerShell = this.shells[curShell - 1];
-            const orbitGap = (this.radius / numShells) * orbitUnits;
-
-            for (let e = 1; e <= ePerShell; e++) {
-              this.electrons.push({
-                // orbit width
-                w: orbitGap * curShell,
-                // orbit height
-                h: orbitGap * (curShell * 0.8),
-                // orbit angle
-                oa: (Math.PI / ePerShell) * e,
-                // electron angle around orbit
-                ea: (Math.PI / ePerShell) * e,
-                // orbit rotation direction
-                or: 1,
-                // electron direction around orbit
-                er: -1,
-                // rotation period for orbit
-                op: 265 / ((this.radius / numShells) * curShell),
-                // rotation period for electron around orbit
-                ep: 265 / ((this.radius / numShells) * curShell),
-              });
-            }
-          }
-        }
-
-        tick() {
-          if (!this.updating) {
-            this.updating = true;
-
-            this.electrons.forEach((e) => {
-              e.ea += e.er * e.ep * 0.005;
-
-              if (e.ea >= _2PI) {
-                e.ea = 0;
-              }
-
-              e.oa += e.or * e.op * 0.005;
-
-              if (e.oa >= _2PI) {
-                e.oa = 0;
-              }
-            });
-
-            this.renderer.render(this);
-            this.updating = false;
-            self.requestAnimationFrame(this.tick);
-          }
-        }
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        stopLoop();
+      } else {
+        startLoop();
       }
+    });
 
-      class Atomatic {
-        constructor(elements) {
-          this.elements = elements;
-          this.curTag = "hydrogen";
-          this.updateFromUrl();
-
-          const renderer = new ThreeRenderer(document.querySelector("canvas.atom"));
-          const atom = new AtomModel(this.curAtom, renderer);
-          window.requestAnimationFrame(atom.tick);
-        }
-
-        updateFromUrl() {
-          const urlParams = new URLSearchParams(window.location.search);
-
-          if (urlParams.has("e")) {
-            this.curTag = urlParams.get("e");
-          }
-
-          this.populatePage();
-        }
-
-        populatePage() {
-          this.curIndex = this.elements.findIndex((structure) => {
-            return structure.tag === this.curTag;
-          });
-          this.prevIndex = this.curIndex > 0 ? this.curIndex - 1 : this.elements.length - 1;
-          this.nextIndex = this.curIndex + 1 < this.elements.length ? this.curIndex + 1 : 0;
-
-          this.curAtom = this.elements[this.curIndex];
-          this.prevAtom = this.elements[this.prevIndex];
-          this.nextAtom = this.elements[this.nextIndex];
-
-          const h2 = document.querySelector("h2");
-          h2.textContent = this.curAtom.name;
-          document.title = "Atomatic ⚛️ " + this.curAtom.name;
-          const curCard = document.querySelector("section.current");
-          this.populateCard(curCard, this.curAtom);
-
-          const prevCard = document.querySelector("section.previous");
-          this.populateCard(prevCard, this.prevAtom);
-
-          const nextCard = document.querySelector("section.next");
-          this.populateCard(nextCard, this.nextAtom);
-        }
-
-        populateCard(card, atom) {
-          card.querySelector(".number").textContent = atom.number;
-          card.querySelector(".symbol").textContent = atom.symbol;
-          card.querySelector(".name").textContent = atom.name;
-          card.querySelector(".mass").textContent = atom.mass;
-
-          const link = card.querySelector("a");
-
-          if (link) {
-            link.href = "?e=" + atom.tag;
-          }
-        }
-      }
-
-      const elements = [
-        {
-          tag: "hydrogen",
-          name: "Hydrogen",
-          symbol: "H",
-          number: 1,
-          mass: 1.01,
-          shells: [1],
-          radius: 25,
-        },
-        {
-          tag: "helium",
-          name: "Helium",
-          symbol: "He",
-          number: 2,
-          mass: 4.0,
-          shells: [2],
-          radius: 120,
-        },
-        {
-          tag: "lithium",
-          name: "Lithium",
-          symbol: "Li",
-          number: 3,
-          mass: 6.94,
-          shells: [2, 1],
-          radius: 145,
-        },
-        {
-          tag: "beryllium",
-          name: "Beryllium",
-          symbol: "Be",
-          number: 4,
-          mass: 9.01,
-          shells: [2, 2],
-          radius: 105,
-        },
-        {
-          tag: "boron",
-          name: "Boron",
-          symbol: "B",
-          number: 5,
-          mass: 10.81,
-          shells: [2, 3],
-          radius: 85,
-        },
-        {
-          tag: "carbon",
-          name: "Carbon",
-          symbol: "C",
-          number: 6,
-          mass: 12.01,
-          shells: [2, 4],
-          radius: 70,
-        },
-        {
-          tag: "nitrogen",
-          name: "Nitrogen",
-          symbol: "N",
-          number: 7,
-          mass: 14.01,
-          shells: [2, 5],
-          radius: 65,
-        },
-        {
-          tag: "oxygen",
-          name: "Oxygen",
-          symbol: "O",
-          number: 8,
-          mass: 16.0,
-          shells: [2, 6],
-          radius: 60,
-        },
-        {
-          tag: "fluorine",
-          name: "Fluorine",
-          symbol: "F",
-          number: 9,
-          mass: 19.0,
-          shells: [2, 7],
-          radius: 50,
-        },
-        {
-          tag: "neon",
-          name: "Neon",
-          symbol: "Ne",
-          number: 10,
-          mass: 20.18,
-          shells: [2, 8],
-          radius: 160,
-        },
-        {
-          tag: "sodium",
-          name: "Sodium",
-          symbol: "Na",
-          number: 11,
-          mass: 22.99,
-          shells: [2, 8, 1],
-          radius: 180,
-        },
-        {
-          tag: "magnesium",
-          name: "Magnesium",
-          symbol: "Mg",
-          number: 12,
-          mass: 24.31,
-          shells: [2, 8, 2],
-          radius: 150,
-        },
-        {
-          tag: "aluminium",
-          name: "Aluminium",
-          symbol: "Al",
-          number: 13,
-          mass: 26.98,
-          shells: [2, 8, 3],
-          radius: 125,
-        },
-        {
-          tag: "silicon",
-          name: "Silicon",
-          symbol: "Si",
-          number: 14,
-          mass: 28.09,
-          shells: [2, 8, 4],
-          radius: 110,
-        },
-        {
-          tag: "phosphorus",
-          name: "Phosphorus",
-          symbol: "P",
-          number: 15,
-          mass: 30.97,
-          shells: [2, 8, 5],
-          radius: 100,
-        },
-        {
-          tag: "sulfur",
-          name: "Sulfur",
-          symbol: "S",
-          number: 16,
-          mass: 32.06,
-          shells: [2, 8, 6],
-          radius: 100,
-        },
-        {
-          tag: "chlorine",
-          name: "Chlorine",
-          symbol: "Cl",
-          number: 17,
-          mass: 35.45,
-          shells: [2, 8, 7],
-          radius: 100,
-        },
-        {
-          tag: "argon",
-          name: "Argon",
-          symbol: "Ar",
-          number: 18,
-          mass: 39.95,
-          shells: [2, 8, 8],
-          radius: 71,
-        },
-        {
-          tag: "potassium",
-          name: "Potassium",
-          symbol: "K",
-          number: 19,
-          mass: 39.1,
-          shells: [2, 8, 8, 1],
-          radius: 220,
-        },
-        {
-          tag: "calcium",
-          name: "Calcium",
-          symbol: "Ca",
-          number: 20,
-          mass: 40.08,
-          shells: [2, 8, 8, 2],
-          radius: 180,
-        },
-        {
-          tag: "scandium",
-          name: "Scandium",
-          symbol: "Sc",
-          number: 21,
-          mass: 44.96,
-          shells: [2, 8, 9, 2],
-          radius: 160,
-        },
-        {
-          tag: "titanium",
-          name: "Titanium",
-          symbol: "Ti",
-          number: 22,
-          mass: 47.9,
-          shells: [2, 8, 10, 2],
-          radius: 140,
-        },
-        {
-          tag: "vanadium",
-          name: "Vanadium",
-          symbol: "V",
-          number: 23,
-          mass: 50.94,
-          shells: [2, 8, 11, 2],
-          radius: 135,
-        },
-        {
-          tag: "chromium",
-          name: "Chromium",
-          symbol: "Cr",
-          number: 24,
-          mass: 52.0,
-          shells: [2, 8, 13, 1],
-          radius: 140,
-        },
-        {
-          tag: "manganese",
-          name: "Manganese",
-          symbol: "Mn",
-          number: 25,
-          mass: 54.94,
-          shells: [2, 8, 13, 2],
-          radius: 140,
-        },
-        {
-          tag: "iron",
-          name: "Iron",
-          symbol: "Fe",
-          number: 26,
-          mass: 55.85,
-          shells: [2, 8, 14, 2],
-          radius: 140,
-        },
-        {
-          tag: "cobalt",
-          name: "Cobalt",
-          symbol: "Co",
-          number: 27,
-          mass: 58.93,
-          shells: [2, 8, 15, 2],
-          radius: 135,
-        },
-        {
-          tag: "nickel",
-          name: "Nickel",
-          symbol: "Ni",
-          number: 28,
-          mass: 58.7,
-          shells: [2, 8, 16, 2],
-          radius: 135,
-        },
-        {
-          tag: "copper",
-          name: "Copper",
-          symbol: "Cu",
-          number: 29,
-          mass: 63.55,
-          shells: [2, 8, 18, 1],
-          radius: 135,
-        },
-        {
-          tag: "zinc",
-          name: "Zinc",
-          symbol: "Zn",
-          number: 30,
-          mass: 65.38,
-          shells: [2, 8, 18, 2],
-          radius: 135,
-        },
-        {
-          tag: "gallium",
-          name: "Gallium",
-          symbol: "Ga",
-          number: 31,
-          mass: 69.72,
-          shells: [2, 8, 18, 3],
-          radius: 130,
-        },
-        {
-          tag: "germanium",
-          name: "Germanium",
-          symbol: "Ge",
-          number: 32,
-          mass: 72.59,
-          shells: [2, 8, 18, 4],
-          radius: 125,
-        },
-        {
-          tag: "arsenic",
-          name: "Arsenic",
-          symbol: "As",
-          number: 33,
-          mass: 74.92,
-          shells: [2, 8, 18, 5],
-          radius: 115,
-        },
-        {
-          tag: "selenium",
-          name: "Selenium",
-          symbol: "Se",
-          number: 34,
-          mass: 78.96,
-          shells: [2, 8, 18, 6],
-          radius: 115,
-        },
-        {
-          tag: "bromine",
-          name: "Bromine",
-          symbol: "Br",
-          number: 35,
-          mass: 79.9,
-          shells: [2, 8, 18, 7],
-          radius: 115,
-        },
-        {
-          tag: "krypton",
-          name: "Krypton",
-          symbol: "Kr",
-          number: 36,
-          mass: 83.8,
-          shells: [2, 8, 18, 8],
-          radius: 115,
-        },
-        {
-          tag: "rubidium",
-          name: "Rubidium",
-          symbol: "Rb",
-          number: 37,
-          mass: 85.47,
-          shells: [2, 8, 18, 8, 1],
-          radius: 235,
-        },
-        {
-          tag: "strontium",
-          name: "Strontium",
-          symbol: "Sr",
-          number: 38,
-          mass: 87.62,
-          shells: [2, 8, 18, 8, 2],
-          radius: 200,
-        },
-        {
-          tag: "yttrium",
-          name: "Yttrium",
-          symbol: "Y",
-          number: 39,
-          mass: 88.91,
-          shells: [2, 8, 18, 9, 2],
-          radius: 180,
-        },
-        {
-          tag: "zirconium",
-          name: "Zirconium",
-          symbol: "Zr",
-          number: 40,
-          mass: 91.22,
-          shells: [2, 8, 18, 10, 2],
-          radius: 155,
-        },
-        {
-          tag: "niobium",
-          name: "Niobium",
-          symbol: "Nb",
-          number: 41,
-          mass: 92.91,
-          shells: [2, 8, 18, 12, 1],
-          radius: 145,
-        },
-        {
-          tag: "molybdenum",
-          name: "Molybdenum",
-          symbol: "Mo",
-          number: 42,
-          mass: 95.94,
-          shells: [2, 8, 18, 13, 1],
-          radius: 145,
-        },
-        {
-          tag: "technetium",
-          name: "Technetium",
-          symbol: "Tc",
-          number: 43,
-          mass: 98.0,
-          shells: [2, 8, 18, 13, 2],
-          radius: 135,
-        },
-        {
-          tag: "ruthenium",
-          name: "Ruthenium",
-          symbol: "Ru",
-          number: 44,
-          mass: 101.07,
-          shells: [2, 8, 18, 15, 1],
-          radius: 130,
-        },
-        {
-          tag: "rhodium",
-          name: "Rhodium",
-          symbol: "Rh",
-          number: 45,
-          mass: 102.91,
-          shells: [2, 8, 18, 16, 1],
-          radius: 135,
-        },
-        {
-          tag: "palladium",
-          name: "Palladium",
-          symbol: "Pd",
-          number: 46,
-          mass: 106.4,
-          shells: [2, 8, 18, 18],
-          radius: 140,
-        },
-        {
-          tag: "silver",
-          name: "Silver",
-          symbol: "Ag",
-          number: 47,
-          mass: 107.87,
-          shells: [2, 8, 18, 18, 1],
-          radius: 160,
-        },
-        {
-          tag: "cadmium",
-          name: "Cadmium",
-          symbol: "Cd",
-          number: 48,
-          mass: 112.41,
-          shells: [2, 8, 18, 18, 2],
-          radius: 155,
-        },
-        {
-          tag: "indium",
-          name: "Indium",
-          symbol: "In",
-          number: 49,
-          mass: 114.82,
-          shells: [2, 8, 18, 18, 3],
-          radius: 155,
-        },
-        {
-          tag: "tin",
-          name: "Tin",
-          symbol: "Sn",
-          number: 50,
-          mass: 118.69,
-          shells: [2, 8, 18, 18, 4],
-          radius: 145,
-        },
-        {
-          tag: "antimony",
-          name: "Antimony",
-          symbol: "Sb",
-          number: 51,
-          mass: 121.75,
-          shells: [2, 8, 18, 18, 5],
-          radius: 145,
-        },
-        {
-          tag: "tellurium",
-          name: "Tellurium",
-          symbol: "Te",
-          number: 52,
-          mass: 127.6,
-          shells: [2, 8, 18, 18, 6],
-          radius: 140,
-        },
-        {
-          tag: "iodine",
-          name: "Iodine",
-          symbol: "I",
-          number: 53,
-          mass: 126.9,
-          shells: [2, 8, 18, 18, 7],
-          radius: 140,
-        },
-        {
-          tag: "xenon",
-          name: "Xenon",
-          symbol: "Xe",
-          number: 54,
-          mass: 131.3,
-          shells: [2, 8, 18, 18, 8],
-          radius: 140,
-        },
-        {
-          tag: "caesium",
-          name: "Caesium",
-          symbol: "Cs",
-          number: 55,
-          mass: 132.91,
-          shells: [2, 8, 18, 18, 8, 1],
-          radius: 265,
-        },
-        {
-          tag: "barium",
-          name: "Barium",
-          symbol: "Ba",
-          number: 56,
-          mass: 137.33,
-          shells: [2, 8, 18, 18, 8, 2],
-          radius: 215,
-        },
-        {
-          tag: "lanthanum",
-          name: "Lanthanum",
-          symbol: "La",
-          number: 57,
-          mass: 138.91,
-          shells: [2, 8, 18, 18, 9, 2],
-          radius: 195,
-        },
-        {
-          tag: "cerium",
-          name: "Cerium",
-          symbol: "Ce",
-          number: 58,
-          mass: 140.12,
-          shells: [2, 8, 18, 19, 9, 2],
-          radius: 185,
-        },
-        {
-          tag: "praseodymium",
-          name: "Praseodymium",
-          symbol: "Pr",
-          number: 59,
-          mass: 140.91,
-          shells: [2, 8, 18, 21, 8, 2],
-          radius: 185,
-        },
-        {
-          tag: "neodymium",
-          name: "Neodymium",
-          symbol: "Nd",
-          number: 60,
-          mass: 144.24,
-          shells: [2, 8, 18, 22, 8, 2],
-          radius: 185,
-        },
-        {
-          tag: "promethium",
-          name: "Promethium",
-          symbol: "Pm",
-          number: 61,
-          mass: 145.0,
-          shells: [2, 8, 18, 23, 8, 2],
-          radius: 185,
-        },
-        {
-          tag: "samarium",
-          name: "Samarium",
-          symbol: "Sm",
-          number: 62,
-          mass: 150.4,
-          shells: [2, 8, 18, 24, 8, 2],
-          radius: 185,
-        },
-        {
-          tag: "europium",
-          name: "Europium",
-          symbol: "Eu",
-          number: 63,
-          mass: 151.96,
-          shells: [2, 8, 18, 25, 8, 2],
-          radius: 185,
-        },
-        {
-          tag: "gadolinium",
-          name: "Gadolinium",
-          symbol: "Gd",
-          number: 64,
-          mass: 157.25,
-          shells: [2, 8, 18, 25, 9, 2],
-          radius: 180,
-        },
-        {
-          tag: "terbium",
-          name: "Terbium",
-          symbol: "Tb",
-          number: 65,
-          mass: 158.93,
-          shells: [2, 8, 18, 27, 8, 2],
-          radius: 175,
-        },
-        {
-          tag: "dysprosium",
-          name: "Dysprosium",
-          symbol: "Dy",
-          number: 66,
-          mass: 162.5,
-          shells: [2, 8, 18, 28, 8, 2],
-          radius: 175,
-        },
-        {
-          tag: "holmium",
-          name: "Holmium",
-          symbol: "Ho",
-          number: 67,
-          mass: 164.93,
-          shells: [2, 8, 18, 29, 8, 2],
-          radius: 175,
-        },
-        {
-          tag: "erbium",
-          name: "Erbium",
-          symbol: "Er",
-          number: 68,
-          mass: 167.26,
-          shells: [2, 8, 18, 30, 8, 2],
-          radius: 175,
-        },
-        {
-          tag: "thulium",
-          name: "Thulium",
-          symbol: "Tm",
-          number: 69,
-          mass: 168.93,
-          shells: [2, 8, 18, 31, 8, 2],
-          radius: 175,
-        },
-        {
-          tag: "ytterbium",
-          name: "Ytterbium",
-          symbol: "Yb",
-          number: 70,
-          mass: 173.04,
-          shells: [2, 8, 18, 32, 8, 2],
-          radius: 175,
-        },
-        {
-          tag: "lutetium",
-          name: "Lutetium",
-          symbol: "Lu",
-          number: 71,
-          mass: 174.97,
-          shells: [2, 8, 18, 32, 9, 2],
-          radius: 175,
-        },
-        {
-          tag: "hafnium",
-          name: "Hafnium",
-          symbol: "Hf",
-          number: 72,
-          mass: 178.49,
-          shells: [2, 8, 18, 32, 10, 2],
-          radius: 155,
-        },
-        {
-          tag: "tantalum",
-          name: "Tantalum",
-          symbol: "Ta",
-          number: 73,
-          mass: 180.95,
-          shells: [2, 8, 18, 32, 11, 2],
-          radius: 145,
-        },
-        {
-          tag: "tungsten",
-          name: "Tungsten",
-          symbol: "W",
-          number: 74,
-          mass: 183.85,
-          shells: [2, 8, 18, 32, 12, 2],
-          radius: 135,
-        },
-        {
-          tag: "rhenium",
-          name: "Rhenium",
-          symbol: "Re",
-          number: 75,
-          mass: 186.21,
-          shells: [2, 8, 18, 32, 13, 2],
-          radius: 135,
-        },
-        {
-          tag: "osmium",
-          name: "Osmium",
-          symbol: "Os",
-          number: 76,
-          mass: 190.2,
-          shells: [2, 8, 18, 32, 14, 2],
-          radius: 130,
-        },
-        {
-          tag: "iridium",
-          name: "Iridium",
-          symbol: "Ir",
-          number: 77,
-          mass: 192.22,
-          shells: [2, 8, 18, 32, 15, 2],
-          radius: 135,
-        },
-        {
-          tag: "platinum",
-          name: "Platinum",
-          symbol: "Pt",
-          number: 78,
-          mass: 195.09,
-          shells: [2, 8, 18, 32, 17, 1],
-          radius: 135,
-        },
-        {
-          tag: "gold",
-          name: "Gold",
-          symbol: "Au",
-          number: 79,
-          mass: 196.97,
-          shells: [2, 8, 18, 32, 18, 1],
-          radius: 135,
-        },
-        {
-          tag: "mercury",
-          name: "Mercury",
-          symbol: "Hg",
-          number: 80,
-          mass: 200.59,
-          shells: [2, 8, 18, 32, 18, 2],
-          radius: 150,
-        },
-        {
-          tag: "thallium",
-          name: "Thallium",
-          symbol: "Tl",
-          number: 81,
-          mass: 204.37,
-          shells: [2, 8, 18, 32, 18, 3],
-          radius: 190,
-        },
-        {
-          tag: "lead",
-          name: "Lead",
-          symbol: "Pb",
-          number: 82,
-          mass: 207.2,
-          shells: [2, 8, 18, 32, 18, 4],
-          radius: 180,
-        },
-        {
-          tag: "bismuth",
-          name: "Bismuth",
-          symbol: "Bi",
-          number: 83,
-          mass: 208.98,
-          shells: [2, 8, 18, 32, 18, 5],
-          radius: 160,
-        },
-        {
-          tag: "polonium",
-          name: "Polonium",
-          symbol: "Po",
-          number: 84,
-          mass: 209.0,
-          shells: [2, 8, 18, 32, 18, 6],
-          radius: 190,
-        },
-        {
-          tag: "astatine",
-          name: "Astatine",
-          symbol: "At",
-          number: 85,
-          mass: 210.0,
-          shells: [2, 8, 18, 32, 18, 7],
-          radius: 190,
-        },
-        {
-          tag: "radon",
-          name: "Radon",
-          symbol: "Rn",
-          number: 86,
-          mass: 222.0,
-          shells: [2, 8, 18, 32, 18, 8],
-          radius: 190,
-        },
-        {
-          tag: "francium",
-          name: "Francium",
-          symbol: "Fr",
-          number: 87,
-          mass: 223.0,
-          shells: [2, 8, 18, 32, 18, 8, 1],
-          radius: 215,
-        },
-        {
-          tag: "radium",
-          name: "Radium",
-          symbol: "Ra",
-          number: 88,
-          mass: 226.03,
-          shells: [2, 8, 18, 32, 18, 8, 2],
-          radius: 215,
-        },
-        {
-          tag: "actinium",
-          name: "Actinium",
-          symbol: "Ac",
-          number: 89,
-          mass: 227.03,
-          shells: [2, 8, 18, 32, 18, 9, 2],
-          radius: 195,
-        },
-        {
-          tag: "thorium",
-          name: "Thorium",
-          symbol: "Th",
-          number: 90,
-          mass: 232.04,
-          shells: [2, 8, 18, 32, 18, 10, 2],
-          radius: 180,
-        },
-        {
-          tag: "protactinium",
-          name: "Protactinium",
-          symbol: "Pa",
-          number: 91,
-          mass: 231.04,
-          shells: [2, 8, 18, 32, 20, 9, 2],
-          radius: 180,
-        },
-        {
-          tag: "uranium",
-          name: "Uranium",
-          symbol: "U",
-          number: 92,
-          mass: 238.03,
-          shells: [2, 8, 18, 32, 21, 9, 2],
-          radius: 175,
-        },
-        {
-          tag: "neptunium",
-          name: "Neptunium",
-          symbol: "Np",
-          number: 93,
-          mass: 237.05,
-          shells: [2, 8, 18, 32, 22, 9, 2],
-          radius: 175,
-        },
-        {
-          tag: "plutonium",
-          name: "Plutonium",
-          symbol: "Pu",
-          number: 94,
-          mass: 242.0,
-          shells: [2, 8, 18, 32, 24, 8, 2],
-          radius: 175,
-        },
-        {
-          tag: "americium",
-          name: "Americium",
-          symbol: "Am",
-          number: 95,
-          mass: 243.0,
-          shells: [2, 8, 18, 32, 25, 8, 2],
-          radius: 175,
-        },
-        {
-          tag: "curium",
-          name: "Curium",
-          symbol: "Cm",
-          number: 96,
-          mass: 247.0,
-          shells: [2, 8, 18, 32, 25, 9, 2],
-          radius: 176,
-        },
-        {
-          tag: "berkelium",
-          name: "Berkelium",
-          symbol: "Bk",
-          number: 97,
-          mass: 247.0,
-          shells: [2, 8, 18, 32, 27, 8, 2],
-          radius: 176,
-        },
-        {
-          tag: "californium",
-          name: "Californium",
-          symbol: "Cf",
-          number: 98,
-          mass: 251.0,
-          shells: [2, 8, 18, 32, 28, 8, 2],
-          radius: 176,
-        },
-        {
-          tag: "einsteinium",
-          name: "Einsteinium",
-          symbol: "Es",
-          number: 99,
-          mass: 252.0,
-          shells: [2, 8, 18, 32, 29, 8, 2],
-          radius: 176,
-        },
-        {
-          tag: "fermium",
-          name: "Fermium",
-          symbol: "Fm",
-          number: 100,
-          mass: 257.0,
-          shells: [2, 8, 18, 32, 30, 8, 2],
-          radius: 176,
-        },
-        {
-          tag: "mendelevium",
-          name: "Mendelevium",
-          symbol: "Md",
-          number: 101,
-          mass: 258.0,
-          shells: [2, 8, 18, 32, 31, 8, 2],
-          radius: 176,
-        },
-        {
-          tag: "nobelium",
-          name: "Nobelium",
-          symbol: "No",
-          number: 102,
-          mass: 250.0,
-          shells: [2, 8, 18, 32, 32, 8, 2],
-          radius: 176,
-        },
-        {
-          tag: "lawrencium",
-          name: "Lawrencium",
-          symbol: "Lr",
-          number: 103,
-          mass: 260.0,
-          shells: [2, 8, 18, 32, 32, 8, 3],
-          radius: 176,
-        },
-        {
-          tag: "rutherfordium",
-          name: "Rutherfordium",
-          symbol: "Rf",
-          number: 104,
-          mass: 261.0,
-          shells: [2, 8, 18, 32, 32, 10, 2],
-          radius: 176,
-        },
-        {
-          tag: "dubnium",
-          name: "Dubnium",
-          symbol: "Db",
-          number: 105,
-          mass: 262.0,
-          shells: [2, 8, 18, 32, 32, 11, 2],
-          radius: 176,
-        },
-        {
-          tag: "seaborgium",
-          name: "Seaborgium",
-          symbol: "Sg",
-          number: 106,
-          mass: 263.0,
-          shells: [2, 8, 18, 32, 32, 12, 2],
-          radius: 176,
-        },
-        {
-          tag: "bohrium",
-          name: "Bohrium",
-          symbol: "Bh",
-          number: 107,
-          mass: 262.0,
-          shells: [2, 8, 18, 32, 32, 13, 2],
-          radius: 176,
-        },
-        {
-          tag: "hassium",
-          name: "Hassium",
-          symbol: "Hs",
-          number: 108,
-          mass: 255.0,
-          shells: [2, 8, 18, 32, 32, 14, 2],
-          radius: 176,
-        },
-        {
-          tag: "meitnerium",
-          name: "Meitnerium",
-          symbol: "Mt",
-          number: 109,
-          mass: 256.0,
-          shells: [2, 8, 18, 32, 32, 15, 2],
-          radius: 190,
-        },
-      ];
-
-      const app = new Atomatic(elements);
-      window.atomatic = app;
-    </script>
-  </body>
-</html>
+    if (renderer) {
+      renderer.render(curAtom, 0);
+      startLoop();
+    }
+  </script>
+</MetaOnlyLayout>

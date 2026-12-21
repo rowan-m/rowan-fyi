@@ -1,0 +1,148 @@
+body {
+  margin: 0;
+  padding: 0;
+  font-family: sans-serif;
+  background: darkslategrey;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+header {
+  margin: 0 auto;
+  padding: 1rem;
+  width: min(80vw, 72rem);
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  color: oldlace;
+}
+
+h1,
+h2 {
+  font-weight: lighter;
+  font-size: 1.2rem;
+  margin: 0;
+  padding: 0;
+}
+
+main {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-flow: row wrap;
+  justify-content: space-evenly;
+  align-items: center;
+  background: oldlace;
+  color: darkslategray;
+  padding-block: 0.5rem;
+}
+
+main a {
+  color: darkslategray;
+  text-decoration: none;
+}
+
+a:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+.visualisation {
+  position: relative;
+  width: 100vw;
+  height: 100vw;
+  max-width: 78vh;
+  max-height: 78vh;
+  display: grid;
+  place-items: center;
+}
+
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.webgl-fallback {
+  position: relative;
+  z-index: 2;
+  background: #fff9ee;
+  border: 2px solid darkslategray;
+  border-radius: 0.5rem;
+  padding: 1.25rem;
+  max-width: 24rem;
+  text-align: center;
+  color: darkslategray;
+}
+
+.webgl-fallback a {
+  color: #164e63;
+  text-decoration: underline;
+  font-weight: 600;
+}
+
+nav {
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  justify-items: center;
+}
+
+.current {
+  font-size: 0.6rem;
+}
+
+.next,
+.previous {
+  font-size: 0.4rem;
+}
+
+.card {
+  display: inline-flex;
+  flex-flow: column nowrap;
+  justify-content: center;
+  align-items: center;
+  border: 0.1rem solid darkslategray;
+  border-radius: 0.3rem;
+  margin: 0 1vmin 2vmin 1vmin;
+  padding: 1vmin;
+  min-width: 25ch;
+}
+
+.number {
+  align-self: start;
+  font-size: 1.2em;
+}
+
+.symbol {
+  font-size: 4em;
+  font-weight: bold;
+}
+
+.name {
+  font-size: 2em;
+}
+
+.mass {
+  font-size: 1.2em;
+}
+
+footer {
+  margin: 0 auto;
+  padding: 1rem;
+  width: min(85vw, 72rem);
+  color: oldlace;
+  font-weight: lighter;
+  font-size: 0.85rem;
+  text-align: center;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem 1.25rem;
+}
+
+footer a {
+  color: oldlace;
+}
