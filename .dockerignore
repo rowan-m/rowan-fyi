@@ -1,4 +1,6 @@
+**/*.test.ts
 .astro
+.env*
 .firebase
 .git
 .github

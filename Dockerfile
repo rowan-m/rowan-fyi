@@ -26,5 +26,6 @@ ENV HOST=0.0.0.0
 ENV PORT=8080
 EXPOSE 8080
 
-# Run the standalone Node.js server
+# Run the standalone Node.js server as a non-root user
+USER node
 CMD ["node", "./dist/server/entry.mjs"]

@@ -1,9 +1,9 @@
 import pluginSecurity from "eslint-plugin-security";
 import pluginNoUnsanitized from "eslint-plugin-no-unsanitized";
-import baseConfig from "./eslint.config.js";
+import { parserConfig } from "./eslint.config.js";
 
 export default [
-  ...baseConfig,
+  ...parserConfig,
   pluginSecurity.configs.recommended,
   pluginNoUnsanitized.configs.recommended,
   {

@@ -1,8 +1,8 @@
 import sonarjs from "eslint-plugin-sonarjs";
-import baseConfig from "./eslint.config.js";
+import { parserConfig } from "./eslint.config.js";
 
 export default [
-  ...baseConfig,
+  ...parserConfig,
   sonarjs.configs.recommended,
   {
     // A generous set of rules for sonarjs; these can be narrowed down later.

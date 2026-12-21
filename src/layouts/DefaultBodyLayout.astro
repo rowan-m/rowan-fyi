@@ -1,7 +1,6 @@
 ---
 import Header from "@/components/Header.astro";
 import Footer from "@/components/Footer.astro";
-import "@/assets/base.css";
 
 interface Props {
   useH1Header?: boolean;
@@ -9,6 +8,8 @@ interface Props {
 const { useH1Header } = Astro.props;
 ---
 
-<Header useH1Header={useH1Header} />
-<slot />
-<Footer />
+<body>
+  <Header useH1Header={useH1Header} />
+  <slot />
+  <Footer />
+</body>

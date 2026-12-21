@@ -1,6 +1,7 @@
 name: Deploy Preview to Cloud Run
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     branches:
       - main
 
@@ -11,7 +12,7 @@ permissions:
 
 jobs:
   build_and_preview:
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -90,4 +91,41 @@ jobs:
             gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$EXISTING_COMMENT_ID" -f body="$COMMENT_BODY"
           else
             gh pr comment ${{ github.event.number }} --body "$COMMENT_BODY"
+          fi
+
+  cleanup_preview:
+    if: ${{ github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: "projects/315620914732/locations/global/workloadIdentityPools/github-actions-pool/providers/github-provider"
+          service_account: "github-action-965078087@rowan-fyi.iam.gserviceaccount.com"
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Remove Cloud Run preview traffic tag
+        run: |
+          TAG="pr-${{ github.event.number }}"
+          TRAFFIC_JSON=$(gcloud run services describe rowan-fyi --region europe-west1 --format=json)
+          if printf '%s' "$TRAFFIC_JSON" | python3 -c "import sys, json; data = json.load(sys.stdin); tags = {t.get('tag') for section in ('spec', 'status') for t in data.get(section, {}).get('traffic', [])}; sys.exit(0 if sys.argv[1] in tags else 1)" "$TAG"; then
+            gcloud run services update-traffic rowan-fyi \
+              --region europe-west1 \
+              --remove-tags "$TAG"
+          else
+            echo "Cloud Run traffic tag $TAG not present; skipping."
+          fi
+
+      - name: Delete Artifact Registry preview image tag
+        run: |
+          TAG="pr-${{ github.event.number }}"
+          IMAGE="europe-west1-docker.pkg.dev/rowan-fyi/rowan-fyi-repo/rowan-fyi"
+          EXISTING_TAGS=$(gcloud artifacts docker tags list "$IMAGE" --format="value(tag.basename())")
+          if printf '%s\n' "$EXISTING_TAGS" | grep -Fxq "$TAG"; then
+            gcloud artifacts docker tags delete "${IMAGE}:${TAG}" --quiet
+          else
+            echo "Artifact Registry tag ${IMAGE}:${TAG} not present; skipping."
           fi
