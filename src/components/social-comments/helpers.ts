@@ -1,4 +1,4 @@
-export interface BlueskyFacetFeature {
+interface BlueskyFacetFeature {
   $type: string;
   uri?: string;
   did?: string;
@@ -13,13 +13,13 @@ export interface BlueskyFacet {
   features: BlueskyFacetFeature[];
 }
 
-export interface BlueskyExternalEmbed {
+interface BlueskyExternalEmbed {
   uri: string;
   thumb?: string;
   title?: string;
 }
 
-export interface BlueskyEmbed {
+interface BlueskyEmbed {
   $type: string;
   images?: { thumb: string; alt?: string }[];
   thumbnail?: string;
@@ -42,15 +42,16 @@ export interface BlueskyPost {
     facets?: BlueskyFacet[];
   };
   embed?: BlueskyEmbed;
+  replyCount?: number;
   indexedAt: string;
 }
 
-export interface BlueskyThreadNode {
+interface BlueskyThreadNode {
   post?: BlueskyPost;
   replies?: BlueskyThreadNode[];
 }
 
-export interface MastodonMediaAttachment {
+interface MastodonMediaAttachment {
   type: string;
   url: string;
   preview_url?: string;
@@ -88,17 +89,26 @@ export interface Comment {
   images?: { url: string; alt?: string }[];
 }
 
+export type BlueskySegment =
+  { type: "text"; text: string } | { type: "break" } | { type: "link"; text: string; href: string };
+
 const BSKY_API_BASE = "https://api.bsky.app/xrpc";
 const BSKY_PROFILE_BASE = "https://bsky.app/profile";
 const MY_BSKY_HANDLE = "rowan.fyi";
 const MY_BSKY_DID = "did:plc:7dtviror2bcs32dnngqsf7ay";
 const MY_MASTODON_URL = "https://mastodon.social/@rowan_m";
 const IGNORED_HANDLES = new Set(["rowan.fyi.web.brid.gy"]);
+const FETCH_TIMEOUT_MS = 8_000;
 
 // Linear-time URL matcher (no lookaheads or nested quantifiers)
 const URL_REGEX = /https?:\/\/[^\s<>"'`]+/g;
 const SAFE_DID_REGEX = /^did:[a-z]+:[a-zA-Z0-9._:%-]+$/;
 const TRAILING_PUNCTUATION = new Set([".", ",", ";", ":", "!", "?"]);
+const OPEN_BRACKETS = new Map([
+  [")", "("],
+  ["]", "["],
+  ["}", "{"],
+]);
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -113,44 +123,25 @@ export function isSafeUrl(url: string): boolean {
   }
 }
 
-function escapeHtml(text: string): string {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
-function escapeHtmlAttr(value: string): string {
-  return escapeHtml(value).replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-}
-
-function escapeHtmlWithBreaks(text: string): string {
-  return escapeHtml(text).replaceAll("\r\n", "<br>").replaceAll("\n", "<br>").replaceAll("\r", "<br>");
-}
-
-function renderAnchor(href: string, label: string): string {
-  return `<a href="${escapeHtmlAttr(href)}" target="_blank" rel="noopener">${escapeHtmlWithBreaks(label)}</a>`;
-}
-
-function getMatchingOpenBracket(char: string): string | undefined {
-  switch (char) {
-    case ")":
-      return "(";
-    case "]":
-      return "[";
-    case "}":
-      return "{";
-    default:
-      return undefined;
-  }
-}
-
-function countChar(str: string, target: string): number {
-  let count = 0;
-  for (const ch of str) {
-    if (ch === target) count++;
-  }
-  return count;
+function buildFetchInit(signal?: AbortSignal): RequestInit {
+  const timeoutSignal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+  return { signal: combinedSignal };
 }
 
 function stripTrailingPunctuation(rawUrl: string): { url: string; trailing: string } {
+  const balance = new Map<string, number>();
+  for (const ch of rawUrl) {
+    if (ch === "(" || ch === "[" || ch === "{") {
+      balance.set(ch, (balance.get(ch) ?? 0) + 1);
+    } else {
+      const open = OPEN_BRACKETS.get(ch);
+      if (open) {
+        balance.set(open, (balance.get(open) ?? 0) - 1);
+      }
+    }
+  }
+
   let end = rawUrl.length;
   while (end > 0) {
     const lastChar = rawUrl.charAt(end - 1);
@@ -158,48 +149,66 @@ function stripTrailingPunctuation(rawUrl: string): { url: string; trailing: stri
       end--;
       continue;
     }
-    const openBracket = getMatchingOpenBracket(lastChar);
-    if (openBracket) {
-      const candidate = rawUrl.slice(0, end);
-      if (countChar(candidate, lastChar) > countChar(candidate, openBracket)) {
-        end--;
-        continue;
-      }
+    const open = OPEN_BRACKETS.get(lastChar);
+    if (open && (balance.get(open) ?? 0) < 0) {
+      balance.set(open, (balance.get(open) ?? 0) + 1);
+      end--;
+      continue;
     }
     break;
   }
-  return {
-    url: rawUrl.slice(0, end),
-    trailing: rawUrl.slice(end),
-  };
+
+  return { url: rawUrl.slice(0, end), trailing: rawUrl.slice(end) };
 }
 
-function linkifyPlainText(text: string): string {
-  let result = "";
+function pushText(segments: BlueskySegment[], text: string): void {
+  if (!text) return;
+  const last = segments.at(-1);
+  if (last?.type === "text") {
+    last.text += text;
+  } else {
+    segments.push({ type: "text", text });
+  }
+}
+
+function pushTextWithBreaks(segments: BlueskySegment[], text: string): void {
+  const parts = text.split(/\r\n|\n|\r/);
+  for (let i = 0; i < parts.length; i++) {
+    if (i > 0) {
+      segments.push({ type: "break" });
+    }
+    if (parts[i]) {
+      pushText(segments, parts[i]);
+    }
+  }
+}
+
+function pushPlainTextSegments(segments: BlueskySegment[], text: string): void {
   let lastIndex = 0;
 
   for (const match of text.matchAll(URL_REGEX)) {
     const rawUrl = match[0];
     const matchIndex = match.index;
     if (matchIndex > lastIndex) {
-      result += escapeHtmlWithBreaks(text.slice(lastIndex, matchIndex));
+      pushTextWithBreaks(segments, text.slice(lastIndex, matchIndex));
     }
 
     const { url, trailing } = stripTrailingPunctuation(rawUrl);
     if (isSafeUrl(url)) {
-      result += renderAnchor(url, url) + escapeHtml(trailing);
+      segments.push({ type: "link", text: url, href: url });
+      if (trailing) {
+        pushTextWithBreaks(segments, trailing);
+      }
     } else {
-      result += escapeHtml(rawUrl);
+      pushTextWithBreaks(segments, rawUrl);
     }
 
     lastIndex = matchIndex + rawUrl.length;
   }
 
   if (lastIndex < text.length) {
-    result += escapeHtmlWithBreaks(text.slice(lastIndex));
+    pushTextWithBreaks(segments, text.slice(lastIndex));
   }
-
-  return result;
 }
 
 function resolveFacetHref(features: BlueskyFacetFeature[] | undefined): {
@@ -233,21 +242,27 @@ function resolveFacetHref(features: BlueskyFacetFeature[] | undefined): {
   return { isKnownFeature: false, href: null };
 }
 
-function buildBlueskyHtml(text: string, facets?: BlueskyFacet[]): string {
-  if (!text) return "";
+/**
+ * Tokenizes Bluesky post text + UTF-8 byte-offset facets into XSS-safe DOM segments
+ * (plain text, line breaks, and validated http/https links).
+ */
+export function tokenizeBlueskyText(text: string, facets?: BlueskyFacet[]): BlueskySegment[] {
+  if (!text) return [];
+  const segments: BlueskySegment[] = [];
+
   if (!facets || facets.length === 0) {
-    return linkifyPlainText(text);
+    pushPlainTextSegments(segments, text);
+    return segments;
   }
 
   const bytes = textEncoder.encode(text);
-  const sortedFacets = [...facets]
+  const sortedFacets = facets
     .filter(
       (f): f is BlueskyFacet =>
         Boolean(f?.index) && Number.isInteger(f.index.byteStart) && Number.isInteger(f.index.byteEnd),
     )
-    .sort((a, b) => a.index.byteStart - b.index.byteStart);
+    .toSorted((a, b) => a.index.byteStart - b.index.byteStart);
 
-  let result = "";
   let cursor = 0;
 
   for (const facet of sortedFacets) {
@@ -262,61 +277,58 @@ function buildBlueskyHtml(text: string, facets?: BlueskyFacet[]): string {
     }
 
     if (byteStart > cursor) {
-      result += linkifyPlainText(textDecoder.decode(bytes.subarray(cursor, byteStart)));
+      pushPlainTextSegments(segments, textDecoder.decode(bytes.subarray(cursor, byteStart)));
     }
 
     const facetText = textDecoder.decode(bytes.subarray(byteStart, byteEnd));
-    result += href ? renderAnchor(href, facetText) : escapeHtmlWithBreaks(facetText);
+    if (href) {
+      segments.push({ type: "link", text: facetText, href });
+    } else {
+      pushTextWithBreaks(segments, facetText);
+    }
     cursor = byteEnd;
   }
 
   if (cursor < bytes.length) {
-    result += linkifyPlainText(textDecoder.decode(bytes.subarray(cursor)));
+    pushPlainTextSegments(segments, textDecoder.decode(bytes.subarray(cursor)));
   }
 
-  return result;
+  return segments;
 }
 
-export function linkifyBlueskyHtml(
-  text: string,
-  facets?: BlueskyFacet[],
-  sanitize?: (dirty: string) => string,
-): string {
-  const html = buildBlueskyHtml(text, facets);
-  return sanitize ? sanitize(html) : html;
+function addSlashVariants(target: string[], base: string, hasExtension: boolean): void {
+  target.push(base);
+  if (base.endsWith("/")) {
+    target.push(base.slice(0, -1));
+  } else if (!hasExtension) {
+    target.push(`${base}/`);
+  }
 }
 
-export function getSearchQueries(urlStr: string, blogHostname = "rowan.fyi"): string[] {
+export function getSearchQueries(urlStr: string, blogHostname = MY_BSKY_HANDLE): string[] {
   try {
     const url = new URL(urlStr);
-    if (url.hostname !== blogHostname) return [url.hostname];
-
-    const queries = [urlStr];
-    if (urlStr.endsWith("/")) {
-      queries.push(urlStr.slice(0, -1));
-    } else if (!url.pathname.includes(".")) {
-      queries.push(urlStr + "/");
+    if (url.hostname !== blogHostname) {
+      const trimmedPath = url.pathname === "/" ? "" : url.pathname.replace(/\/$/, "");
+      return [`${url.host}${trimmedPath}`];
     }
 
-    const noProtocol = url.host + url.pathname + url.search;
-    queries.push(noProtocol);
-    if (noProtocol.endsWith("/")) {
-      queries.push(noProtocol.slice(0, -1));
-    } else if (!url.pathname.includes(".")) {
-      queries.push(noProtocol + "/");
-    }
-
+    const hasExtension = url.pathname.includes(".");
+    const queries: string[] = [];
+    addSlashVariants(queries, urlStr, hasExtension);
+    addSlashVariants(queries, url.host + url.pathname + url.search, hasExtension);
     return Array.from(new Set(queries));
   } catch {
     return [urlStr];
   }
 }
 
-export function unwrapUserComments(comments: Comment[]): Comment[] {
+function unwrapUserComments(comments: Comment[]): Comment[] {
   const result: Comment[] = [];
   for (const comment of comments) {
     const isMe =
-      (comment.source === "bluesky" && (comment.authorHandle === MY_BSKY_HANDLE || comment.id.includes(MY_BSKY_DID))) ||
+      (comment.source === "bluesky" &&
+        (comment.authorHandle === MY_BSKY_HANDLE || comment.id.startsWith(`at://${MY_BSKY_DID}/`))) ||
       (comment.source === "mastodon" && comment.authorUrl === MY_MASTODON_URL);
     if (isMe) {
       if (comment.replies) {
@@ -329,7 +341,7 @@ export function unwrapUserComments(comments: Comment[]): Comment[] {
   return result;
 }
 
-export function filterIgnoredAccounts(comments: Comment[]): Comment[] {
+function filterIgnoredAccounts(comments: Comment[]): Comment[] {
   const result: Comment[] = [];
   for (const comment of comments) {
     if (!IGNORED_HANDLES.has(comment.authorHandle)) {
@@ -342,6 +354,20 @@ export function filterIgnoredAccounts(comments: Comment[]): Comment[] {
   return result;
 }
 
+function isGifHostUrl(rawUrl: string): boolean {
+  try {
+    const { hostname } = new URL(rawUrl);
+    return (
+      hostname === "tenor.com" ||
+      hostname.endsWith(".tenor.com") ||
+      hostname === "giphy.com" ||
+      hostname.endsWith(".giphy.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
 function extractBlueskyEmbedImages(embed: BlueskyEmbed | undefined): { url: string; alt?: string }[] | undefined {
   if (!embed) return undefined;
 
@@ -351,17 +377,13 @@ function extractBlueskyEmbedImages(embed: BlueskyEmbed | undefined): { url: stri
   if (embed.$type === "app.bsky.embed.video#view" && embed.thumbnail) {
     return [{ url: embed.thumbnail, alt: "Video thumbnail" }];
   }
-  if (
-    embed.$type === "app.bsky.embed.external#view" &&
-    embed.external &&
-    (embed.external.uri.includes("tenor.com") || embed.external.uri.includes("giphy.com"))
-  ) {
-    return [{ url: embed.external.thumb || embed.external.uri, alt: embed.external.title || "GIF" }];
+  if (embed.$type === "app.bsky.embed.external#view" && embed.external?.thumb && isGifHostUrl(embed.external.uri)) {
+    return [{ url: embed.external.thumb, alt: embed.external.title || "GIF" }];
   }
   return undefined;
 }
 
-export function mapBlueskyPost(post: BlueskyPost): Comment {
+function mapBlueskyPost(post: BlueskyPost): Comment {
   let content = post.record?.text ?? "";
   if (!content && post.embed?.$type === "app.bsky.embed.external#view" && post.embed.external?.uri) {
     content = post.embed.external.uri;
@@ -375,16 +397,19 @@ export function mapBlueskyPost(post: BlueskyPost): Comment {
   }
 
   const rkey = post.uri.split("/").pop() ?? "";
+  const encodedHandle = encodeURIComponent(post.author.handle);
+  const encodedRkey = encodeURIComponent(rkey);
+
   const comment: Comment = {
     id: post.uri,
     authorName: post.author.displayName || post.author.handle,
     authorHandle: post.author.handle,
     authorAvatar: post.author.avatar ?? "",
-    authorUrl: `${BSKY_PROFILE_BASE}/${post.author.handle}`,
+    authorUrl: `${BSKY_PROFILE_BASE}/${encodedHandle}`,
     content,
     facets: post.record?.facets,
     publishedAt: post.indexedAt,
-    url: `${BSKY_PROFILE_BASE}/${post.author.handle}/post/${rkey}`,
+    url: `${BSKY_PROFILE_BASE}/${encodedHandle}/post/${encodedRkey}`,
     source: "bluesky",
   };
 
@@ -395,21 +420,30 @@ export function mapBlueskyPost(post: BlueskyPost): Comment {
   return comment;
 }
 
-export function mapBlueskyThread(thread: BlueskyThreadNode | null | undefined): Comment | null {
-  if (!thread?.post) return null;
+function mapBlueskyThread(thread: BlueskyThreadNode | null | undefined, visited = new Set<string>()): Comment | null {
+  if (!thread?.post?.uri || visited.has(thread.post.uri)) return null;
+  visited.add(thread.post.uri);
+
   const comment = mapBlueskyPost(thread.post);
   if (thread.replies && thread.replies.length > 0) {
     comment.replies = thread.replies
       .filter((r) => Boolean(r.post))
-      .map((r) => mapBlueskyThread(r))
+      .map((r) => mapBlueskyThread(r, visited))
       .filter((c): c is Comment => c !== null);
   }
   return comment;
 }
 
-export async function fetchBlueskyThreadByUri(uri: string, fetchFn: typeof fetch = fetch): Promise<Comment | null> {
+async function fetchBlueskyThreadByUri(
+  uri: string,
+  fetchFn: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<Comment | null> {
   try {
-    const threadRes = await fetchFn(`${BSKY_API_BASE}/app.bsky.feed.getPostThread?uri=${encodeURIComponent(uri)}`);
+    const threadRes = await fetchFn(
+      `${BSKY_API_BASE}/app.bsky.feed.getPostThread?uri=${encodeURIComponent(uri)}`,
+      buildFetchInit(signal),
+    );
     if (!threadRes.ok) return null;
     const data = (await threadRes.json()) as { thread?: BlueskyThreadNode };
     return mapBlueskyThread(data.thread);
@@ -419,16 +453,21 @@ export async function fetchBlueskyThreadByUri(uri: string, fetchFn: typeof fetch
   }
 }
 
-export async function fetchBlueskyThread(url: string, fetchFn: typeof fetch = fetch): Promise<Comment | null> {
-  if (url.startsWith("at://")) {
-    return fetchBlueskyThreadByUri(url, fetchFn);
-  }
-  if (!url.includes("bsky.app/profile/")) {
-    return null;
+async function fetchBlueskyThread(
+  url: string,
+  fetchFn: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<Comment | null> {
+  const trimmed = url.trim();
+  if (trimmed.startsWith("at://")) {
+    return fetchBlueskyThreadByUri(trimmed, fetchFn, signal);
   }
 
   try {
-    const parsed = new URL(url);
+    const parsed = new URL(trimmed);
+    if (parsed.hostname !== "bsky.app" && !parsed.hostname.endsWith(".bsky.app")) {
+      return null;
+    }
     const segments = parsed.pathname.split("/").filter(Boolean);
     if (segments.length < 4 || segments[0] !== "profile" || segments[2] !== "post") {
       return null;
@@ -437,27 +476,36 @@ export async function fetchBlueskyThread(url: string, fetchFn: typeof fetch = fe
 
     let did = handle;
     if (!handle.startsWith("did:")) {
-      const resolveRes = await fetchFn(
-        `${BSKY_API_BASE}/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(handle)}`,
-      );
-      if (!resolveRes.ok) return null;
-      const resolveData = (await resolveRes.json()) as { did?: string };
-      if (!resolveData.did) return null;
-      did = resolveData.did;
+      if (handle === MY_BSKY_HANDLE) {
+        did = MY_BSKY_DID;
+      } else {
+        const resolveRes = await fetchFn(
+          `${BSKY_API_BASE}/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(handle)}`,
+          buildFetchInit(signal),
+        );
+        if (!resolveRes.ok) return null;
+        const resolveData = (await resolveRes.json()) as { did?: string };
+        if (!resolveData.did) return null;
+        did = resolveData.did;
+      }
     }
 
     const uri = `at://${did}/app.bsky.feed.post/${rkey}`;
-    return fetchBlueskyThreadByUri(uri, fetchFn);
+    return fetchBlueskyThreadByUri(uri, fetchFn, signal);
   } catch (e) {
     console.warn("Error fetching Bluesky thread", e);
     return null;
   }
 }
 
-async function searchBlueskyPosts(urlToSearch: string, fetchFn: typeof fetch = fetch): Promise<BlueskyPost[]> {
+async function searchBlueskyPosts(
+  urlToSearch: string,
+  fetchFn: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<BlueskyPost[]> {
   try {
     const searchUrl = `${BSKY_API_BASE}/app.bsky.feed.searchPosts?q=${encodeURIComponent(urlToSearch)}&limit=20`;
-    const searchRes = await fetchFn(searchUrl);
+    const searchRes = await fetchFn(searchUrl, buildFetchInit(signal));
     if (!searchRes.ok) return [];
     const data = (await searchRes.json()) as { posts?: BlueskyPost[] };
     return data.posts ?? [];
@@ -472,18 +520,15 @@ export async function fetchBlueskyComments(
   locationUrl?: string,
   linkedUrl?: string,
   fetchFn: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<Comment[]> {
   const comments: Comment[] = [];
   if (linkedUrl) {
-    try {
-      const thread = await fetchBlueskyThread(linkedUrl, fetchFn);
-      if (thread) comments.push(thread);
-    } catch (e) {
-      console.warn("BSky thread fetch failed", e);
-    }
+    const thread = await fetchBlueskyThread(linkedUrl, fetchFn, signal);
+    if (thread) comments.push(thread);
   }
 
-  let blogHostname = "rowan.fyi";
+  let blogHostname = MY_BSKY_HANDLE;
   try {
     blogHostname = new URL(canonicalUrl).hostname;
   } catch (e) {
@@ -494,7 +539,7 @@ export async function fetchBlueskyComments(
   if (locationUrl) searchUrls.push(...getSearchQueries(locationUrl, blogHostname));
   const uniqueSearchUrls = Array.from(new Set(searchUrls));
 
-  const searchPostBatches = await Promise.all(uniqueSearchUrls.map((url) => searchBlueskyPosts(url, fetchFn)));
+  const searchPostBatches = await Promise.all(uniqueSearchUrls.map((url) => searchBlueskyPosts(url, fetchFn, signal)));
 
   const existingUris = new Set(comments.map((c) => c.id));
   const uniquePostsByUri = new Map<string, BlueskyPost>();
@@ -509,36 +554,42 @@ export async function fetchBlueskyComments(
 
   const discoveredComments = await Promise.all(
     Array.from(uniquePostsByUri.values()).map(async (post) => {
-      try {
-        const thread = await fetchBlueskyThreadByUri(post.uri, fetchFn);
-        if (thread) return thread;
-      } catch (e) {
-        console.warn("BSky thread fetch for search result failed", e);
+      if (post.replyCount === 0) {
+        return mapBlueskyPost(post);
       }
-      return mapBlueskyPost(post);
+      const thread = await fetchBlueskyThreadByUri(post.uri, fetchFn, signal);
+      return thread ?? mapBlueskyPost(post);
     }),
   );
 
-  const allComments = [...comments, ...discoveredComments];
-  return Array.from(new Map(allComments.map((c) => [c.id, c])).values());
+  return [...comments, ...discoveredComments];
 }
 
 export function parseMastodonUrl(url: string): { host: string; id: string } | null {
   try {
-    const u = new URL(url);
-    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-    const host = u.host;
-    const pathParts = u.pathname.split("/").filter(Boolean);
-    const id = pathParts.pop();
-    if (!id || (Number.isNaN(Number(id)) && id.length < 10)) return null;
-    return { host, id };
-  } catch (e) {
-    console.warn("Invalid Mastodon URL", e);
+    const parsed = new URL(url.trim());
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    const parts = parsed.pathname.split("/").filter(Boolean);
+
+    let id: string | undefined;
+    if (parts.length >= 2 && parts[0].startsWith("@")) {
+      id = parts[1];
+    } else if (parts.length >= 4 && parts[0] === "users" && parts[2] === "statuses") {
+      id = parts[3];
+    } else if (parts.length >= 3 && parts[0] === "web" && parts[1] === "statuses") {
+      id = parts[2];
+    } else if (parts.length >= 2 && (parts[0] === "notes" || parts[0] === "notice")) {
+      id = parts[1];
+    }
+
+    if (!id || !/^[a-zA-Z0-9]+$/.test(id)) return null;
+    return { host: parsed.host, id };
+  } catch {
     return null;
   }
 }
 
-export function mapMastodonStatus(status: MastodonStatus): Comment {
+function mapMastodonStatus(status: MastodonStatus): Comment {
   const comment: Comment = {
     id: status.id,
     authorName: status.account.display_name || status.account.username,
@@ -552,31 +603,45 @@ export function mapMastodonStatus(status: MastodonStatus): Comment {
   };
 
   if (status.media_attachments) {
-    comment.images = status.media_attachments
-      .filter((m) => m.type === "image" || m.type === "gifv" || m.type === "video")
-      .map((m) => ({ url: m.preview_url || m.url, alt: m.description }));
+    const images = status.media_attachments
+      .filter((m) => m.type === "image" || ((m.type === "gifv" || m.type === "video") && Boolean(m.preview_url)))
+      .map((m) => ({ url: m.preview_url || m.url, alt: m.description }))
+      .filter((m) => Boolean(m.url));
+    if (images.length > 0) {
+      comment.images = images;
+    }
   }
   return comment;
 }
 
-function buildMastodonTree(parentId: string, descendantsByParent: Map<string, MastodonStatus[]>): Comment[] {
+function buildMastodonTree(
+  parentId: string,
+  descendantsByParent: Map<string, MastodonStatus[]>,
+  visited: Set<string>,
+): Comment[] {
   const children = descendantsByParent.get(parentId) ?? [];
-  return children.map((d) => {
+  const mapped: Comment[] = [];
+  for (const d of children) {
+    if (visited.has(d.id)) continue;
+    visited.add(d.id);
     const c = mapMastodonStatus(d);
-    c.replies = buildMastodonTree(d.id, descendantsByParent);
-    return c;
-  });
+    c.replies = buildMastodonTree(d.id, descendantsByParent, visited);
+    mapped.push(c);
+  }
+  return mapped;
 }
 
-export async function fetchMastodonThread(
+async function fetchMastodonThread(
   id: string,
   host: string,
   fetchFn: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<Comment | null> {
   try {
+    const init = buildFetchInit(signal);
     const [statusRes, contextRes] = await Promise.all([
-      fetchFn(`https://${host}/api/v1/statuses/${encodeURIComponent(id)}`),
-      fetchFn(`https://${host}/api/v1/statuses/${encodeURIComponent(id)}/context`),
+      fetchFn(`https://${host}/api/v1/statuses/${encodeURIComponent(id)}`, init),
+      fetchFn(`https://${host}/api/v1/statuses/${encodeURIComponent(id)}/context`, init),
     ]);
 
     if (!statusRes.ok) return null;
@@ -587,16 +652,18 @@ export async function fetchMastodonThread(
 
     const rootComment = mapMastodonStatus(status);
     const descendants = context.descendants ?? [];
+    const knownIds = new Set<string>([id, ...descendants.map((d) => d.id)]);
     const descendantsByParent = new Map<string, MastodonStatus[]>();
 
     for (const d of descendants) {
-      if (!d.in_reply_to_id) continue;
-      const list = descendantsByParent.get(d.in_reply_to_id) ?? [];
+      const parentId = d.in_reply_to_id && knownIds.has(d.in_reply_to_id) ? d.in_reply_to_id : id;
+      const list = descendantsByParent.get(parentId) ?? [];
       list.push(d);
-      descendantsByParent.set(d.in_reply_to_id, list);
+      descendantsByParent.set(parentId, list);
     }
 
-    rootComment.replies = buildMastodonTree(id, descendantsByParent);
+    const visited = new Set<string>([id]);
+    rootComment.replies = buildMastodonTree(id, descendantsByParent, visited);
     return rootComment;
   } catch (e) {
     console.warn("Error fetching Mastodon thread", e);
@@ -604,18 +671,43 @@ export async function fetchMastodonThread(
   }
 }
 
-export async function fetchMastodonComments(linkedUrl?: string, fetchFn: typeof fetch = fetch): Promise<Comment[]> {
+export async function fetchMastodonComments(
+  linkedUrl?: string,
+  fetchFn: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<Comment[]> {
   if (!linkedUrl) return [];
 
   const urlData = parseMastodonUrl(linkedUrl);
   if (!urlData) return [];
 
-  try {
-    const thread = await fetchMastodonThread(urlData.id, urlData.host, fetchFn);
-    return thread ? [thread] : [];
-  } catch (e) {
-    console.warn("Mastodon thread fetch failed for " + linkedUrl, e);
-    return [];
+  const thread = await fetchMastodonThread(urlData.id, urlData.host, fetchFn, signal);
+  return thread ? [thread] : [];
+}
+
+function parseTimestamp(iso: string): number {
+  const ts = Date.parse(iso);
+  return Number.isNaN(ts) ? 0 : ts;
+}
+
+function sortCommentTree(comments: Comment[]): Comment[] {
+  return comments
+    .map((comment) =>
+      comment.replies && comment.replies.length > 0
+        ? { ...comment, replies: sortCommentTree(comment.replies) }
+        : comment,
+    )
+    .toSorted((a, b) => parseTimestamp(a.publishedAt) - parseTimestamp(b.publishedAt));
+}
+
+function collectNestedReplyIds(comments: Comment[], nestedIds: Set<string>): void {
+  for (const comment of comments) {
+    if (comment.replies) {
+      for (const reply of comment.replies) {
+        nestedIds.add(reply.id);
+      }
+      collectNestedReplyIds(comment.replies, nestedIds);
+    }
   }
 }
 
@@ -625,10 +717,11 @@ export async function fetchAllComments(
   bskyUrl?: string,
   mastodonUrl?: string,
   fetchFn: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<Comment[]> {
   const [blueskyComments, mastodonComments] = await Promise.all([
-    fetchBlueskyComments(canonicalUrl, locationUrl, bskyUrl, fetchFn),
-    fetchMastodonComments(mastodonUrl, fetchFn),
+    fetchBlueskyComments(canonicalUrl, locationUrl, bskyUrl, fetchFn, signal),
+    fetchMastodonComments(mastodonUrl, fetchFn, signal),
   ]);
 
   let allComments = [...blueskyComments, ...mastodonComments];
@@ -642,8 +735,11 @@ export async function fetchAllComments(
       uniqueMap.set(c.id, c);
     }
   }
-  allComments = Array.from(uniqueMap.values());
-  allComments.sort((a, b) => new Date(a.publishedAt).getTime() - new Date(b.publishedAt).getTime());
 
-  return allComments;
+  const deduped = Array.from(uniqueMap.values());
+  const nestedReplyIds = new Set<string>();
+  collectNestedReplyIds(deduped, nestedReplyIds);
+
+  const topLevel = deduped.filter((comment) => !nestedReplyIds.has(comment.id));
+  return sortCommentTree(topLevel);
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import type { APIContext } from "astro";
 import type { CollectionEntry } from "astro:content";
-import type { ProjectEntry } from "./made/_projects";
+import type { FeedItem } from "@/utils/feed";
 import { buildItemContent, GET } from "./rss.xml";
 
 const mockPosts: CollectionEntry<"posts">[] = [
@@ -27,13 +27,49 @@ const mockPosts: CollectionEntry<"posts">[] = [
   },
 ];
 
+const mockProjects: CollectionEntry<"projects">[] = [
+  {
+    id: "lightness-perception",
+    collection: "projects",
+    data: {
+      slug: "lightness-perception",
+      title: "Lightness perception illusion - Akiyoshi Kitaoka",
+      description: "An interactive demonstration of Akiyoshi Kitaoka's lightness perception illusion.",
+      pubDate: new Date("2026-10-02"),
+      listed: true,
+    },
+  },
+  {
+    id: "anamorphosis",
+    collection: "projects",
+    data: {
+      slug: "anamorphosis",
+      title: "Anamorphosis",
+      description: "A flat pattern turns into a 3D image.",
+      pubDate: new Date("2023-02-18"),
+      listed: true,
+    },
+  },
+  {
+    id: "building-rotavo-01",
+    collection: "projects",
+    data: {
+      slug: "building-rotavo-01",
+      title: "Building Rotavo",
+      description: "Unlisted tutorial snapshot.",
+      pubDate: new Date("2019-07-08"),
+      listed: false,
+    },
+  },
+];
+
 vi.mock("astro:content", () => ({
-  getCollection: vi.fn(async () => mockPosts),
+  getCollection: vi.fn(async (name: string) => (name === "projects" ? mockProjects : mockPosts)),
 }));
 
 describe("RSS feed generation", () => {
   test("buildItemContent includes project launch link for /made/ project entries", () => {
-    const projectItem: ProjectEntry = {
+    const projectItem: FeedItem = {
       slug: "anamorphosis",
       href: "/made/anamorphosis/",
       title: "Anamorphosis",
@@ -47,7 +83,7 @@ describe("RSS feed generation", () => {
   });
 
   test("buildItemContent includes escaped summary and both project + post links when post location is present", () => {
-    const postWithLocation: ProjectEntry = {
+    const postWithLocation: FeedItem = {
       slug: "fractious-deep",
       href: "/posts/fractious-deep/",
       title: "Fractious (deep)",
@@ -62,7 +98,7 @@ describe("RSS feed generation", () => {
   });
 
   test("buildItemContent escapes HTML entities and includes post link when location is absent", () => {
-    const postItem: ProjectEntry = {
+    const postItem: FeedItem = {
       slug: "web-payment-annoyances",
       href: "/posts/web-payment-annoyances/",
       title: "A friendly foray into web payment annoyances",
@@ -75,7 +111,7 @@ describe("RSS feed generation", () => {
     );
   });
 
-  test("GET returns valid RSS XML combining posts and /made/ projects ordered newest-first", async () => {
+  test("GET returns valid RSS XML combining posts and listed /made/ projects ordered newest-first", async () => {
     const response = await GET({
       site: new URL("https://rowan.fyi"),
     } as unknown as APIContext);
@@ -89,6 +125,7 @@ describe("RSS feed generation", () => {
     expect(xml).toContain('<atom:link href="https://rowan.fyi/rss.xml" rel="self" type="application/rss+xml"/>');
     expect(xml).toContain("<language>en-gb</language>");
     expect(xml).toContain("<category>payments</category>");
+    expect(xml).not.toContain("building-rotavo-01");
 
     const lightnessIdx = xml.indexOf("<link>https://rowan.fyi/made/lightness-perception/</link>");
     const paymentsIdx = xml.indexOf("<link>https://rowan.fyi/posts/web-payment-annoyances/</link>");

@@ -7,10 +7,34 @@ interface Props {
   description: string;
 }
 const { title, description } = Astro.props;
+
+const speculationRules = JSON.stringify({
+  prefetch: [
+    {
+      where: {
+        and: [
+          { href_matches: "/*" },
+          { not: { href_matches: "/made/email-provider" } },
+          { not: { href_matches: "/made/email-provider/*" } },
+          { not: { href_matches: "/made/email-verification" } },
+          { not: { href_matches: "/made/email-verification/*" } },
+          { not: { href_matches: "/made/samesite-sandbox" } },
+          { not: { href_matches: "/made/samesite-sandbox/*" } },
+          { not: { href_matches: "/rss.xml" } },
+        ],
+      },
+      eagerness: "moderate",
+    },
+  ],
+});
 ---
 
 <CommonMeta />
-<link rel="icon" href="/img/icon.svg" />
-<link rel="manifest" href="/manifest.json" crossorigin="use-credentials" />
+<meta name="color-scheme" content="light dark" />
+<link rel="preload" href="/sharetech.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="icon" href="/favicon.ico" sizes="32x32" />
+<link rel="icon" href="/img/icon.svg" type="image/svg+xml" />
+<link rel="manifest" href="/manifest.json" />
 <title>{title}</title>
 <meta name="description" content={description} />
+<script is:inline type="speculationrules" set:html={speculationRules}></script>

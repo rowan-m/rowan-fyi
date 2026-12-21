@@ -2,7 +2,7 @@
  * Extensionless API endpoints that must NOT receive trailing-slash redirects.
  * Paths under `/.well-known/` are exempted automatically via prefix matching.
  */
-export const EXTENSIONLESS_ENDPOINTS = new Set([
+const EXTENSIONLESS_ENDPOINTS = new Set([
   "/made/email-provider/accounts",
   "/made/email-provider/issuance",
   "/made/email-provider/jwks",

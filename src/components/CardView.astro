@@ -9,27 +9,44 @@ interface Props {
   image?: ImageMetadata;
   imageAlt?: string;
   pubDate?: Date;
+  priority?: boolean;
 }
-const { href, title, description, image, imageAlt, pubDate } = Astro.props;
+const { href, title, description, image, imageAlt, pubDate, priority = false } = Astro.props;
 ---
 
 <style>
   .card {
+    position: relative;
     width: 100%;
     border: 1px solid var(--sec-border);
     padding: 0.5rem;
     box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
   }
 
-  .card:hover {
-    border: 1px solid var(--main-accent);
+  .card:has(.card-link:hover),
+  .card:has(.card-link:focus-visible) {
+    border-color: var(--main-accent);
   }
 
-  /* Eugh, not sure why I need this width but it's big enough not to break */
-  @media (min-width: 100ch) {
-    .card {
-      max-width: 36ch;
-    }
+  .card:has(.card-link:focus-visible) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .card-link {
+    text-decoration: none;
+  }
+
+  .card-link:focus-visible {
+    outline: none;
+  }
+
+  .card-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
   }
 
   .card img {
@@ -50,16 +67,7 @@ const { href, title, description, image, imageAlt, pubDate } = Astro.props;
     overflow: hidden;
   }
 
-  .card-placeholder::before {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(130deg, hsl(205, 66%, 15%), hsl(220, 36%, 45%));
-    filter: url(/img/grain.svg#grain);
-    clip-path: inset(0);
-    content: "";
-  }
-
-  .card:hover .card-placeholder {
+  .card:has(.card-link:hover) .card-placeholder {
     fill: var(--sec-highlight);
   }
 
@@ -70,23 +78,30 @@ const { href, title, description, image, imageAlt, pubDate } = Astro.props;
     height: 5rem;
   }
 </style>
-<div class="card">
-  <a href={href} tabindex="-1" aria-hidden="true">
-    {image ? (
-      <Image src={image} alt={imageAlt || `Preview for ${title}`} width="800" />
-    ) : (
-      <div class="card-placeholder">
-        <slot name="icon">
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
-            <path d="M5 5h30v7H12v23H5zM28 28h7v7h-7z" />
-          </svg>
-        </slot>
-      </div>
-    )}
-  </a>
-  <a href={href}>
-    <h3>{title}</h3>
-  </a>
-  {pubDate && <span class="pubdate">Published: {new Intl.DateTimeFormat("en-GB").format(pubDate)}</span>}
+<article class="card">
+  {image ? (
+    <Image
+      src={image}
+      alt={imageAlt ?? ""}
+      widths={[360, 720]}
+      sizes="(min-width: 60rem) 32ch, 100vw"
+      loading={priority ? "eager" : "lazy"}
+      fetchpriority={priority ? "high" : undefined}
+    />
+  ) : (
+    <div class="card-placeholder grain-bg" aria-hidden="true">
+      <slot name="icon">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" aria-hidden="true">
+          <path d="M5 5h30v7H12v23H5zM28 28h7v7h-7z" />
+        </svg>
+      </slot>
+    </div>
+  )}
+  <h3>
+    <a class="card-link" href={href}>{title}</a>
+  </h3>
+  {pubDate && <time class="pubdate" datetime={pubDate.toISOString()}>
+    Published: {new Intl.DateTimeFormat("en-GB").format(pubDate)}
+  </time>}
   {description && <p>{description}</p>}
-</div>
+</article>

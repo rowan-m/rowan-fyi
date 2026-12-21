@@ -2,6 +2,7 @@
 title: Fractious
 location: https://rowan.fyi/made/fractious/
 image: fractious.png
+imageAlt: "Mandelbrot set fractal rendered in Fractious with electric blue and teal filaments surrounding the black central cardioid and directional navigation controls below"
 description: A WebGL-based viewer for the Mandelbrot set.
 pubDate: 2021-02-26
 ---

@@ -1,0 +1,421 @@
+- slug: advent-calendar
+  title: Advent Calendar
+  description: Interactive CSS 3D Advent Calendar.
+  pubDate: 2017-12-13
+  image: ../pages/made/advent-calendar/preview.png
+
+- slug: anamorphosis
+  title: Anamorphosis
+  description: A flat pattern turns into a three-dimensional image when folded.
+  pubDate: 2023-02-18
+  image: ../pages/made/anamorphosis/preview.png
+
+- slug: atoll
+  title: Atoll
+  description: >-
+    Sail across a 37-hex lagoon of sinking islets—collect pearls and treasure
+    chests, trigger Tide Beacons, and dock at a corner pier before getting
+    stranded.
+  pubDate: 2026-12-14
+  image: ../pages/made/atoll/preview.jpg
+  imageAlt: >-
+    Atoll daily hexagonal lagoon puzzle: chiseled brass nautical astrolabe
+    framing a sunlit 37-hex reef of palm islets, pearls, treasure chests, a Tide
+    Beacon, and a yellow-orange skiff mid-voyage with an emerald wake trail
+
+- slug: atomatic
+  title: ⚛️ Atomatic
+  description: Visualise the atoms from the periodic table of elements.
+  pubDate: 2020-07-27
+  image: ../pages/made/atomatic/preview.png
+
+- slug: atomatic-canvas
+  title: ⚛️ Atomatic
+  description: Visualise the atoms from the periodic table of elements.
+  pubDate: 2020-07-27
+  image: ../pages/made/atomatic-canvas/preview.png
+
+- slug: barnsley-ferns
+  title: Barnsley Ferns
+  description: Quick version of the classic Barnsley Fern fractal with tweakable parameters.
+  pubDate: 2023-07-16
+  image: ../pages/made/barnsley-ferns/preview.png
+
+- slug: bouncy-dvd-logo
+  title: Bouncing DVD logo
+  description: The classic bouncing DVD logo with clean, efficient CSS animation.
+  pubDate: 2022-08-20
+  image: ../pages/made/bouncy-dvd-logo/preview.png
+
+- slug: building-rotavo-01
+  title: Building Rotavo
+  description: How to build a touch-sensitive rotating knob web component.
+  pubDate: 2019-07-08
+  image: ../pages/made/building-rotavo-01/preview.png
+  listed: false
+
+- slug: building-rotavo-02
+  title: Building Rotavo
+  description: How to build a touch-sensitive rotating knob web component.
+  pubDate: 2019-07-08
+  image: ../pages/made/building-rotavo-02/preview.png
+  listed: false
+
+- slug: building-rotavo-03
+  title: Building Rotavo
+  description: How to build a touch-sensitive rotating knob web component.
+  pubDate: 2019-07-08
+  image: ../pages/made/building-rotavo-03/preview.png
+  listed: false
+
+- slug: building-rotavo-04
+  title: Building Rotavo
+  description: How to build a touch-sensitive rotating knob web component.
+  pubDate: 2019-07-19
+  image: ../pages/made/building-rotavo-04/preview.png
+  listed: false
+
+- slug: building-rotavo-05
+  title: Building Rotavo
+  description: How to build a touch-sensitive rotating knob web component.
+  pubDate: 2019-07-19
+  image: ../pages/made/building-rotavo-05/preview.png
+  listed: false
+
+- slug: building-rotavo-06
+  title: Building Rotavo
+  description: How to build a touch-sensitive rotating knob web component.
+  pubDate: 2019-07-19
+  image: ../pages/made/building-rotavo-06/preview.png
+  listed: false
+
+- slug: building-rotavo-07
+  title: Building Rotavo
+  description: How to build a touch-sensitive rotating knob web component.
+  pubDate: 2019-07-19
+  image: ../pages/made/building-rotavo-07/preview.png
+  listed: false
+
+- slug: building-rotavo-08
+  title: Building Rotavo
+  description: How to build a touch-sensitive rotating knob web component.
+  pubDate: 2019-07-19
+  image: ../pages/made/building-rotavo-08/preview.png
+  listed: false
+
+- slug: building-rotavo-09
+  title: Building Rotavo
+  description: How to build a touch-sensitive rotating knob web component.
+  pubDate: 2019-07-22
+  image: ../pages/made/building-rotavo-09/preview.png
+  listed: false
+
+- slug: building-rotavo-10
+  title: Building Rotavo
+  description: How to build a touch-sensitive rotating knob web component.
+  pubDate: 2019-07-22
+  image: ../pages/made/building-rotavo-10/preview.png
+  listed: false
+
+- slug: color-date-picker
+  title: Color date picker
+  description: >-
+    Quick and dirty entry for the Bad UX World cup where you use the system
+    color picker to select a date.
+  pubDate: 2025-10-18
+  image: ./posts/color-date-picker/background.png
+  imageAlt: >-
+    Screenshot of the Color date picker app showing Monday 23 December 2002
+    selected with an open purple RGB color picker
+
+- slug: cookie-recipes
+  title: Cookie recipes
+  description: Interactive builder for HTTP Set-Cookie headers and attributes.
+  pubDate: 2019-11-05
+  image: ../pages/made/cookie-recipes/preview.png
+
+- slug: csszengardener
+  title: CSS Zen Gardener
+  description: Rake in peace with a pure CSS Zen garden.
+  pubDate: 2019-01-20
+  image: ../pages/made/csszengardener/preview.png
+
+- slug: email-provider
+  title: Email provider - Email Verification Protocol (EVP) demo
+  description: Demo of an Email Verification Protocol (EVP) Issuer
+  pubDate: 2026-06-18
+  image: ../pages/made/email-provider/preview.png
+
+- slug: email-verification
+  title: Relying party - Email Verification Protocol (EVP) demo
+  description: >-
+    Demo of an Email Verification Protocol (EVP) Relying Party omitting the
+    algorithm negotiation header
+  pubDate: 2026-06-18
+  image: ../pages/made/email-verification/preview.png
+
+- slug: fractious
+  title: Fractious
+  description: >-
+    Explore infinite fractals in the Mandelbrot set. Discover beautiful
+    downloadable images and share locations with friends—all with simple, fun
+    controls.
+  pubDate: 2021-02-26
+  image: ../pages/made/fractious/assets/screenshot-wide-1.jpg
+  imageAlt: >-
+    Mandelbrot set fractal rendered in Fractious with glowing filaments and
+    directional navigation controls
+
+- slug: goes-to-eleven
+  title: <input-knob> goes to eleven
+  description: <input-knob> 🎛️ goes to eleven
+  pubDate: 2019-08-25
+  image: ../pages/made/goes-to-eleven/assets/knob-preview.jpg
+
+- slug: gradient-watch
+  title: Gradient watch
+  description: A CSS conic-gradient and SVG filter watch face inspired by LAWA.
+  pubDate: 2025-09-16
+  image: ../pages/made/gradient-watch/preview.png
+
+- slug: heavy-ads
+  title: Heavy Ad Intervention ⚖️ demo
+  description: Demonstrate the Heavy Ad Intervention ⚖️ in Chrome
+  pubDate: 2020-04-22
+  image: ../pages/made/heavy-ads/preview.png
+
+- slug: history-has-a
+  title: History issue
+  description: Testing History API pushState, replaceState, and location methods.
+  pubDate: 2021-04-12
+  image: ../pages/made/history-has-a/preview.png
+
+- slug: i-love-you-satan
+  title: 👁❤😈
+  description: I love you / Satan emoji toggle.
+  pubDate: 2021-11-23
+  image: ../pages/made/i-love-you-satan/preview.png
+
+- slug: iframer
+  title: iframer 🖼
+  description: Cross-origin iframe restrictions demos.
+  pubDate: 2020-06-29
+  image: ../pages/made/iframer/preview.png
+
+- slug: illusion-gonna
+  title: Many circles
+  description: >-
+    Interactive CSS animation showing how points moving along straight tracks
+    form rotating circles and squares.
+  pubDate: 2022-07-24
+  image: ../pages/made/illusion-gonna/preview.png
+
+- slug: input-knob
+  title: <input-knob> demo
+  description: Interactive demo of the <input-knob> web component.
+  pubDate: 2019-08-22
+  image: ../pages/made/input-knob/preview.png
+
+- slug: is-chrome-100-yet
+  title: Is Chrome 100 yet?
+  description: Check if your browser is reporting Chrome major version 100+.
+  pubDate: 2021-10-29
+  image: ../pages/made/is-chrome-100-yet/preview.png
+
+- slug: jake-in-the-box
+  title: Jake in the Box
+  description: Jake in the Box
+  pubDate: 2019-07-19
+  image: ../pages/made/jake-in-the-box/assets/itb-preview.png
+
+- slug: lightness-perception
+  title: Lightness perception illusion - Akiyoshi Kitaoka
+  description: >-
+    An interactive demonstration of Akiyoshi Kitaoka's lightness perception
+    illusion featuring a horizontal gradient and a draggable center square.
+  pubDate: 2026-10-02
+  image: ../pages/made/lightness-perception/preview.png
+
+- slug: linkage
+  title: LinkAge
+  description: >-
+    Pick a post, any Bluesky or Mastodon post! Then explore all the
+    interactions: replies, quotes, likes, reposts in a delightful interactive 3D
+    timeline.
+  pubDate: 2026-06-08
+  image: ../pages/made/linkage/linkage-preview.jpg
+
+- slug: lorenz-flow
+  title: Strange attractions
+  description: Animated version of the Lorenz Attractor using Three.js
+  pubDate: 2024-05-14
+  image: ../pages/made/lorenz-flow/preview.png
+
+- slug: musaic-box
+  title: Musaic Box
+  description: Provide vibe, receive tune.
+  pubDate: 2025-11-12
+  image: ./posts/musaic-box/background.jpg
+  imageAlt: >-
+    Screenshot of the Musaic Box web app showing the prompt Grumpy goblins with
+    Generate and Play/pause buttons on a cream background
+
+- slug: naughty-no-alt
+  title: Naughty naughty no alt
+  description: CSS selector highlighting images missing alt attributes.
+  pubDate: 2020-02-02
+  image: ../pages/made/naughty-no-alt/preview.png
+
+- slug: newtons-disc
+  title: Newton's disc
+  description: >-
+    Newton's disc persistence of vision demo illustrating screen refresh rate
+    limitations.
+  pubDate: 2023-07-17
+  image: ../pages/made/newtons-disc/preview.png
+
+- slug: not-wheely
+  title: Not wheely
+  description: >-
+    Optical illusion where the wheels look like they change position, but they
+    really only spin.
+  pubDate: 2020-11-27
+  image: ../pages/made/not-wheely/preview.png
+
+- slug: orbitdrawbit
+  title: OrbitDrawBit
+  description: Interactive spirograph-style orbital drawing canvas.
+  pubDate: 2021-01-08
+  image: ../pages/made/orbitdrawbit/preview.png
+
+- slug: overly-particular
+  title: Click 4 cats
+  description: Click and drag to spawn bouncing cat emojis.
+  pubDate: 2021-01-20
+  image: ../pages/made/overly-particular/preview.png
+
+- slug: paul-spinlan
+  title: Paul ⟳ Spinlan
+  description: Paul ⟳ Spinlan. You spin me right round.
+  pubDate: 2019-07-08
+  image: ../pages/made/paul-spinlan/preview.png
+
+- slug: peg-solo
+  title: Peg Solitaire / Solo Noble
+  description: >-
+    Play an online version of the classic game: Peg Solitaire AKA Solo Noble AKA
+    Brainvita with bonus cat emoji.
+  pubDate: 2022-08-08
+  image: ../pages/made/peg-solo/assets/play-peg-solitaire-screenshot.png
+
+- slug: persistence
+  title: Persistence of Memory
+  description: >-
+    A melting clock in your browser inspired by Salvador Dalí's painting La
+    persistencia de la memoria (The Persistence of Memory).
+  pubDate: 2020-05-01
+  image: ../pages/made/persistence/preview.png
+
+- slug: reduced-ua
+  title: Reduced user-agent in Chrome
+  description: How Chrome reduces its User-Agent string.
+  pubDate: 2022-05-26
+  image: ../pages/made/reduced-ua/preview.png
+
+- slug: rolling-circle
+  title: Rolling circle 🎡 optical illusion
+  description: >-
+    A tweet from @SteveStuWill and originally from @brusspup reminded me of one
+    of my favourite illusions: Rolling Circles. Each individual circle is just
+    moving back and forth on a straight line, but the combined effect creates a
+    larger movement. Give me a shout at @rowan_m
+  pubDate: 2020-02-10
+  image: ../pages/made/rolling-circle/preview.png
+
+- slug: samesite-sandbox
+  title: SameSite 🍪 sandbox
+  description: Test SameSite cookie compatibility.
+  pubDate: 2019-11-05
+  image: ../pages/made/samesite-sandbox/preview.png
+
+- slug: shadowy-depths
+  title: Shadowy depths
+  description: CSS animated underwater tentacle and bubbles.
+  pubDate: 2019-07-05
+  image: ../pages/made/shadowy-depths/preview.png
+
+- slug: sinister-math
+  title: Sinister Math
+  description: Interactive chaos game fractal generator.
+  pubDate: 2019-04-15
+  image: ../pages/made/sinister-math/preview.png
+
+- slug: snow-blower
+  title: Snow blower
+  description: Interactive PixiJS particle snow blower canvas.
+  pubDate: 2021-02-06
+  image: ../pages/made/snow-blower/preview.png
+
+- slug: spectacular-optical
+  title: Müller-Lyer ↕↕ optical illusion
+  description: >-
+    Inspired by tweets from @Chris_Said and @gsarcone here's an SVG version of
+    the Müller-Lyer illusion. None of the coloured lines are moving, they all
+    remain the same length!
+  pubDate: 2020-01-06
+  image: ../pages/made/spectacular-optical/preview.png
+
+- slug: stepping-feet
+  title: Stepping Feet 👣 optical illusion
+  description: >-
+    Inspired by a tweet from @SteveStuWill here's a CSS version of the Stepping
+    Feet illusion. Both rectangles are moving steadily together, but they appear
+    out of sync. Give me a shout at @rowan_m with any comments
+  pubDate: 2020-02-09
+  image: ../pages/made/stepping-feet/preview.png
+
+- slug: strange-attraction
+  title: Strange Attraction
+  description: Chaotic attractors creating attractive artwork.
+  pubDate: 2021-05-31
+  image: ../pages/made/strange-attraction/preview.png
+
+- slug: strangely
+  title: Strange Attraction
+  description: More chaotic attractors creating attractive animated artwork.
+  pubDate: 2021-09-12
+  image: ../pages/made/strangely/preview.png
+
+- slug: swanky-bridge
+  title: Pendulum doodle
+  description: Rainbow pendulum wave CSS animation.
+  pubDate: 2018-10-15
+  image: ../pages/made/swanky-bridge/preview.png
+
+- slug: user-agent-client-hints
+  title: User-Agent 👀 Client Hints
+  description: User-Agent 👀 Client Hints
+  pubDate: 2020-06-29
+  image: ../pages/made/user-agent-client-hints/preview.png
+
+- slug: viral-content
+  title: Conway's Game of Life
+  description: >-
+    An emoji version of the classic cellular automata game. Tap the cells to
+    create a pattern. Customize the emoji and then share it!
+  pubDate: 2020-03-15
+  image: ../pages/made/viral-content/assets/conways-game-of-life-preview.jpg
+
+- slug: xn--cr8h
+  title: 👽
+  description: Bouncing alien emoji PixiJS canvas.
+  pubDate: 2021-09-01
+  image: ../pages/made/xn--cr8h/preview.png
+
+- slug: zine-machine
+  title: Zine machine!
+  description: >-
+    Read 🌐 online or 📃 print out, ✂️ cut, and 🙏 fold to create a physical
+    copy. 💜 Remix and write your own zine!
+  pubDate: 2019-06-06
+  image: ../pages/made/zine-machine/assets/zine-machine-preview.png

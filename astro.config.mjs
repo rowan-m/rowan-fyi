@@ -2,9 +2,6 @@
 import { defineConfig } from "astro/config";
 import sitemap from "@astrojs/sitemap";
 import node from "@astrojs/node";
-import remarkMath from "remark-math";
-import rehypeMathjax from "rehype-mathjax";
-import { unified } from "@astrojs/markdown-remark";
 
 /**
  * Isolates `astro sync` into its own Vite cache directory so running `npm run typecheck`
@@ -39,29 +36,41 @@ export default defineConfig({
   scopedStyleStrategy: "where",
   output: "static",
   adapter: node({
-    mode: "standalone",
+    mode: "middleware",
+    bodySizeLimit: 65536,
   }),
   build: {
     format: "directory",
   },
   vite: {
     optimizeDeps: {
-      include: ["lit", "lit/decorators.js", "lit/directives/unsafe-html.js", "dompurify"],
       rolldownOptions: {
         // Legacy `/made/` demos load pinned CDN modules via `<script is:inline type="importmap">`
         // or direct HTTPS module URLs; keep them external during Vite's dev dependency scan.
         external: [/^three\/addons\//, "three/nodes", /^https?:\/\//],
       },
     },
+    ssr: {
+      // Bundle pure-JS Astro/adapter runtime helpers so the production Docker
+      // image runs with only our 4 runtime dependencies (~9.5 MB node_modules).
+      noExternal: [/^(?!@sd-jwt\/|jose$|http-message-sig$|structured-headers$|sharp$)/],
+    },
   },
-  markdown: {
-    processor: unified({
-      remarkPlugins: [remarkMath],
-      rehypePlugins: [rehypeMathjax],
+  integrations: [
+    sitemap({
+      filter: (page) => {
+        const { pathname } = new URL(page);
+        if (pathname === "/made/") return false;
+        if (/\/adserver-[^/]+\/?$/.test(pathname)) return false;
+        if (/\/(?:crosssite|embed|template)\/?$/.test(pathname)) return false;
+        return true;
+      },
     }),
-  },
-  integrations: [sitemap(), isolateSyncCache()],
+    isolateSyncCache(),
+  ],
   redirects: {
+    "/made/": "/",
+    "/made/user-agent-client-hints/javascript/": "/made/user-agent-client-hints/",
     "/posts/anamorphosis/": "/made/anamorphosis/",
     "/posts/atomatic/": "/made/atomatic/",
     "/posts/barnsley-ferns/": "/made/barnsley-ferns/",
@@ -82,6 +91,8 @@ export default defineConfig({
     "/posts/zine-machine/": "/made/zine-machine/",
   },
   security: {
+    // CSRF protection is enforced centrally in src/middleware.ts (exempting only
+    // /made/email-provider/issuance for cross-site browser EVP token requests).
     checkOrigin: false,
     allowedDomains: [
       {
@@ -89,7 +100,11 @@ export default defineConfig({
         protocol: "https",
       },
       {
-        hostname: "**.run.app",
+        hostname: "*.a.run.app",
+        protocol: "https",
+      },
+      {
+        hostname: "*.europe-west1.run.app",
         protocol: "https",
       },
     ],

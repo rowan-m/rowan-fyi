@@ -1,20 +1,25 @@
 ---
-export const prerender = true;
-
-import type { ImageMetadata } from "astro";
+import { getImage } from "astro:assets";
+import { getCollection } from "astro:content";
 import CardView from "@/components/CardView.astro";
 import DefaultHead from "@/components/DefaultHead.astro";
+import SocialMeta from "@/components/SocialMeta.astro";
 import DefaultBodyLayout from "@/layouts/DefaultBodyLayout.astro";
-import { Image } from "astro:assets";
 import imgRowanMerewood from "@/assets/rowan-merewood.jpg";
-import { buildFeedList } from "./made/_projects";
+import { buildFeedItems, escapeJsonLd } from "@/utils/feed";
 import { STANDARD_SITE_PUBLICATION_URI } from "@/utils/standard-site";
-
-import { getCollection } from "astro:content";
 
 const title = "rowan.fyi";
 const description =
   "Rowan Merewood's site featuring a variety of web development projects and posts ranging over graphics, mathematics, optical illusions, and art.";
+const baseSite = Astro.site ?? new URL("https://rowan.fyi");
+
+const avatarImage = await getImage({
+  src: imgRowanMerewood,
+  width: Math.min(imgRowanMerewood.width, 566),
+  format: "webp",
+  quality: 82,
+});
 
 const profileData = {
   "@context": "https://schema.org",
@@ -25,11 +30,10 @@ const profileData = {
     name: "Rowan Merewood",
     description:
       "Developer, Developer Relations, and manager - sometimes all at once. Projects and posts ranging over graphics, mathematics, optical illusions, and art. Works on Chrome at Google.",
-    image: new URL(imgRowanMerewood.src, Astro.site),
+    image: new URL(avatarImage.src, baseSite),
     sameAs: [
       "https://bsky.app/profile/rowan.fyi",
       "https://mastodon.social/@rowan_m",
-      "https://glitch.com/@rowan-m",
       "https://github.com/rowan-m/",
       "https://www.threads.com/@rowan_m",
       "https://www.linkedin.com/in/rowanmerewood/",
@@ -38,16 +42,8 @@ const profileData = {
   },
 };
 
-const rawSources = import.meta.glob<string>("./made/*/index.astro", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
-
-const localImages = import.meta.glob<{ default: ImageMetadata }>("./made/**/*.{png,jpg,jpeg,webp}", { eager: true });
-
-const posts = await getCollection("posts");
-const feedList = buildFeedList(rawSources, localImages, posts);
+const [posts, projects] = await Promise.all([getCollection("posts"), getCollection("projects")]);
+const feedList = buildFeedItems(posts, projects);
 ---
 
 <!doctype html>
@@ -55,24 +51,41 @@ const feedList = buildFeedList(rawSources, localImages, posts);
   <head>
     <DefaultHead title={title} description={description} />
     <link rel="site.standard.publication" href={STANDARD_SITE_PUBLICATION_URI} />
-    <script is:inline type="application/ld+json" set:html={JSON.stringify(profileData)}></script>
-    <meta property="og:url" content={new URL(Astro.site)} />
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content={title} />
-    <meta property="og:description" content={description} />
-    <meta name="image" property="og:image" content={new URL("img/og-preview.png", Astro.site)} />
+    <script is:inline type="application/ld+json" set:html={escapeJsonLd(profileData)}></script>
+    <SocialMeta
+      title={title}
+      description={description}
+      imageUrl={new URL("img/og-preview.png", baseSite)}
+      imageWidth={1548}
+      imageHeight={810}
+      imageType="image/png"
+      imageAlt="rowan.fyi geometric logo"
+    />
   </head>
   <DefaultBodyLayout useH1Header={true}>
     <style>
-      .posts > div {
-        display: flex;
-        flex-flow: row wrap;
-        gap: 1ch;
+      .posts-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 30ch), 1fr));
+        gap: 1rem;
+      }
+
+      .posts-grid > :nth-child(n + 5) {
+        content-visibility: auto;
+        contain-intrinsic-size: auto none auto 22rem;
       }
     </style>
-    <main class="h-card">
-      <a class="u-url" href="/" style="display: none">
-        <Image src={imgRowanMerewood} alt="Rowan Merewood" width="800" class="u-photo" />
+    <main id="main-content" class="h-card">
+      <a class="u-url" href="/" hidden>
+        <img
+          src={avatarImage.src}
+          alt="Rowan Merewood"
+          width={avatarImage.attributes.width}
+          height={avatarImage.attributes.height}
+          loading="lazy"
+          decoding="async"
+          class="u-photo"
+        />
       </a>
       <p>
         <span class="p-note">
@@ -83,8 +96,8 @@ const feedList = buildFeedList(rawSources, localImages, posts);
       </p>
       <section class="posts">
         <h2>Posts &amp; Projects</h2>
-        <div>
-          {feedList.map((item) => (
+        <div class="posts-grid">
+          {feedList.map((item, idx) => (
             <CardView
               href={item.href}
               title={item.title}
@@ -92,6 +105,7 @@ const feedList = buildFeedList(rawSources, localImages, posts);
               image={item.image}
               imageAlt={item.imageAlt}
               pubDate={item.pubDate}
+              priority={idx < 2}
             />
           ))}
         </div>

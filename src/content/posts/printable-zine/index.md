@@ -3,15 +3,16 @@ title: Create a printable zine
 pubDate: 2020-04-20
 description: How to build a printable zine with the power of CSS grid and print stylesheets.
 image: v5ifu3hfawfoaw3bnz5j.jpg
+imageAlt: "A printed and folded Zine Machine paper booklet standing on a laptop keyboard in front of the matching browser print-layout view"
 tags: ["zine-machine"]
 ---
 
 I loved the ingenuity of zine templates, that origami or map-like magic of a single piece of paper folding into an entire little book. That made me think, surely we should be able to do this on the web - right? A web page that you can read on a screen, but when you press print it turns into that magical little book. The answer is: of course we can! If you want the short version, then jump right in and read about how to make a CSS zine... in the form of a CSS zine!
 
 Have a peek below ⤵️ or
-on ➡️ [**`zine-machine.glitch.me`**](https://rowan.fyi/made/zine-machine/)
+on ➡️ [**`rowan.fyi/made/zine-machine`**](https://rowan.fyi/made/zine-machine/)
 
-<iframe src="https://rowan.fyi/made/zine-machine/" class="glitch"></iframe>
+<iframe src="https://rowan.fyi/made/zine-machine/" title="Zine Machine interactive demo" loading="lazy" class="glitch"></iframe>
 
 We're going to need two key bits of functionality to make this happen:
 
@@ -131,7 +132,7 @@ That's progress, but we need to flip a few of those pages upside down. That's ea
 }
 ```
 
-![A basic grid print layout for 8 pages with the correct rotation](https://dev-to-uploads.s3.amazonaws.com/i/l5l1brvglcu6ocp910bz.png)
+![A basic grid print layout for 8 pages with the correct rotation](./l5l1brvglcu6ocp910bz.png)
 
 That's our layout done! Well, almost... when you print it out you need to fold along the edges of the page. You can do this just by folding in half, but let's pop some guidelines in just to make it clear. Now, we _could_ go in an but the relevant individual `border` definitions on the edges of each `.zine-page` but frankly that's a lot of work and it's doubly confusing to remember that `border-top` will actually be at the bottom of the rotated pages. So, we're just going to use the simple trick of settings a background colour for our grid, and put gaps between our white pages so that the grid shows through. Simple!
 
@@ -164,7 +165,7 @@ There's one slight tweak to the `transform` though:
 
 For some reason, the pages don't seem to rotate around their _exact_ centre, which means that when the border is visible is doesn't exactly line up either. If like me, that ever so slight but niggling obvious misalignment keeps you lying awake at night then that little bump over from the `translateX` will fix it.
 
-![A basic grid print layout for 8 pages with the correct rotation and border between](https://dev-to-uploads.s3.amazonaws.com/i/qc2mbbc547y27b6ah2ek.png)
+![A basic grid print layout for 8 pages with the correct rotation and border between](./qc2mbbc547y27b6ah2ek.png)
 
 That's it! There are plenty of cool things to still do with different content for the screen versus print version. For example, you could make sure that any [links in the document are added to the print output](https://css-tricks.com/snippets/css/print-url-after-links/) with:
 
@@ -184,4 +185,4 @@ I'd love to see you make your own 'zine, like this hand-drawn ["The Little Crash
 
 I'm sure there are some usability tweaks to add in the code too! So, go out there and [remix the project](https://glitch.com/edit/#!/zine-machine?path=template.html:1:0) to show me what you create!
 
-![The printed zine](https://dev-to-uploads.s3.amazonaws.com/i/v5ifu3hfawfoaw3bnz5j.jpg)
+![The printed zine](./v5ifu3hfawfoaw3bnz5j.jpg)
