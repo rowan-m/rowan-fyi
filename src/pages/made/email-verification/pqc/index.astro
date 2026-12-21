@@ -1,96 +1,65 @@
 ---
 export const prerender = false;
 
-import { randomUUID } from "node:crypto";
+import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import EvpVerifierView from "../_EvpVerifierView.astro";
+import { handleEvpVerifierRequest } from "../_request";
 import {
   EVP_ORIGIN_TRIAL_HEADER,
   PQC_ACCEPTED_ALGS_HEADER_NAME,
   PQC_ACCEPTED_ALGS_HEADER_VALUE,
   PQC_ALLOWED_ALGS,
-  verifyEmailSubmission,
-  type TraceStep,
-  type VerificationResult,
 } from "../_verifier";
-
-Astro.response.headers.set("Origin-Trial", EVP_ORIGIN_TRIAL_HEADER);
-Astro.response.headers.set(PQC_ACCEPTED_ALGS_HEADER_NAME, PQC_ACCEPTED_ALGS_HEADER_VALUE);
-
-let verificationResult: VerificationResult | null = null;
-let errorMsg = "";
-let activeTrace: TraceStep[] | null = null;
+import previewImage from "../preview.png";
 
 // Dedicated nonce cookie so the classic and PQC demos can be tested side-by-side in separate tabs.
-const nonceCookieName = "evp_rp_pqc_nonce";
-const expectedNonce = Astro.cookies.get(nonceCookieName)?.value;
-
-// Both demos are hosted on rowan.fyi, so this page can read the provider's session
-// cookie directly and show whether the prerequisite is met. A real relying party
-// could never do this: the provider is a different site, and bridging that separation
-// without leaking anything is precisely the problem this protocol exists to solve.
-const providerSignedIn = Astro.cookies.get("__session")?.value === "active";
-
-if (Astro.request.method === "POST") {
-  // Replay Protection: Consume and delete the nonce cookie immediately upon POST receipt.
-  Astro.cookies.delete(nonceCookieName, { path: "/" });
-
-  const formData = await Astro.request.formData();
-  const submittedEmail = ((formData.get("email") as string) || "").trim();
-  const rawToken = ((formData.get("token") as string) || "").trim();
-
-  if (rawToken) {
-    // Full 6-step token parsing, DNS delegation, discovery, and crypto checks live in ../_verifier.ts.
-    const outcome = await verifyEmailSubmission({
-      submittedEmail,
-      rawToken,
-      expectedNonce,
-      nonceCookieName,
-      expectedAudience: Astro.url.origin,
-      allowedAlgs: PQC_ALLOWED_ALGS,
-    });
-    verificationResult = outcome.result;
-    errorMsg = outcome.errorMsg;
-    activeTrace = outcome.trace;
-    if (errorMsg) {
-      Astro.logger.error(`PQC verification error: ${errorMsg}`);
-    }
-  } else {
-    errorMsg =
-      "No verification token was sent by the browser. Check the DevTools Issues panel for more information. Likely " +
-      "causes: the email provider does not advertise a matching algorithm (for example, legacy EdDSA only on Chrome " +
-      "162+), you typed the address instead of selecting it via Autofill, you are not signed in to the email " +
-      "provider, or you submitted before issuance finished. A real site should fall back to alternatives here, e.g. " +
-      "magic link or OTP in email.";
-  }
-}
-
-// Always generate a fresh nonce for the next page render
-const activeNonce = randomUUID();
-Astro.cookies.set(nonceCookieName, activeNonce, {
-  path: "/",
-  httpOnly: true,
-  secure: true,
-  sameSite: "lax",
-  maxAge: 300, // 5 minutes
+const state = await handleEvpVerifierRequest(Astro, {
+  nonceCookieName: "evp_rp_pqc_nonce",
+  cookiePath: "/made/email-verification/pqc/",
+  allowedAlgs: PQC_ALLOWED_ALGS,
+  acceptedAlgsHeaderValue: PQC_ACCEPTED_ALGS_HEADER_VALUE,
+  errorLogPrefix: "PQC verification error",
+  missingTokenMessage:
+    "No verification token was sent by the browser. Check the DevTools Issues panel for more information. Likely " +
+    "causes: the email provider does not advertise a matching algorithm (for example, legacy EdDSA only on Chrome " +
+    "162+), you typed the address instead of selecting it via Autofill, you are not signed in to the email " +
+    "provider, or you submitted before issuance finished. A real site should fall back to alternatives here, e.g. " +
+    "magic link or OTP in email.",
 });
+
+if (state.badRequestResponse) {
+  return state.badRequestResponse;
+}
 ---
 
-<EvpVerifierView
-  variant="pqc"
+<MetaOnlyLayout
   title="Post-quantum relying party (ML-DSA) - Email Verification Protocol (EVP) demo"
-  heading="Post-quantum relying party - Email Verification demo"
-  subtitle="Advertises ML-DSA and classical fallbacks via HTTP header."
   description="Demo of an Email Verification Protocol (EVP) Relying Party advertising ML-DSA-44, ML-DSA-65, RS256, ES256, and Ed25519 via Email-Verification-Accepted-Alg-Values"
   pubDate="2026-12-17"
-  acceptedAlgsHeader={`${PQC_ACCEPTED_ALGS_HEADER_NAME}: ${PQC_ACCEPTED_ALGS_HEADER_VALUE}`}
-  verifiesSummary="Verifies ML-DSA-44, ML-DSA-65, and classical fallbacks."
-  siblingHref="/made/email-verification/"
-  siblingLabel="Classic relying party demo"
-  siblingNote="no header"
-  githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification/pqc"
-  providerSignedIn={providerSignedIn}
-  activeNonce={activeNonce}
-  verificationResult={verificationResult}
-  errorMsg={errorMsg}
-  activeTrace={activeTrace}
-/>
+  image={previewImage}
+>
+  <Fragment slot="head">
+    <meta http-equiv="origin-trial" content={EVP_ORIGIN_TRIAL_HEADER} />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📧</text></svg>"
+    />
+  </Fragment>
+
+  <EvpVerifierView
+    variant="pqc"
+    heading="Post-quantum relying party - Email Verification demo"
+    subtitle="Advertises ML-DSA and classical fallbacks via HTTP header."
+    acceptedAlgsHeader={`${PQC_ACCEPTED_ALGS_HEADER_NAME}: ${PQC_ACCEPTED_ALGS_HEADER_VALUE}`}
+    verifiesSummary="Verifies ML-DSA-44, ML-DSA-65, and classical fallbacks."
+    siblingHref="/made/email-verification/"
+    siblingLabel="Classic relying party demo"
+    siblingNote="no header"
+    githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification/pqc"
+    providerSignedIn={state.providerSignedIn}
+    activeNonce={state.activeNonce}
+    verificationResult={state.verificationResult}
+    errorMsg={state.errorMsg}
+    activeTrace={state.activeTrace}
+  />
+</MetaOnlyLayout>

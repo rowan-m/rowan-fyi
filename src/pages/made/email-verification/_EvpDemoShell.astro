@@ -1,0 +1,32 @@
+---
+import "./_evp-demo.css";
+
+interface Props {
+  heading: string;
+  subtitle?: string;
+  githubText?: string;
+  githubUrl: string;
+}
+
+const { heading, subtitle, githubText = "View the code for the demo on", githubUrl } = Astro.props;
+---
+
+<main>
+  <h1>{heading}</h1>
+  <p class="evp-subtitle">
+    <slot name="subtitle">{subtitle}</slot>
+  </p>
+
+  <slot />
+
+  <p class="evp-github-link">
+    <span aria-hidden="true">🧑‍💻</span>{" "} {githubText}{" "}
+    <a href={githubUrl} target="_blank" rel="noopener noreferrer">GitHub</a>
+  </p>
+</main>
+
+<slot name="scripts" />
+<script>
+  import { initEvpDemoClient } from "./_evp-client";
+  initEvpDemoClient();
+</script>

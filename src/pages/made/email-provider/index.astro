@@ -2,48 +2,65 @@
 export const prerender = false;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import EvpDemoShell from "../email-verification/_EvpDemoShell.astro";
+import { parseBoundedFormData } from "./_http";
 import { PROVIDER_SIGNING_ALGS } from "./_keys";
+import previewImage from "./preview.png";
+
+Astro.response.headers.set("Cache-Control", "no-store");
 
 const cookieName = "__session";
-let isLoggedIn = Astro.cookies.get(cookieName)?.value === "active";
+const SESSION_COOKIE_OPTIONS = {
+  path: "/",
+  // SameSite=None is REQUIRED, not incidental. The browser fetches the FedCM
+  // accounts endpoint and the EVP issuance endpoint itself, on behalf of a
+  // relying party page that is usually on a different site. Those credentialed
+  // requests are cross-site, so a Lax cookie would never be sent and this issuer
+  // would always look logged out. It only appears to work with Lax when the
+  // relying party happens to share this site, as the sibling verifier demo does.
+  httpOnly: true,
+  sameSite: "none" as const,
+  secure: true,
+};
 
+let isLoggedIn = Astro.cookies.get(cookieName)?.value === "active";
 let triggerLoginStatusUpdate: "logged-in" | "logged-out" | null = null;
 
 if (Astro.request.method === "POST") {
-  // CSRF protection: the session cookie below is SameSite=None, so the browser will
-  // attach it to cross-site requests and SameSite can no longer defend this form.
-  // Instead we check Fetch Metadata: a real form submission from this page is
-  // "same-origin", while a cross-site auto-submitted form is "cross-site".
-  // (Older browsers omit Sec-Fetch-Site entirely, so a missing header is allowed.)
+  // CSRF protection: because __session is SameSite=None, enforce Fetch Metadata when
+  // present and fall back to verifying Origin === Astro.url.origin when absent.
   const secFetchSite = Astro.request.headers.get("sec-fetch-site");
-  const isSameOriginRequest = !secFetchSite || secFetchSite === "same-origin" || secFetchSite === "none";
+  const origin = Astro.request.headers.get("origin");
+  const isSameOriginRequest = secFetchSite
+    ? secFetchSite === "same-origin" || secFetchSite === "none"
+    : !origin || origin === Astro.url.origin;
 
   if (!isSameOriginRequest) {
-    return new Response("Cross-site session changes are not allowed.", { status: 403 });
+    return new Response("Cross-site session changes are not allowed.", {
+      status: 403,
+      headers: { "Cache-Control": "no-store" },
+    });
   }
 
-  const formData = await Astro.request.formData();
-  const action = formData.get("action");
+  const parsedForm = await parseBoundedFormData(Astro.request);
+  if (!parsedForm.ok) {
+    return new Response(parsedForm.error, {
+      status: parsedForm.status,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
 
+  const action = parsedForm.formData.get("action");
   if (action === "login") {
     Astro.cookies.set(cookieName, "active", {
-      path: "/",
-      // SameSite=None is REQUIRED, not incidental. The browser fetches the FedCM
-      // accounts endpoint and the EVP issuance endpoint itself, on behalf of a
-      // relying party page that is usually on a different site. Those credentialed
-      // requests are cross-site, so a Lax cookie would never be sent and this issuer
-      // would always look logged out. It only appears to work with Lax when the
-      // relying party happens to share this site, as the sibling verifier demo does.
-      httpOnly: true,
-      sameSite: "none",
-      secure: true,
+      ...SESSION_COOKIE_OPTIONS,
       maxAge: 3600, // 1 hour
     });
     isLoggedIn = true;
     triggerLoginStatusUpdate = "logged-in";
     Astro.response.headers.set("Set-Login", "logged-in");
   } else if (action === "logout") {
-    Astro.cookies.delete(cookieName, { path: "/" });
+    Astro.cookies.delete(cookieName, SESSION_COOKIE_OPTIONS);
     isLoggedIn = false;
     triggerLoginStatusUpdate = "logged-out";
     Astro.response.headers.set("Set-Login", "logged-out");
@@ -55,158 +72,26 @@ if (Astro.request.method === "POST") {
   title="Email provider - Email Verification Protocol (EVP) demo"
   description="Demo of an Email Verification Protocol (EVP) Issuer"
   pubDate="2026-06-18"
+  image={previewImage}
 >
-  <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site)} />
-  <meta property="og:type" content="website" />
-  <meta property="og:title" content="Email provider - Email Verification Protocol (EVP) demo" />
-  <meta property="og:description" content="Demo of an Email Verification Protocol (EVP) Issuer" />
-  <link
-    rel="icon"
-    href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📧</text></svg>"
-  />
-  <style is:inline>
-    html {
-      font-family: system-ui, sans-serif;
-      /* These demos are light-only, so stop the browser offering to invert them. */
-      color-scheme: light;
-    }
+  <Fragment slot="head">
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📧</text></svg>"
+    />
+  </Fragment>
 
-    main {
-      max-width: 800px;
-      margin: 1.5rem auto;
-      padding: 0 1.5rem;
-      color: #333;
-      line-height: 1.5;
-    }
-
-    h1 {
-      font-size: 1.9em;
-      margin: 0 0 0.35rem;
-      color: #111;
-      letter-spacing: -0.5px;
-    }
-
-    .evp-subtitle {
-      color: #555;
-      font-size: 1.05em;
-      margin: 0 0 1.25rem;
-    }
-
-    /* State Panels */
-    .status-panel {
-      padding: 1.25rem 1.4rem;
-      border-radius: 6px;
-      border: 1px solid;
-      margin-bottom: 1.25rem;
-    }
-    .status-panel p {
-      margin: 0 0 1rem;
-      font-size: 1.05em;
-    }
-    .status-panel.logged-in {
-      background-color: #e2f0d9;
-      border-color: #385723;
-      color: #274018;
-    }
-    .status-panel.logged-out {
-      background-color: #fff8e6;
-      border-color: #d99b00;
-      color: #5c4200;
-    }
-
-    .panel-actions {
-      display: flex;
-      gap: 0.75rem;
-      flex-wrap: wrap;
-      align-items: center;
-    }
-
-    /* Buttons */
-    .btn {
-      display: inline-block;
-      padding: 0.55rem 1.2rem;
-      color: white;
-      border: none;
-      border-radius: 4px;
-      font-family: inherit;
-      font-size: 0.95rem;
-      font-weight: bold;
-      line-height: 1.2;
-      text-decoration: none;
-      cursor: pointer;
-      box-sizing: border-box;
-      transition: background-color 0.2s;
-    }
-    .btn-danger {
-      background-color: #c00000;
-    }
-    .btn-danger:hover {
-      background-color: #800000;
-    }
-    .btn-primary {
-      background-color: #0056b3;
-    }
-    .btn-primary:hover {
-      background-color: #004085;
-    }
-    .btn-secondary {
-      background-color: #fff;
-      color: #0056b3;
-      border: 1px solid #0056b3;
-    }
-    .btn-secondary:hover {
-      background-color: #eef5ff;
-    }
-
-    /* Info Boxes */
-    .evp-boxes {
-      display: flex;
-      flex-direction: column;
-      gap: 0.65rem;
-    }
-    .evp-box {
-      display: flex;
-      gap: 0.7rem;
-      align-items: flex-start;
-      background-color: #f8f9fa;
-      border: 1px solid #dee2e6;
-      padding: 0.7rem 0.95rem;
-      border-radius: 6px;
-      font-size: 0.92em;
-      color: #444;
-      line-height: 1.45;
-    }
-    .evp-icon {
-      font-size: 1.15em;
-      line-height: 1.3;
-      flex-shrink: 0;
-    }
-    .status-panel code,
-    .evp-box code {
-      background-color: rgba(0, 0, 0, 0.06);
-      padding: 0.1rem 0.3rem;
-      border-radius: 3px;
-      font-size: 0.92em;
-    }
-
-    .evp-github-link {
-      color: #6c757d;
-      font-size: 0.9em;
-      margin-top: 1.5rem;
-      border-top: 1px solid #dee2e6;
-      padding-top: 0.8rem;
-    }
-  </style>
-
-  <main>
-    <h1>Email provider - Email Verification demo</h1>
-    <p class="evp-subtitle">
+  <EvpDemoShell
+    heading="Email provider - Email Verification demo"
+    githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-provider"
+  >
+    <Fragment slot="subtitle">
       Mock email issuer for <code>demo@rowan.fyi</code>. Signs verification tokens when Chrome asks on your behalf.
-    </p>
+    </Fragment>
 
     {isLoggedIn ? (
-      <div class="status-panel logged-in">
-        <p>✅ <strong>Signed in</strong> as <code>demo@rowan.fyi</code></p>
+      <div class="status-panel logged-in" role="status">
+        <p><span aria-hidden="true">✅</span> <strong>Signed in</strong> as <code>demo@rowan.fyi</code></p>
         <div class="panel-actions">
           <a href="/made/email-verification/" class="btn btn-primary">Classic relying party →</a>
           <a href="/made/email-verification/pqc/" class="btn btn-secondary">Post-quantum (ML-DSA) relying party →</a>
@@ -217,10 +102,10 @@ if (Astro.request.method === "POST") {
         </div>
       </div>
     ) : (
-      <div class="status-panel logged-out">
+      <div class="status-panel logged-out" role="status">
         <p>
-          🔑 <strong>Not signed in</strong> - start a demo session so Chrome can request tokens for{" "}
-          <code>demo@rowan.fyi</code>.
+          <span aria-hidden="true">🔑</span> <strong>Not signed in</strong> - start a demo session so Chrome can request
+          tokens for <code>demo@rowan.fyi</code>.
         </p>
         <form method="POST">
           <input type="hidden" name="action" value="login" />
@@ -250,8 +135,8 @@ if (Astro.request.method === "POST") {
       <div class="evp-box">
         <span class="evp-icon" aria-hidden="true">🧪</span>
         <div>
-          <strong>Relying party demos:</strong>{" "} <a href="/made/email-verification/">Classic demo (no header)</a>
-          ·{" "} <a href="/made/email-verification/pqc/">Post-quantum demo</a> (sends{" "}
+          <strong>Relying party demos:</strong> <a href="/made/email-verification/">Classic demo (no header)</a> ·{" "}
+          <a href="/made/email-verification/pqc/">Post-quantum demo</a> (sends{" "}
           <code>Email-Verification-Accepted-Alg-Values</code> header)
         </div>
       </div>
@@ -268,23 +153,18 @@ if (Astro.request.method === "POST") {
       </div>
     </div>
 
-    <p class="evp-github-link">
-      🧑‍💻 View the code for the demo on{" "}
-      <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-provider" target="_blank">
-        GitHub
-      </a>
-    </p>
-  </main>
-
-  <script is:inline define:vars={{ triggerLoginStatusUpdate }}>
-    // Synchronize browser's login status with the Issuer session
-    // This is required for FedCM accounts-discovery and verification steps.
-    // We ONLY invoke setStatus when an explicit action (login/logout) was performed, NOT on standard GET requests.
-    if (triggerLoginStatusUpdate && navigator.login && navigator.login.setStatus) {
-      navigator.login
-        .setStatus(triggerLoginStatusUpdate)
-        .then(() => console.log(`navigator.login.setStatus(${triggerLoginStatusUpdate})`))
-        .catch((err) => console.error(`navigator.login.setStatus(${triggerLoginStatusUpdate}) error:`, err));
-    }
-  </script>
+    <Fragment slot="scripts">
+      <script is:inline define:vars={{ triggerLoginStatusUpdate }}>
+        // Synchronize browser's login status with the Issuer session
+        // This is required for FedCM accounts-discovery and verification steps.
+        // We ONLY invoke setStatus when an explicit action (login/logout) was performed, NOT on standard GET requests.
+        if (triggerLoginStatusUpdate && navigator.login && navigator.login.setStatus) {
+          navigator.login
+            .setStatus(triggerLoginStatusUpdate)
+            .then(() => console.log(`navigator.login.setStatus(${triggerLoginStatusUpdate})`))
+            .catch((err) => console.error(`navigator.login.setStatus(${triggerLoginStatusUpdate}) error:`, err));
+        }
+      </script>
+    </Fragment>
+  </EvpDemoShell>
 </MetaOnlyLayout>

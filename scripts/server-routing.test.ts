@@ -32,13 +32,16 @@ describe.skipIf(!existsSync(DIST_ENTRY))("Production server routing integration"
     expect(stdPubRes.status).toBe(200);
     expect((await stdPubRes.text()).trim()).toMatch(/^at:\/\/did:plc:/);
 
-    const accountsRes = await fetch(`${baseUrl}/made/email-provider/accounts`, { redirect: "manual" });
+    const accountsRes = await fetch(`${baseUrl}/made/email-provider/accounts`, {
+      redirect: "manual",
+      headers: { "Sec-Fetch-Dest": "email-verification" },
+    });
     expect(accountsRes.status).toBe(200);
     expect(await accountsRes.json()).toEqual({ accounts: [] });
 
     const authAccountsRes = await fetch(`${baseUrl}/made/email-provider/accounts`, {
       redirect: "manual",
-      headers: { Cookie: "__session=active" },
+      headers: { Cookie: "__session=active", "Sec-Fetch-Dest": "email-verification" },
     });
     expect(authAccountsRes.status).toBe(200);
     expect((await authAccountsRes.json()).accounts).toHaveLength(1);
@@ -54,8 +57,8 @@ describe.skipIf(!existsSync(DIST_ENTRY))("Production server routing integration"
     const issuanceRes = await fetch(`${baseUrl}/made/email-provider/issuance`, {
       method: "POST",
       redirect: "manual",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: "email=demo@rowan.fyi",
+      headers: { "Content-Type": "application/json", "Sec-Fetch-Dest": "email-verification" },
+      body: JSON.stringify({ email: "demo@rowan.fyi" }),
     });
     expect(issuanceRes.status).not.toBe(301);
     expect(issuanceRes.status).not.toBe(308);

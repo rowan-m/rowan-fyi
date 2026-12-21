@@ -1,6 +1,7 @@
 export const prerender = false;
 
 import type { APIRoute } from "astro";
+import { jsonResponse } from "@/pages/made/email-provider/_http";
 
 /**
  * FedCM & EVP Well-Known Web Identity Endpoint (/.well-known/web-identity)
@@ -13,10 +14,10 @@ import type { APIRoute } from "astro";
  * - provider_urls (for FedCM security validation)
  * - accounts_endpoint, login_url, and optional branding.icons (fetched directly by EVP)
  */
-export const GET: APIRoute = async ({ url }) => {
+export const GET: APIRoute = ({ url }) => {
   const origin = url.origin;
-  return new Response(
-    JSON.stringify({
+  return jsonResponse(
+    {
       provider_urls: [`${origin}/made/email-provider/config.json`],
       accounts_endpoint: `${origin}/made/email-provider/accounts`,
       login_url: `${origin}/made/email-provider/`,
@@ -28,16 +29,7 @@ export const GET: APIRoute = async ({ url }) => {
           },
         ],
       },
-    }),
-    {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json",
-        "Access-Control-Allow-Origin": "*",
-        "Cache-Control": "no-cache, no-store, must-revalidate",
-        Pragma: "no-cache",
-        Expires: "0",
-      },
     },
+    { cors: true },
   );
 };

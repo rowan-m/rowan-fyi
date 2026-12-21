@@ -1,14 +1,12 @@
 ---
-import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
-import { EVP_ORIGIN_TRIAL_HEADER, type TraceStep, type VerificationResult } from "./_verifier";
+import EvpDemoShell from "./_EvpDemoShell.astro";
+import EvpTraceList from "./_EvpTraceList.astro";
+import type { TraceStep, VerificationResult } from "./_verifier";
 
 interface Props {
   variant: "classic" | "pqc";
-  title: string;
   heading: string;
   subtitle: string;
-  description: string;
-  pubDate: string;
   acceptedAlgsHeader: string | null;
   verifiesSummary: string;
   siblingHref: string;
@@ -24,11 +22,8 @@ interface Props {
 
 const {
   variant,
-  title,
   heading,
   subtitle,
-  description,
-  pubDate,
   acceptedAlgsHeader,
   verifiesSummary,
   siblingHref,
@@ -43,552 +38,124 @@ const {
 } = Astro.props;
 ---
 
-<MetaOnlyLayout title={title} description={description} pubDate={pubDate}>
-  <meta http-equiv="origin-trial" content={EVP_ORIGIN_TRIAL_HEADER} />
-  <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site)} />
-  <meta property="og:type" content="website" />
-  <meta property="og:title" content={title} />
-  <meta property="og:description" content={description} />
-  <link
-    rel="icon"
-    href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📧</text></svg>"
-  />
-  <style is:inline>
-    html {
-      font-family: system-ui, sans-serif;
-      /* These demos are light-only, so stop the browser offering to invert them. */
-      color-scheme: light;
-    }
-
-    main {
-      max-width: 800px;
-      margin: 1.5rem auto;
-      padding: 0 1.5rem;
-      color: #333;
-      line-height: 1.5;
-    }
-
-    h1 {
-      font-size: 1.9em;
-      margin: 0 0 0.35rem;
-      color: #111;
-      letter-spacing: -0.5px;
-    }
-
-    .evp-subtitle {
-      color: #555;
-      font-size: 1.05em;
-      margin: 0 0 1.25rem;
-    }
-
-    /* Info & Status Boxes */
-    .evp-boxes {
-      display: flex;
-      flex-direction: column;
-      gap: 0.65rem;
-      margin-bottom: 1.4rem;
-    }
-
-    .evp-box {
-      display: flex;
-      gap: 0.7rem;
-      align-items: flex-start;
-      background-color: #f8f9fa;
-      border: 1px solid #dee2e6;
-      padding: 0.7rem 0.95rem;
-      border-radius: 6px;
-      font-size: 0.92em;
-      color: #444;
-      line-height: 1.45;
-    }
-
-    .evp-box.action {
-      background-color: #fff8e6;
-      border-color: #d99b00;
-      color: #5c4200;
-    }
-
-    .evp-box.ok {
-      background-color: #e2f0d9;
-      border-color: #385723;
-      color: #274018;
-    }
-
-    .evp-box.config {
-      background-color: #eef5ff;
-      border-color: #2b6cb0;
-      color: #1a365d;
-    }
-
-    .evp-icon {
-      font-size: 1.15em;
-      line-height: 1.3;
-      flex-shrink: 0;
-    }
-
-    .evp-box-body p {
-      margin: 0.25rem 0 0;
-    }
-
-    .evp-box code {
-      background-color: rgba(0, 0, 0, 0.06);
-      padding: 0.1rem 0.3rem;
-      border-radius: 3px;
-      font-size: 0.92em;
-    }
-
-    .evp-cta {
-      display: inline-block;
-      margin-top: 0.55rem;
-      padding: 0.45rem 0.95rem;
-      background-color: #0056b3;
-      color: #fff;
-      text-decoration: none;
-      font-weight: bold;
-      border-radius: 4px;
-      transition: background-color 0.2s;
-    }
-    .evp-cta:hover {
-      background-color: #004085;
-    }
-
-    /* Form styling */
-    .evp-form {
-      display: flex;
-      gap: 1rem;
-      align-items: flex-end;
-      margin-bottom: 1.5rem;
-      flex-wrap: wrap;
-    }
-
-    .form-group {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .form-group label {
-      font-weight: bold;
-      margin-bottom: 0.4rem;
-      font-size: 0.9em;
-      color: #555;
-    }
-
-    .form-group input[type="email"] {
-      padding: 0.6rem 0.8rem;
-      border: 1px solid #ccc;
-      border-radius: 4px;
-      font-size: 1rem;
-      width: 320px;
-      max-width: 100%;
-      outline: none;
-      box-sizing: border-box;
-      transition:
-        border-color 0.2s,
-        box-shadow 0.2s;
-    }
-
-    .form-group input[type="email"]:focus {
-      border-color: #0056b3;
-      box-shadow: 0 0 0 3px rgba(0, 86, 179, 0.15);
-    }
-
-    .evp-form button[type="submit"] {
-      padding: 0.6rem 1.4rem;
-      background-color: #0056b3;
-      color: white;
-      border: none;
-      border-radius: 4px;
-      font-size: 1rem;
-      font-weight: bold;
-      cursor: pointer;
-      box-sizing: border-box;
-      transition: background-color 0.2s;
-    }
-
-    .evp-form button[type="submit"]:hover {
-      background-color: #004085;
-    }
-
-    .evp-form button[type="submit"]:disabled {
-      background-color: #6c757d;
-      cursor: not-allowed;
-    }
-
-    .result-meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem 1.25rem;
-      margin: 0.6rem 0 0;
-      font-size: 0.92em;
-    }
-    .result-meta code {
-      background-color: rgba(0, 0, 0, 0.07);
-      padding: 0.1rem 0.35rem;
-      border-radius: 3px;
-    }
-
-    /* Message Boxes */
-    .msg-box {
-      margin: 1.25rem 0 1.5rem;
-      padding: 1rem;
-      border-radius: 6px;
-      border: 1px solid;
-    }
-    .msg-box h3 {
-      margin-top: 0;
-      margin-bottom: 0.5rem;
-    }
-    .msg-box p {
-      margin: 0.35rem 0 0;
-    }
-    .msg-box.success {
-      background-color: #e2f0d9;
-      border-color: #385723;
-      color: #274018;
-    }
-    .msg-box.error {
-      background-color: #fce4d6;
-      border-color: #c00000;
-      color: #a00000;
-    }
-
-    /* User Agent Support States */
-    .ua-supported {
-      color: #1e7e34;
-    }
-    .ua-unsupported {
-      color: #c00000;
-    }
-
-    /* Trace Section Container */
-    .trace-container {
-      margin: 1.5rem 0;
-      border-top: 2px solid #dee2e6;
-      padding-top: 1.25rem;
-    }
-    .trace-container h2 {
-      margin-top: 0;
-      color: #333;
-    }
-    .trace-container p {
-      color: #555;
-      font-size: 0.95em;
-    }
-
-    .trace-list {
-      padding-left: 0;
-      list-style-type: none;
-    }
-    .trace-step {
-      margin-bottom: 1rem;
-      padding: 1rem;
-      border: 1px solid #dee2e6;
-      border-radius: 4px;
-      background-color: #f8f9fa;
-    }
-    .trace-step.success {
-      border-color: #c3e6cb;
-      background-color: #f4fcf7;
-    }
-    .trace-step.failed {
-      border-color: #f5c6cb;
-      background-color: #fff5f5;
-    }
-
-    .trace-step-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-    }
-    .trace-step-title {
-      margin: 0;
-      font-size: 1.1em;
-      color: #555;
-    }
-    .trace-step.success .trace-step-title {
-      color: #1e5a2d;
-    }
-    .trace-step.failed .trace-step-title {
-      color: #8a1c24;
-    }
-
-    .status-badge {
-      font-size: 0.8em;
-      font-weight: bold;
-      padding: 0.25rem 0.5rem;
-      border-radius: 4px;
-      color: #fff;
-      text-transform: uppercase;
-      background-color: #6c757d;
-    }
-    .trace-step.success .status-badge {
-      background-color: #28a745;
-    }
-    .trace-step.failed .status-badge {
-      background-color: #dc3545;
-    }
-
-    .trace-step-desc {
-      margin: 0.5rem 0;
-      font-size: 0.95em;
-      color: #555;
-      line-height: 1.4;
-    }
-    .trace-step-error {
-      margin: 0.5rem 0 0 0;
-      color: #c00000;
-      font-size: 0.9em;
-      font-weight: bold;
-      background: #feebeb;
-      padding: 0.5rem;
-      border-radius: 4px;
-    }
-
-    .trace-details {
-      margin-top: 0.75rem;
-      color: #333;
-      outline: none;
-    }
-    .trace-details summary {
-      font-size: 0.85em;
-      font-weight: bold;
-      color: #0056b3;
-      cursor: pointer;
-    }
-    .trace-details-content {
-      margin-top: 0.5rem;
-      padding: 0.75rem;
-      border: 1px solid #ccc;
-      border-radius: 4px;
-      background-color: #fff;
-    }
-    .trace-details-content p {
-      margin: 0 0 0.75rem 0;
-      font-size: 0.9em;
-      line-height: 1.4;
-    }
-    .trace-details-content code {
-      background-color: #f1f3f5;
-      padding: 0.15rem 0.35rem;
-      border-radius: 3px;
-      font-size: 0.95em;
-    }
-    .trace-section-mb {
-      margin-bottom: 0.75rem;
-    }
-    .trace-section-mb:last-child {
-      margin-bottom: 0;
-    }
-    .trace-section-mb strong {
-      font-size: 0.85em;
-      color: #555;
-    }
-    .trace-json {
-      display: block;
-      margin-top: 0.25rem;
-      padding: 0.5rem;
-      border: 1px solid #dee2e6;
-      border-radius: 4px;
-      background-color: #f8f9fa;
-      font-size: 0.85em;
-      /* Wrap rather than scroll: raw tokens are ~1000-9000 characters of base64. */
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-    }
-
-    .evp-github-link {
-      color: #6c757d;
-      font-size: 0.9em;
-      margin-top: 1.5rem;
-      border-top: 1px solid #dee2e6;
-      padding-top: 0.8rem;
-    }
-  </style>
-
-  <main>
-    <h1>{heading}</h1>
-    <p class="evp-subtitle">{subtitle}</p>
-
-    <div class="evp-boxes">
-      {providerSignedIn ? (
-        <div class="evp-box ok">
-          <span class="evp-icon" aria-hidden="true">✅</span>
-          <div class="evp-box-body">
-            <strong>Demo provider: Signed in as <code>demo@rowan.fyi</code></strong>
-            <p>Ready to issue tokens. <a href="/made/email-provider/">Manage demo session</a></p>
-          </div>
-        </div>
-      ) : (
-        <div class="evp-box action">
-          <span class="evp-icon" aria-hidden="true">🔑</span>
-          <div class="evp-box-body">
-            <strong>Demo provider: Not signed in</strong>
-            <p>
-              Sign in to the mock provider to test with <code>demo@rowan.fyi</code> (or use a signed-in{" "}
-              <code>@gmail.com</code> address).
-            </p>
-            <a href="/made/email-provider/" class="evp-cta">Sign in to demo provider →</a>
-          </div>
-        </div>
-      )}
-
-      <div class="evp-box">
-        <span class="evp-icon" aria-hidden="true">🌐</span>
-        <div>
-          <strong>Browser:</strong> Requires Chrome
-          150+{variant === "pqc" ? " (161+ for ML-DSA, 162+ for header negotiation)" : " (161+ for ML-DSA)"}. You're
-          on{" "} <span id="ua-browser">[...]</span>:{" "} <strong><span id="ua-supported">[...]</span></strong>.
-        </div>
-      </div>
-
-      <div class="evp-box">
-        <span class="evp-icon" aria-hidden="true">🧪</span>
-        <div>
-          <strong>Try it:</strong> Select a saved email address via Chrome Autofill (e.g.{" "}
-          <code>demo@rowan.fyi</code>) and press <strong>Sign up</strong>. Open DevTools{" "} <strong>Network</strong
-          >{" "}to inspect background issuer requests.
-        </div>
-      </div>
-    </div>
-
-    <form method="POST" id="verify-form" class="evp-form">
-      <div class="form-group">
-        <label for="email">Email address:</label>
-        <!-- Intentionally left blank after submission: EVP only triggers on a newly entered email. -->
-        <input type="email" id="email" name="email" autocomplete="email" placeholder="e.g. demo@rowan.fyi" required />
-      </div>
-      <!-- EVP Hidden Input with Server-Side Dynamic Nonce -->
-      <input type="hidden" name="token" nonce={activeNonce} autocomplete="email-verification-token" />
-      <button type="submit" id="submit-btn">Sign up</button>
-    </form>
-
-    {verificationResult && <div class="msg-box success">
-      <h3>🎉 Email successfully verified!</h3>
-      <p>Verified email as: <strong>{verificationResult.email}</strong></p>
-      <p class="result-meta">
-        <span>Algorithm: <code>{verificationResult.alg || "unknown"}</code></span>
-        <span>Key type: <code>{verificationResult.kty || "unknown"}</code></span>
-        <span>
-          Raw token size:{" "}
-          <code>
-            {verificationResult.tokenBytes.toLocaleString("en-US")} bytes
-            ({(verificationResult.tokenBytes / 1024).toFixed(1)} KB)
-          </code>
-        </span>
-      </p>
-    </div>}
-
-    {errorMsg && <div class="msg-box error">
-      <h3>⚠️ Verification failed.</h3>
-      <p>{errorMsg}</p>
-      <p>The browser only offers a token on a freshly loaded page, so <a href="./">start over</a> to try again.</p>
-    </div>}
-
-    {activeTrace && <div class="trace-container">
-      <h2>Verification steps</h2>
-      <p>Expand the sections to see debugging detail for each step:</p>
-
-      <ol class="trace-list">
-        {activeTrace.map((step) => {
-          return <li class={`trace-step ${step.status}`}>
-            <div class="trace-step-header">
-              <h3 class="trace-step-title">{step.name}</h3>
-              <span class="status-badge">{step.status === "pending" ? "not run" : step.status}</span>
-            </div>
-
-            <p class="trace-step-desc">{step.description}</p>
-
-            {step.error && <p class="trace-step-error">Error: {step.error}</p>}
-
-            {(step.serverCalled || step.inputSent || step.outputReceived) && <details class="trace-details">
-              <summary>Show debugging detail</summary>
-              <div class="trace-details-content">
-                {step.serverCalled && <p><strong>Server Called:</strong> <code>{step.serverCalled}</code></p>}
-
-                {step.inputSent && <div class="trace-section-mb">
-                  <strong>Inputs Sent:</strong>
-                  <code class="trace-json">{JSON.stringify(step.inputSent, null, 2)}</code>
-                </div>}
-
-                {step.outputReceived && <div class="trace-section-mb">
-                  <strong>Outputs Received:</strong>
-                  <code class="trace-json">{JSON.stringify(step.outputReceived, null, 2)}</code>
-                </div>}
-              </div>
-            </details>}
-          </li>;
-        })}
-      </ol>
-    </div>}
-
-    <div class="evp-boxes">
-      <div class="evp-box config">
-        <span class="evp-icon" aria-hidden="true">🔐</span>
+<EvpDemoShell heading={heading} subtitle={subtitle} githubUrl={githubUrl}>
+  <div class="evp-boxes">
+    {providerSignedIn ? (
+      <div class="evp-box ok">
+        <span class="evp-icon" aria-hidden="true">✅</span>
         <div class="evp-box-body">
-          <strong>Algorithms:</strong>{" "}
-          {acceptedAlgsHeader ? (
-            <span> Sends <code>{acceptedAlgsHeader}</code>. {verifiesSummary} </span>
-          ) : (
-            <span> No <code>Email-Verification-Accepted-Alg-Values</code> header. {verifiesSummary} </span>
-          )}
-          <p>
-            <strong>Compare:</strong> <a href={siblingHref}>{siblingLabel}</a>
-            {siblingNote ? ` (${siblingNote})` : ""}
-          </p>
+          <strong>Demo provider: Signed in as <code>demo@rowan.fyi</code></strong>
+          <p>Ready to issue tokens. <a href="/made/email-provider/">Manage demo session</a></p>
         </div>
       </div>
-
-      <div class="evp-box">
-        <span class="evp-icon" aria-hidden="true">📖</span>
-        <div>
-          <strong>Docs &amp; specs:</strong>{" "}
-          <a href="https://developer.chrome.com/docs/identity/email-verification">Chrome docs</a> ·{" "}
-          <a href="https://developer.chrome.com/docs/identity/email-verification/verifier">Verifier guide</a> ·{" "}
-          <a href="https://github.com/WICG/email-verification">WICG API</a> ·{" "}
-          <a href="https://github.com/dickhardt/email-verification">IETF protocol</a> ·{" "}
-          <a href={siblingHref}>{siblingLabel}</a> ·{" "}
-          <a href="/made/email-verification/address/">Multi-field test form</a>
+    ) : (
+      <div class="evp-box action">
+        <span class="evp-icon" aria-hidden="true">🔑</span>
+        <div class="evp-box-body">
+          <strong>Demo provider: Not signed in</strong>
+          <p>
+            Sign in to the mock provider to test with <code>demo@rowan.fyi</code> (or use a signed-in{" "}
+            <code>@gmail.com</code> address).
+          </p>
+          <a href="/made/email-provider/" class="evp-cta">Sign in to demo provider →</a>
         </div>
+      </div>
+    )}
+
+    <div class="evp-box">
+      <span class="evp-icon" aria-hidden="true">🌐</span>
+      <div>
+        <strong>Browser:</strong> Requires Chrome
+        150+{variant === "pqc" ? " (161+ for ML-DSA, 162+ for header negotiation)" : " (161+ for ML-DSA)"}.<span
+          id="ua-status"
+          data-evp-variant={variant}
+        ></span>
       </div>
     </div>
 
-    <p class="evp-github-link">
-      🧑‍💻 View the code for the demo on{" "}
-      <a href={githubUrl} target="_blank">GitHub</a>
+    <div class="evp-box">
+      <span class="evp-icon" aria-hidden="true">🧪</span>
+      <div>
+        <strong>Try it:</strong> Select a saved email address via Chrome Autofill (e.g.{" "} <code>demo@rowan.fyi</code
+        >) and press <strong>Sign up</strong>. Open DevTools <strong>Network</strong> to inspect background issuer
+        requests.
+      </div>
+    </div>
+  </div>
+
+  <form method="POST" id="verify-form" class="evp-form" data-evp-form>
+    <div class="form-group">
+      <label for="email">Email address:</label>
+      <!-- Intentionally left blank after submission: EVP only triggers on a newly entered email. -->
+      <input
+        type="email"
+        id="email"
+        name="email"
+        autocomplete="email"
+        autocorrect="off"
+        autocapitalize="none"
+        spellcheck="false"
+        placeholder="e.g. demo@rowan.fyi"
+        required
+      />
+    </div>
+    <!-- EVP Hidden Input with Server-Side Dynamic Nonce -->
+    <input type="hidden" name="token" nonce={activeNonce} autocomplete="email-verification-token" />
+    <button type="submit" id="submit-btn">Sign up</button>
+  </form>
+
+  {verificationResult && <div class="msg-box success" role="status">
+    <h3><span aria-hidden="true">🎉</span> Email successfully verified!</h3>
+    <p>Verified email as: <strong>{verificationResult.email}</strong></p>
+    <p class="result-meta">
+      <span>Algorithm: <code>{verificationResult.alg || "unknown"}</code></span>
+      <span>Key type: <code>{verificationResult.kty || "unknown"}</code></span>
+      <span>
+        Raw token size:{" "}
+        <code>
+          {verificationResult.tokenBytes.toLocaleString("en-US")} bytes
+          ({(verificationResult.tokenBytes / 1024).toFixed(1)} KB)
+        </code>
+      </span>
     </p>
-  </main>
+  </div>}
 
-  <script is:inline>
-    const form = document.getElementById("verify-form");
-    const submitBtn = document.getElementById("submit-btn");
+  {errorMsg && <div class="msg-box error" role="alert">
+    <h3><span aria-hidden="true">⚠️</span> Verification failed.</h3>
+    <p>{errorMsg}</p>
+    <p>The browser only offers a token on a freshly loaded page, so <a href="./">start over</a> to try again.</p>
+  </div>}
 
-    if (form && submitBtn) {
-      form.addEventListener("submit", () => {
-        submitBtn.setAttribute("disabled", "true");
-      });
-      // Restoring from the back/forward cache replays the disabled button, so undo it.
-      window.addEventListener("pageshow", () => submitBtn.removeAttribute("disabled"));
-    }
+  {activeTrace && <EvpTraceList trace={activeTrace} />}
 
-    // Direct check for Chrome and its major version
-    const ua = navigator.userAgent;
-    const isChrome = /Chrome\/(\d+)/i.test(ua) && !/Edg|OPR/i.test(ua);
-    const match = isChrome ? ua.match(/Chrome\/(\d+)/i) : null;
-    const version = match ? parseInt(match[1], 10) : 0;
+  <div class="evp-boxes">
+    <div class="evp-box config">
+      <span class="evp-icon" aria-hidden="true">🔐</span>
+      <div class="evp-box-body">
+        <strong>Algorithms:</strong>{" "}
+        {acceptedAlgsHeader ? (
+          <span>Sends <code>{acceptedAlgsHeader}</code>. {verifiesSummary}</span>
+        ) : (
+          <span>No <code>Email-Verification-Accepted-Alg-Values</code> header. {verifiesSummary}</span>
+        )}
+        <p>
+          <strong>Compare:</strong> <a href={siblingHref}>{siblingLabel}</a>
+          {siblingNote ? ` (${siblingNote})` : ""}
+        </p>
+      </div>
+    </div>
 
-    const browserEl = document.getElementById("ua-browser");
-    const supportedEl = document.getElementById("ua-supported");
-
-    if (browserEl && supportedEl) {
-      browserEl.textContent = isChrome ? `Chrome ${version}` : "an unsupported browser";
-
-      if (isChrome && version >= 150) {
-        supportedEl.textContent = "supported";
-        supportedEl.classList.add("ua-supported");
-      } else {
-        supportedEl.textContent = "not supported";
-        supportedEl.classList.add("ua-unsupported");
-      }
-    }
-  </script>
-</MetaOnlyLayout>
+    <div class="evp-box">
+      <span class="evp-icon" aria-hidden="true">📖</span>
+      <div>
+        <strong>Docs &amp; specs:</strong>{" "}
+        <a href="https://developer.chrome.com/docs/identity/email-verification">Chrome docs</a> ·{" "}
+        <a href="https://developer.chrome.com/docs/identity/email-verification/verifier">Verifier guide</a> ·{" "}
+        <a href="https://github.com/WICG/email-verification">WICG API</a> ·{" "}
+        <a href="https://github.com/dickhardt/email-verification">IETF protocol</a> ·{" "}
+        <a href={siblingHref}>{siblingLabel}</a> ·{" "}
+        <a href="/made/email-verification/address/">Multi-field test form</a>
+      </div>
+    </div>
+  </div>
+</EvpDemoShell>
