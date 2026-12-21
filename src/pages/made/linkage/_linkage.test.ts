@@ -1,14 +1,33 @@
 import { describe, expect, test } from "vitest";
-import { loadBlueskyGraph, extractQuotedPostUri } from "./_bsky";
+import { extractQuotedPostUri, loadBlueskyGraph } from "./_bsky";
 import { createConcurrencyLimiter, isAbortError } from "./_concurrency";
 import { buildMastodonThreadTree, loadMastodonGraph, stripHtml, type RawMastodonStatus } from "./_mastodon";
-import { buildGraphData, EventTimeline, InteractionNetwork, spreadInteractionTimestamps } from "./_timeline";
-import type { FetchLike, GraphLoadResult, NormalizedPost } from "./_types";
-import { buildBlueskyWebUrl, isSafeHttpUrl, parseBlueskyUrl, parseMastodonUrl, parsePostUrl } from "./_url";
+import {
+  buildGraphData,
+  EventTimeline,
+  InteractionNetwork,
+  MAX_TIMELINE_EVENTS,
+  spreadInteractionTimestamps,
+} from "./_timeline";
+import type { FetchLike, GraphLoadResult, NormalizedPost, PostInteractions } from "./_types";
+import {
+  buildBlueskyWebUrl,
+  getUrlHostname,
+  isSafeHttpUrl,
+  isSafePublicHttpsUrl,
+  parseBlueskyUrl,
+  parseMastodonUrl,
+  parsePostUrl,
+} from "./_url";
+import { computeChildOffset } from "./_visualizer";
 
 const BASE_TIME_ISO = "2026-06-08T10:00:00.000Z";
 const SAMPLE_BSKY_URL = "https://bsky.app/profile/rowan.fyi/post/3lps6j646ts2h";
 const MASTODON_DOMAIN = "mastodon.social";
+const ROOT_BSKY_DID = "did:plc:root";
+const ROOT_BSKY_HANDLE = "root.bsky.social";
+const ROOT_BSKY_URI = `at://${ROOT_BSKY_DID}/app.bsky.feed.post/root1`;
+const CLEARTEXT_SCHEME = "http";
 
 function makeJsonResponse(body: unknown, status = 200, statusText = "OK"): Response {
   return new Response(JSON.stringify(body), {
@@ -22,11 +41,10 @@ function makeNormalizedPost(overrides: Partial<NormalizedPost> = {}): Normalized
   const uri = overrides.uri ?? "at://did:plc:root/app.bsky.feed.post/1";
   return {
     uri,
-    id: uri,
     webUrl: "https://bsky.app/profile/root.bsky.social/post/1",
     createdAt: BASE_TIME_ISO,
     text: "Hello world",
-    author: { handle: "root.bsky.social", displayName: "Root" },
+    author: { handle: ROOT_BSKY_HANDLE, displayName: "Root" },
     likeCount: 0,
     repostCount: 0,
     quoteCount: 0,
@@ -36,7 +54,15 @@ function makeNormalizedPost(overrides: Partial<NormalizedPost> = {}): Normalized
   };
 }
 
-describe("LinkAge URL Parsers", () => {
+function createDeferred<T = void>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+describe("LinkAge URL Parsers & Security Validation", () => {
   test.each([
     ["standard Bluesky post URL", SAMPLE_BSKY_URL],
     ["Bluesky post URL with query parameters", `${SAMPLE_BSKY_URL}?ref_src=embed`],
@@ -61,14 +87,18 @@ describe("LinkAge URL Parsers", () => {
     });
   });
 
-  test("returns null for invalid or non-post Bluesky URLs", () => {
+  test("rejects non-bsky hostnames, credentials, and invalid Bluesky URLs", () => {
     expect(parseBlueskyUrl("invalid-url")).toBeNull();
     expect(parseBlueskyUrl("https://example.com")).toBeNull();
     expect(parseBlueskyUrl("https://bsky.app/profile/rowan.fyi")).toBeNull();
+    expect(parseBlueskyUrl("https://evil.example/profile/foo/post/bar")).toBeNull();
+    expect(parseBlueskyUrl("https://notbsky.app/profile/foo/post/bar")).toBeNull();
+    expect(parseBlueskyUrl("https://mastodon.social/profile/alice/post/123")).toBeNull();
+    expect(parseBlueskyUrl("https://user:pass@bsky.app/profile/rowan.fyi/post/3lps6j646ts2h")).toBeNull();
     expect(parseBlueskyUrl("javascript:alert(1)")).toBeNull();
   });
 
-  test("parses Mastodon @username, users/statuses, and web/statuses URLs", () => {
+  test("parses valid public Mastodon URLs", () => {
     expect(parseMastodonUrl(`https://${MASTODON_DOMAIN}/@rowan_m/116640742340950964`)).toEqual({
       domain: MASTODON_DOMAIN,
       handle: "rowan_m",
@@ -93,21 +123,58 @@ describe("LinkAge URL Parsers", () => {
     expect(parseMastodonUrl(`https://${MASTODON_DOMAIN}/@rowan_m`)).toBeNull();
   });
 
-  test("parsePostUrl routes Bluesky URLs containing @ in query parameters to Bluesky", () => {
-    const parsed = parsePostUrl(`${SAMPLE_BSKY_URL}?via=@rowan_m`);
-    expect(parsed).toEqual({
+  test.each([
+    "https://localhost/@alice/123",
+    "https://sub.localhost/@alice/123",
+    "https://printer.local/@alice/123",
+    "https://metadata.google.internal/@alice/123",
+    "https://intranet/@alice/123",
+    "https://127.0.0.1/@alice/123",
+    "https://169.254.169.254/@alice/123",
+    "https://192.168.1.1/@alice/123",
+    "https://[::1]/@alice/123",
+    "https://user:pass@mastodon.social/@alice/123",
+  ])("rejects unsafe Mastodon URL: %s", (url) => {
+    expect(parseMastodonUrl(url)).toBeNull();
+    expect(parsePostUrl(url)).toBeNull();
+  });
+
+  test("parsePostUrl routes Bluesky URLs with @ in query params to Bluesky and rejects spoofed hosts", () => {
+    expect(parsePostUrl(`${SAMPLE_BSKY_URL}?via=@rowan_m`)).toEqual({
       platform: "bluesky",
       handle: "rowan.fyi",
       postId: "3lps6j646ts2h",
     });
+    expect(parsePostUrl("https://evil.example/profile/foo/post/bar")).toBeNull();
   });
 
-  test("buildBlueskyWebUrl and isSafeHttpUrl validate and encode properly", () => {
+  test("isSafePublicHttpsUrl validates public HTTPS avatar URLs strictly", () => {
+    expect(isSafePublicHttpsUrl("https://cdn.bsky.app/img/avatar/plain/did:plc:abc/xyz@jpeg")).toBe(true);
+    expect(isSafePublicHttpsUrl("https://files.mastodon.social/accounts/avatars/1.png")).toBe(true);
+
+    expect(isSafePublicHttpsUrl(`${CLEARTEXT_SCHEME}://cdn.bsky.app/img/avatar.png`)).toBe(false);
+    expect(isSafePublicHttpsUrl("https://localhost/avatar.png")).toBe(false);
+    expect(isSafePublicHttpsUrl("https://printer.local/avatar.png")).toBe(false);
+    expect(isSafePublicHttpsUrl("https://service.internal/avatar.png")).toBe(false);
+    expect(isSafePublicHttpsUrl("https://intranet/avatar.png")).toBe(false);
+    expect(isSafePublicHttpsUrl("https://127.0.0.1/avatar.png")).toBe(false);
+    expect(isSafePublicHttpsUrl("https://192.168.0.1/avatar.png")).toBe(false);
+    expect(isSafePublicHttpsUrl("https://[::1]/avatar.png")).toBe(false);
+    expect(isSafePublicHttpsUrl("https://user:pass@cdn.bsky.app/avatar.png")).toBe(false);
+    expect(isSafePublicHttpsUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafePublicHttpsUrl(undefined)).toBe(false);
+    expect(isSafePublicHttpsUrl("")).toBe(false);
+  });
+
+  test("buildBlueskyWebUrl, isSafeHttpUrl, and getUrlHostname validate and encode properly", () => {
     expect(buildBlueskyWebUrl("rowan.fyi", "at://did:plc:123/app.bsky.feed.post/abc")).toBe(
       "https://bsky.app/profile/rowan.fyi/post/abc",
     );
     expect(isSafeHttpUrl("https://mastodon.social/@rowan_m/123")).toBe(true);
+    expect(isSafeHttpUrl("https://user:pass@mastodon.social/@rowan_m/123")).toBe(false);
     expect(isSafeHttpUrl("javascript:alert(1)")).toBe(false);
+    expect(getUrlHostname("https://Hachyderm.IO/@alice/42")).toBe("hachyderm.io");
+    expect(getUrlHostname("javascript:alert(1)")).toBeNull();
   });
 });
 
@@ -128,7 +195,6 @@ describe("EventTimeline & InteractionNetwork", () => {
       "like:a-like",
       "like:z-like",
     ]);
-    expect(timeline.duration).toBe(0);
   });
 
   test("falls back to current timestamp on invalid dates", () => {
@@ -152,10 +218,10 @@ describe("EventTimeline & InteractionNetwork", () => {
     expect(net.parentByTarget.get("reply")).toBe("root");
   });
 
-  test("buildGraphData deduplicates posts appearing in multiple threads, preserves spread reposts, and respects reply max time", () => {
+  test("buildGraphData deduplicates posts, spreads reposts deterministically, and respects reply max time", () => {
     const rootPost = makeNormalizedPost({
       uri: "root",
-      createdAt: "2026-06-08T10:00:00.000Z",
+      createdAt: BASE_TIME_ISO,
       likeCount: 0,
       repostCount: 10,
     });
@@ -168,16 +234,13 @@ describe("EventTimeline & InteractionNetwork", () => {
 
     const spreadRepost = spreadInteractionTimestamps(
       [{ id: "rep-1", createdAt: null }],
-      "2026-06-08T10:00:00.000Z",
+      BASE_TIME_ISO,
       "2026-06-08T14:00:00.000Z",
     );
 
-    const interactionMap = new Map();
-    interactionMap.set("root", {
-      quotes: [],
-      likes: [],
-      reposts: spreadRepost,
-    });
+    const interactionMap = new Map<string, PostInteractions>([
+      ["root", { quotes: [], likes: [], reposts: spreadRepost }],
+    ]);
 
     const result: GraphLoadResult = {
       threads: [
@@ -192,43 +255,166 @@ describe("EventTimeline & InteractionNetwork", () => {
       platform: "mastodon",
     };
 
-    const { timeline, network, stats } = buildGraphData(result);
-    expect(network.edges).toHaveLength(1);
-    expect(network.nodes.get("reply-1")?.isSelected).toBe(true);
-    expect(stats.replies).toBe(1);
-    // 1 real repost + 9 synthetic reposts (0 likes because likeCount is 0)
-    expect(stats.reposts).toBe(10);
-    expect(stats.likes).toBe(0);
+    const firstRun = buildGraphData(result);
+    const secondRun = buildGraphData(result);
 
-    const realRepostEvent = timeline.events.find((e) => e.id === "repost-root-rep-1");
+    expect(firstRun.network.edges).toHaveLength(1);
+    expect(firstRun.network.nodes.get("reply-1")?.isSelected).toBe(true);
+
+    const replyEvents = firstRun.timeline.events.filter((e) => e.type === "reply");
+    const repostEvents = firstRun.timeline.events.filter((e) => e.type === "repost");
+    const likeEvents = firstRun.timeline.events.filter((e) => e.type === "like");
+    expect(replyEvents).toHaveLength(1);
+    // 1 real repost + 9 synthetic reposts (0 likes because likeCount is 0)
+    expect(repostEvents).toHaveLength(10);
+    expect(likeEvents).toHaveLength(0);
+
+    const realRepostEvent = firstRun.timeline.events.find((e) => e.id === "repost-root-rep-1");
     expect(realRepostEvent?.time).toBe(Date.parse("2026-06-08T12:00:00.000Z"));
-    // Synthetic reposts can spread up to replyPost's timestamp (16:00)
-    expect(timeline.endTime).toBeGreaterThanOrEqual(Date.parse("2026-06-08T16:00:00.000Z"));
+
+    const maxEventTime = firstRun.timeline.events.at(-1)?.time ?? 0;
+    expect(maxEventTime).toBeGreaterThanOrEqual(Date.parse("2026-06-08T16:00:00.000Z"));
+    // Deterministic output across runs (no Math.random())
+    expect(firstRun.timeline.events).toEqual(secondRun.timeline.events);
+  });
+
+  test("handles invalid/NaN createdAt with reposts without throwing RangeError", () => {
+    const rootPost = makeNormalizedPost({
+      uri: "root-bad-date",
+      createdAt: "not-a-valid-date",
+      likeCount: 2,
+      repostCount: 4,
+    });
+    const interactionMap = new Map<string, PostInteractions>([
+      [
+        "root-bad-date",
+        {
+          quotes: [],
+          likes: [
+            { id: "l1", createdAt: "invalid" },
+            { id: "l2", createdAt: null },
+          ],
+          reposts: [
+            { id: "r1", createdAt: null },
+            { id: "r2", createdAt: "also-invalid" },
+          ],
+        },
+      ],
+    ]);
+
+    const { timeline } = buildGraphData({
+      threads: [{ post: rootPost, replies: [] }],
+      interactionMap,
+      rootUri: "root-bad-date",
+      selectedUri: "root-bad-date",
+      walkedBackwards: false,
+      platform: "bluesky",
+    });
+
+    const repostEvents = timeline.events.filter((e) => e.type === "repost");
+    expect(repostEvents).toHaveLength(4);
+    for (const ev of timeline.events) {
+      expect(Number.isFinite(ev.time)).toBe(true);
+    }
+  });
+
+  test("enforces global MAX_TIMELINE_EVENTS cap while preserving all structural posts", () => {
+    const replies = Array.from({ length: 60 }, (_, idx) => ({
+      post: makeNormalizedPost({
+        uri: `reply-${idx}`,
+        createdAt: new Date(Date.parse(BASE_TIME_ISO) + (idx + 1) * 60_000).toISOString(),
+        likeCount: 500,
+        repostCount: 500,
+      }),
+      replies: [],
+    }));
+    const rootPost = makeNormalizedPost({
+      uri: "root",
+      createdAt: BASE_TIME_ISO,
+      likeCount: 500,
+      repostCount: 500,
+    });
+
+    const interactionMap = new Map<string, PostInteractions>();
+    interactionMap.set("root", { quotes: [], likes: [], reposts: [] });
+    for (const r of replies) {
+      interactionMap.set(r.post.uri, { quotes: [], likes: [], reposts: [] });
+    }
+
+    const { timeline, network } = buildGraphData({
+      threads: [{ post: rootPost, replies }],
+      interactionMap,
+      rootUri: "root",
+      selectedUri: "root",
+      walkedBackwards: false,
+      platform: "mastodon",
+    });
+
+    expect(MAX_TIMELINE_EVENTS).toBe(5000);
+    expect(network.nodes.size).toBe(61);
+    expect(timeline.events.length).toBeLessThanOrEqual(MAX_TIMELINE_EVENTS);
+    // All 61 structural events (1 root + 60 replies) survive the engagement cap
+    const structuralCount = timeline.events.filter((e) => e.type === "root" || e.type === "reply").length;
+    expect(structuralCount).toBe(61);
   });
 });
 
 describe("Concurrency Limiter", () => {
-  test("limits concurrent tasks and rejects cleanly when aborted", async () => {
+  test("limits concurrent tasks deterministically in FIFO order and handles queued abort", async () => {
     const limiter = createConcurrencyLimiter(2);
+    const gates = Array.from({ length: 5 }, () => createDeferred<void>());
+    const startedGates = Array.from({ length: 5 }, () => createDeferred<void>());
+    const started: number[] = [];
     let active = 0;
     let maxObserved = 0;
 
-    const tasks = Array.from({ length: 5 }, () =>
-      limiter(async () => {
-        active++;
-        maxObserved = Math.max(maxObserved, active);
-        await new Promise((r) => setTimeout(r, 15));
-        active--;
-        return true;
-      }),
+    const queuedAbort = new AbortController();
+
+    const tasks = gates.map((gate, idx) =>
+      limiter(
+        async () => {
+          started.push(idx);
+          active++;
+          maxObserved = Math.max(maxObserved, active);
+          startedGates.at(idx)?.resolve();
+          await gate.promise;
+          active--;
+          return idx;
+        },
+        idx === 2 ? queuedAbort.signal : undefined,
+      ),
     );
 
-    await Promise.all(tasks);
-    expect(maxObserved).toBeLessThanOrEqual(2);
+    // Wait for slots 0 and 1 to enter while 2, 3, 4 wait in queue
+    await Promise.all([startedGates[0].promise, startedGates[1].promise]);
+    expect(active).toBe(2);
+    expect(started).toEqual([0, 1]);
 
-    const ac = new AbortController();
-    ac.abort();
-    await expect(limiter(async () => 1, ac.signal)).rejects.toSatisfy(isAbortError);
+    // Abort task 2 while still queued
+    queuedAbort.abort();
+    await expect(tasks[2]).rejects.toSatisfy(isAbortError);
+
+    // Finish task 0 -> task 3 (next non-aborted in FIFO order) starts
+    gates[0].resolve();
+    await tasks[0];
+    await startedGates[3].promise;
+    expect(started).toEqual([0, 1, 3]);
+    expect(active).toBe(2);
+
+    // Finish task 1 -> task 4 starts
+    gates[1].resolve();
+    await tasks[1];
+    await startedGates[4].promise;
+    expect(started).toEqual([0, 1, 3, 4]);
+
+    gates[3].resolve();
+    gates[4].resolve();
+    expect(await Promise.all([tasks[0], tasks[1], tasks[3], tasks[4]])).toEqual([0, 1, 3, 4]);
+    expect(maxObserved).toBe(2);
+
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await expect(limiter(async () => 1, preAborted.signal)).rejects.toSatisfy(isAbortError);
   });
 });
 
@@ -256,14 +442,18 @@ describe("Bidirectional Bluesky Exploration", () => {
     ).toBeUndefined();
   });
 
-  test("walks backwards through parent replies AND quoted posts to find root, skipping resolveHandle for DIDs", async () => {
-    const rootUri = "at://did:plc:root/app.bsky.feed.post/root1";
+  test("walks backwards through parent replies AND quoted posts, skips resolveHandle for DIDs, and sanitizes avatars", async () => {
+    const rootUri = ROOT_BSKY_URI;
     const quoteUri = "at://did:plc:quoter/app.bsky.feed.post/quote1";
     const replyUri = "at://did:plc:replier/app.bsky.feed.post/reply1";
 
     const rootPost = {
       uri: rootUri,
-      author: { did: "did:plc:root", handle: "root.bsky.social" },
+      author: {
+        did: ROOT_BSKY_DID,
+        handle: ROOT_BSKY_HANDLE,
+        avatar: "https://cdn.bsky.app/img/avatar/plain/did:plc:root/ok.jpg",
+      },
       record: { createdAt: "2026-06-08T09:00:00Z", text: "Root post" },
       likeCount: 1,
       repostCount: 0,
@@ -273,7 +463,11 @@ describe("Bidirectional Bluesky Exploration", () => {
 
     const quotePost = {
       uri: quoteUri,
-      author: { did: "did:plc:quoter", handle: "quoter.bsky.social" },
+      author: {
+        did: "did:plc:quoter",
+        handle: "quoter.bsky.social",
+        avatar: `${CLEARTEXT_SCHEME}://127.0.0.1/evil.png`,
+      },
       record: {
         createdAt: "2026-06-08T10:00:00Z",
         text: "Quoting root",
@@ -346,12 +540,127 @@ describe("Bidirectional Bluesky Exploration", () => {
     expect(result.walkedBackwards).toBe(true);
 
     const { network } = buildGraphData(result);
-    expect(network.nodes.has(rootUri)).toBe(true);
-    expect(network.nodes.has(quoteUri)).toBe(true);
-    expect(network.nodes.has(replyUri)).toBe(true);
+    expect(network.nodes.get(rootUri)?.data.author.avatar).toBe(
+      "https://cdn.bsky.app/img/avatar/plain/did:plc:root/ok.jpg",
+    );
+    expect(network.nodes.get(quoteUri)?.data.author.avatar).toBeUndefined();
     expect(network.nodes.get(replyUri)?.isSelected).toBe(true);
     expect(network.edges).toContainEqual({ source: rootUri, target: quoteUri, type: "quote" });
     expect(network.edges).toContainEqual({ source: quoteUri, target: replyUri, type: "reply" });
+  });
+
+  test("enforces maxPosts cap on Bluesky replies and deduplicates concurrent quote fetches", async () => {
+    const rootUri = ROOT_BSKY_URI;
+    const sharedQuoteUri = "at://did:plc:q/app.bsky.feed.post/q1";
+    const replyThreads = Array.from({ length: 8 }, (_, idx) => ({
+      post: {
+        uri: `at://did:plc:r${idx}/app.bsky.feed.post/r${idx}`,
+        author: { did: `did:plc:r${idx}`, handle: `r${idx}.bsky.social` },
+        record: { createdAt: "2026-06-08T09:05:00Z", text: `Reply ${idx}` },
+        likeCount: 0,
+        repostCount: 0,
+        quoteCount: 1,
+        replyCount: 0,
+      },
+      replies: [],
+    }));
+
+    const sharedQuotePost = {
+      uri: sharedQuoteUri,
+      author: { did: "did:plc:q", handle: "q.bsky.social" },
+      record: { createdAt: "2026-06-08T09:10:00Z", text: "Shared quote" },
+      likeCount: 0,
+      repostCount: 0,
+      quoteCount: 0,
+      replyCount: 1,
+    };
+
+    let quoteThreadFetches = 0;
+    const mockFetch: FetchLike = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("getPostThread")) {
+        const uri = url.searchParams.get("uri");
+        if (uri === rootUri) {
+          return makeJsonResponse({
+            thread: {
+              post: {
+                uri: rootUri,
+                author: { did: ROOT_BSKY_DID, handle: ROOT_BSKY_HANDLE },
+                record: { createdAt: "2026-06-08T09:00:00Z", text: "Root" },
+                likeCount: 0,
+                repostCount: 0,
+                quoteCount: 1,
+                replyCount: 8,
+              },
+              replies: replyThreads,
+            },
+          });
+        }
+        if (uri === sharedQuoteUri) {
+          quoteThreadFetches++;
+          return makeJsonResponse({ thread: { post: sharedQuotePost, replies: [] } });
+        }
+      }
+      if (url.pathname.endsWith("getQuotes")) {
+        return makeJsonResponse({ posts: [sharedQuotePost] });
+      }
+      return makeJsonResponse({}, 404, "Not Found");
+    };
+
+    const result = await loadBlueskyGraph(
+      { handle: ROOT_BSKY_DID, postId: "root1" },
+      { fetchFn: mockFetch, maxPosts: 4 },
+    );
+
+    const { network } = buildGraphData(result);
+    expect(network.nodes.size).toBeLessThanOrEqual(4);
+    expect(quoteThreadFetches).toBeLessThanOrEqual(1);
+  });
+
+  test("triggers 429 circuit-breaker to stop further interaction calls", async () => {
+    const rootUri = ROOT_BSKY_URI;
+    const replies = Array.from({ length: 5 }, (_, i) => ({
+      post: {
+        uri: `at://did:plc:r${i}/app.bsky.feed.post/r${i}`,
+        author: { did: `did:plc:r${i}`, handle: `r${i}.bsky.social` },
+        record: { createdAt: "2026-06-08T09:05:00Z", text: `Reply ${i}` },
+        likeCount: 5,
+        repostCount: 0,
+        quoteCount: 0,
+        replyCount: 0,
+      },
+      replies: [],
+    }));
+
+    let getLikesCalls = 0;
+    const mockFetch: FetchLike = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("getPostThread")) {
+        return makeJsonResponse({
+          thread: {
+            post: {
+              uri: rootUri,
+              author: { did: ROOT_BSKY_DID, handle: ROOT_BSKY_HANDLE },
+              record: { createdAt: "2026-06-08T09:00:00Z", text: "Root" },
+              likeCount: 5,
+              repostCount: 0,
+              quoteCount: 0,
+              replyCount: 5,
+            },
+            replies,
+          },
+        });
+      }
+      if (url.pathname.endsWith("getLikes")) {
+        getLikesCalls++;
+        return makeJsonResponse({ error: "RateLimitExceeded" }, 429, "Too Many Requests");
+      }
+      return makeJsonResponse({}, 404, "Not Found");
+    };
+
+    await loadBlueskyGraph({ handle: ROOT_BSKY_DID, postId: "root1" }, { fetchFn: mockFetch });
+    // Root's 429 trips the circuit breaker before descendant replies issue getLikes calls
+    expect(getLikesCalls).toBe(1);
   });
 
   test("throws a clear error on 404 post and propagates AbortError", async () => {
@@ -374,14 +683,14 @@ describe("Bidirectional Bluesky Exploration", () => {
     ).rejects.toSatisfy(isAbortError);
   });
 
-  test("calls fetch without binding client `this` and fetches full root replies after walking parent chain", async () => {
-    const rootUri = "at://did:plc:root/app.bsky.feed.post/root1";
+  test("calls fetch without binding `this`, fetches full root replies with parentHeight=0", async () => {
+    const rootUri = ROOT_BSKY_URI;
     const selectedUri = "at://did:plc:child/app.bsky.feed.post/child1";
     const siblingUri = "at://did:plc:sib/app.bsky.feed.post/sib1";
 
     const rootPost = {
       uri: rootUri,
-      author: { did: "did:plc:root", handle: "root.bsky.social" },
+      author: { did: ROOT_BSKY_DID, handle: ROOT_BSKY_HANDLE },
       record: { createdAt: "2026-06-08T09:00:00Z", text: "Root" },
       likeCount: 0,
       repostCount: 0,
@@ -407,6 +716,7 @@ describe("Bidirectional Bluesky Exploration", () => {
       replyCount: 0,
     };
 
+    let rootParentHeight: string | null = null;
     const strictFetch: FetchLike = async function (this: unknown, input) {
       if (this !== undefined && this !== globalThis) {
         throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
@@ -427,6 +737,7 @@ describe("Bidirectional Bluesky Exploration", () => {
           });
         }
         if (uri === rootUri) {
+          rootParentHeight = url.searchParams.get("parentHeight");
           return makeJsonResponse({
             thread: {
               post: rootPost,
@@ -444,15 +755,102 @@ describe("Bidirectional Bluesky Exploration", () => {
     const result = await loadBlueskyGraph({ handle: "child.bsky.social", postId: "child1" }, { fetchFn: strictFetch });
     expect(result.rootUri).toBe(rootUri);
     expect(result.walkedBackwards).toBe(true);
+    expect(rootParentHeight).toBe("0");
     const { network } = buildGraphData(result);
     expect(network.nodes.has(siblingUri)).toBe(true);
   });
 });
 
 describe("Bidirectional Mastodon Exploration", () => {
-  test("stripHtml removes markup safely", () => {
+  test("stripHtml preserves paragraph and <br> line breaks, strips script/style, and decodes entities", () => {
     expect(stripHtml("<p>Hello <strong>world</strong>!</p>")).toBe("Hello world!");
+    expect(stripHtml("<p>First paragraph.</p><p>Second paragraph.</p>")).toBe("First paragraph.\n\nSecond paragraph.");
+    expect(stripHtml("<p>Line 1<br>Line 2<br />Line 3</p>")).toBe("Line 1\nLine 2\nLine 3");
+    expect(stripHtml("<p>Before</p><blockquote><p>Quoted</p></blockquote><p>After</p>")).toBe(
+      "Before\n\nQuoted\n\nAfter",
+    );
+    expect(stripHtml("<p>Safe<script>alert(1)</script><style>body{color:red}</style> text</p>")).toBe("Safe text");
+    expect(stripHtml('<p><a title="a > b">A &amp; B</a> &#39;ok&#39; &quot;hi&quot; &amp;lt;</p>')).toBe(
+      "A & B 'ok' \"hi\" &lt;",
+    );
     expect(stripHtml(undefined)).toBe("");
+  });
+
+  test("stripHtml browser DOMParser branch preserves <br> and <p> breaks and strips script/style", () => {
+    const originalDomParser = globalThis.DOMParser;
+    const removeTagPair = (input: string, tag: string): string => {
+      const open = `<${tag}>`;
+      const close = `</${tag}>`;
+      let result = input;
+      let start = result.indexOf(open);
+      while (start !== -1) {
+        const end = result.indexOf(close, start + open.length);
+        if (end === -1) break;
+        result = result.slice(0, start) + result.slice(end + close.length);
+        start = result.indexOf(open);
+      }
+      return result;
+    };
+
+    try {
+      // Minimal DOM stub exercising stripHtmlWithDomParser directly under Node Vitest
+      class FakeDomParser {
+        parseFromString(html: string) {
+          let current = html;
+          const makeRemovals = (selector: string) => {
+            if (selector === "script, style") {
+              return [
+                {
+                  remove() {
+                    current = removeTagPair(removeTagPair(current, "script"), "style");
+                  },
+                },
+              ];
+            }
+            if (selector === "br") {
+              return [
+                {
+                  replaceWith(text: string) {
+                    current = current.replaceAll("<br>", text).replaceAll("<br />", text);
+                  },
+                },
+              ];
+            }
+            return [
+              {
+                append(text: string) {
+                  for (const tag of ["</p>", "</div>", "</li>", "</blockquote>"]) {
+                    current = current.replaceAll(tag, text);
+                  }
+                },
+              },
+            ];
+          };
+          return {
+            body: {
+              querySelectorAll: makeRemovals,
+              get textContent() {
+                let text = "";
+                let inTag = false;
+                for (const ch of current) {
+                  if (ch === "<") inTag = true;
+                  else if (ch === ">") inTag = false;
+                  else if (!inTag) text += ch;
+                }
+                return text;
+              },
+            },
+          };
+        }
+      }
+      globalThis.DOMParser = FakeDomParser as unknown as typeof DOMParser;
+
+      expect(stripHtml("<p>Hello world.</p><p>Second paragraph.</p>")).toBe("Hello world.\n\nSecond paragraph.");
+      expect(stripHtml("<p>Line 1<br>Line 2</p>")).toBe("Line 1\nLine 2");
+      expect(stripHtml("<p>Hi<script>evil()</script> there</p>")).toBe("Hi there");
+    } finally {
+      globalThis.DOMParser = originalDomParser;
+    }
   });
 
   test("buildMastodonThreadTree prevents cycles", () => {
@@ -475,9 +873,140 @@ describe("Bidirectional Mastodon Exploration", () => {
       account: { id: "a3", acct: "u3" },
     };
 
-    const tree = buildMastodonThreadTree(root, [cyclicA, cyclicB], "mastodon.social");
+    const tree = buildMastodonThreadTree(root, [cyclicA, cyclicB], MASTODON_DOMAIN);
     expect(tree).toHaveLength(1);
     expect(tree[0].replies.length).toBeGreaterThanOrEqual(1);
+  });
+
+  test("preserves Reply -> Quote -> Root topology and quote interactions on Mastodon backward quote walk", async () => {
+    const rootStatus: RawMastodonStatus = {
+      id: "100",
+      created_at: "2026-06-08T08:00:00.000Z",
+      content: "<p>Root post A</p>",
+      account: {
+        id: "u1",
+        acct: "alice",
+        avatar: "https://files.mastodon.social/avatars/alice.png",
+      },
+      favourites_count: 1,
+      reblogs_count: 0,
+    };
+    const quoteStatus: RawMastodonStatus = {
+      id: "200",
+      created_at: "2026-06-08T09:00:00.000Z",
+      content: "<p>Quoting A</p>",
+      account: {
+        id: "u2",
+        acct: "bob",
+        avatar: `${CLEARTEXT_SCHEME}://192.168.1.5/bad-avatar.png`,
+      },
+      favourites_count: 2,
+      reblogs_count: 1,
+      quote: { quoted_status: rootStatus },
+    };
+    const replyToQuote: RawMastodonStatus = {
+      id: "300",
+      in_reply_to_id: "200",
+      created_at: BASE_TIME_ISO,
+      content: "<p>Replying to quote Q</p>",
+      account: { id: "u3", acct: "carol" },
+      favourites_count: 0,
+      reblogs_count: 0,
+    };
+
+    const mockFetch: FetchLike = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/statuses/300")) return makeJsonResponse(replyToQuote);
+      if (url.endsWith("/statuses/300/context")) {
+        return makeJsonResponse({ ancestors: [quoteStatus], descendants: [] });
+      }
+      if (url.endsWith("/statuses/100/context")) {
+        return makeJsonResponse({ ancestors: [], descendants: [] });
+      }
+      if (url.includes("/statuses/100/favourited_by")) return makeJsonResponse([{ id: "f1" }]);
+      if (url.includes("/statuses/200/favourited_by")) return makeJsonResponse([{ id: "qf1" }, { id: "qf2" }]);
+      if (url.includes("/statuses/200/reblogged_by")) return makeJsonResponse([{ id: "qr1" }]);
+      return makeJsonResponse({}, 404, "Not Found");
+    };
+
+    const result = await loadMastodonGraph(
+      { domain: MASTODON_DOMAIN, handle: "carol", statusId: "300" },
+      { fetchFn: mockFetch },
+    );
+
+    const rootUri = `https://${MASTODON_DOMAIN}/@alice/100`;
+    const quoteUri = `https://${MASTODON_DOMAIN}/@bob/200`;
+    const replyUri = `https://${MASTODON_DOMAIN}/@carol/300`;
+
+    expect(result.walkedBackwards).toBe(true);
+    expect(result.rootUri).toBe(rootUri);
+    expect(result.selectedUri).toBe(replyUri);
+    // Quoting post is built as its own ThreadNode alongside root
+    expect(result.threads).toHaveLength(2);
+
+    const { timeline, network } = buildGraphData(result);
+    // Reply stays parented under Quote Q, NOT mis-parented under Root A!
+    expect(network.edges).toContainEqual({ source: rootUri, target: quoteUri, type: "quote" });
+    expect(network.edges).toContainEqual({ source: quoteUri, target: replyUri, type: "reply" });
+    expect(network.edges).not.toContainEqual({ source: rootUri, target: replyUri, type: "reply" });
+
+    // Quote Q's likes and reposts are preserved in timeline!
+    const quoteLikes = timeline.events.filter((e) => e.type === "like" && e.parentId === quoteUri);
+    const quoteReposts = timeline.events.filter((e) => e.type === "repost" && e.parentId === quoteUri);
+    expect(quoteLikes).toHaveLength(2);
+    expect(quoteReposts).toHaveLength(1);
+
+    // Avatar URL sanitization check
+    expect(network.nodes.get(rootUri)?.data.author.avatar).toBe("https://files.mastodon.social/avatars/alice.png");
+    expect(network.nodes.get(quoteUri)?.data.author.avatar).toBeUndefined();
+  });
+
+  test("enforces maxPosts cap on Mastodon graphs and skips 0-count interaction endpoints", async () => {
+    const rootStatus: RawMastodonStatus = {
+      id: "100",
+      created_at: "2026-06-08T08:00:00.000Z",
+      content: "<p>Root</p>",
+      account: { id: "u1", acct: "alice" },
+      favourites_count: 2,
+      reblogs_count: 0,
+    };
+    const descendants: RawMastodonStatus[] = Array.from({ length: 40 }, (_, i) => ({
+      id: String(200 + i),
+      in_reply_to_id: "100",
+      created_at: new Date(Date.parse("2026-06-08T08:01:00.000Z") + i * 60_000).toISOString(),
+      content: `<p>Reply ${i}</p>`,
+      account: { id: `u${i + 2}`, acct: `user${i}` },
+      favourites_count: 0,
+      reblogs_count: i === 0 ? 1 : 0,
+    }));
+
+    const requestedUrls: string[] = [];
+    const mockFetch: FetchLike = async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.endsWith("/statuses/100")) return makeJsonResponse(rootStatus);
+      if (url.endsWith("/statuses/100/context")) {
+        return makeJsonResponse({ ancestors: [], descendants });
+      }
+      if (url.includes("/favourited_by")) return makeJsonResponse([{ id: "fav1" }]);
+      if (url.includes("/reblogged_by")) return makeJsonResponse([{ id: "reb1" }]);
+      return makeJsonResponse({}, 404, "Not Found");
+    };
+
+    const result = await loadMastodonGraph(
+      { domain: MASTODON_DOMAIN, handle: "alice", statusId: "100" },
+      { fetchFn: mockFetch, maxPosts: 10 },
+    );
+
+    const { network } = buildGraphData(result);
+    expect(network.nodes.size).toBe(10);
+
+    // Root has reblogs_count === 0 -> /100/reblogged_by must NEVER be requested
+    expect(requestedUrls.some((u) => u.includes("/statuses/100/reblogged_by"))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes("/statuses/100/favourited_by"))).toBe(true);
+    // Descendant 200 has favourites_count === 0, reblogs_count === 1 -> only reblogged_by requested
+    expect(requestedUrls.some((u) => u.includes("/statuses/200/favourited_by"))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes("/statuses/200/reblogged_by"))).toBe(true);
   });
 
   test("walks backwards via ancestors and fetches full root context including sibling replies", async () => {
@@ -501,7 +1030,7 @@ describe("Bidirectional Mastodon Exploration", () => {
     const siblingStatus: RawMastodonStatus = {
       id: "300",
       in_reply_to_id: "100",
-      created_at: "2026-06-08T10:00:00.000Z",
+      created_at: BASE_TIME_ISO,
       content: "<p>Sibling reply under root</p>",
       account: { id: "u3", acct: "carol" },
     };
@@ -524,7 +1053,7 @@ describe("Bidirectional Mastodon Exploration", () => {
     };
 
     const result = await loadMastodonGraph(
-      { domain: "mastodon.social", handle: "bob", statusId: "200" },
+      { domain: MASTODON_DOMAIN, handle: "bob", statusId: "200" },
       { fetchFn: strictFetch },
     );
 
@@ -537,5 +1066,32 @@ describe("Bidirectional Mastodon Exploration", () => {
     expect(network.nodes.has("https://mastodon.social/@bob/200")).toBe(true);
     expect(network.nodes.has("https://mastodon.social/@carol/300")).toBe(true);
     expect(network.nodes.get("https://mastodon.social/@bob/200")?.isSelected).toBe(true);
+  });
+});
+
+describe("Visualizer Layout Math", () => {
+  test("computeChildOffset produces unbiased coordinates within [-2.5, +2.5] across axes", () => {
+    let sumX = 0;
+    let sumY = 0;
+    let sumZ = 0;
+    const count = 200;
+
+    for (let i = 0; i < count; i++) {
+      const [x, y, z] = computeChildOffset(`at://did:plc:user${i}/app.bsky.feed.post/post-${i * 7919}`);
+      expect(x).toBeGreaterThanOrEqual(-2.5);
+      expect(x).toBeLessThanOrEqual(2.5);
+      expect(y).toBeGreaterThanOrEqual(-2.5);
+      expect(y).toBeLessThanOrEqual(2.5);
+      expect(z).toBeGreaterThanOrEqual(-2.5);
+      expect(z).toBeLessThanOrEqual(2.5);
+      sumX += x;
+      sumY += y;
+      sumZ += z;
+    }
+
+    // Previously signed modulo biased every axis mean to ~ -2.5; unsigned hash centers near 0
+    expect(Math.abs(sumX / count)).toBeLessThan(0.5);
+    expect(Math.abs(sumY / count)).toBeLessThan(0.5);
+    expect(Math.abs(sumZ / count)).toBeLessThan(0.5);
   });
 });

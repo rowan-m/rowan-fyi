@@ -1,3 +1,7 @@
+import type { FetchLike } from "./_types";
+
+export const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
+
 /**
  * Checks whether an unknown thrown value represents an aborted operation.
  */
@@ -6,61 +10,49 @@ export function isAbortError(err: unknown): boolean {
 }
 
 /**
- * Throws an AbortError immediately if the provided AbortSignal is already aborted.
+ * Executes a fetch with a bounded timeout combined with an optional caller AbortSignal.
  */
-export function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) {
-    throw new DOMException("Aborted", "AbortError");
-  }
-}
-
-/**
- * Waits for `ms` milliseconds while honoring an optional AbortSignal.
- */
-export function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) {
-    return Promise.reject(new DOMException("Aborted", "AbortError"));
-  }
-  return new Promise((resolve, reject) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new DOMException("Aborted", "AbortError"));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
+export function fetchWithTimeout(
+  fetchFn: FetchLike,
+  url: string,
+  signal?: AbortSignal,
+  timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
+  init: Omit<RequestInit, "signal"> = {},
+): Promise<Response> {
+  signal?.throwIfAborted();
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+  return fetchFn(url, { ...init, signal: combinedSignal });
 }
 
 export type ConcurrencyLimiter = <T>(fn: () => Promise<T>, signal?: AbortSignal) => Promise<T>;
 
 /**
- * Creates a semaphore-style limiter that bounds concurrent async operations.
+ * Creates a semaphore-style limiter backed by an O(1) Set queue for FIFO dispatch and abort removal.
  */
 export function createConcurrencyLimiter(maxConcurrent: number): ConcurrencyLimiter {
   const limit = Math.max(1, maxConcurrent);
   let activeCount = 0;
-  const queue: Array<() => void> = [];
+  const queue = new Set<() => void>();
 
   const next = () => {
     if (activeCount >= limit) return;
-    const start = queue.shift();
-    if (start) {
-      start();
+    const first = queue.values().next();
+    if (!first.done) {
+      queue.delete(first.value);
+      first.value();
     }
   };
 
   return <T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> => {
     if (signal?.aborted) {
-      return Promise.reject(new DOMException("Aborted", "AbortError"));
+      return Promise.reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
     }
 
     return new Promise<T>((resolve, reject) => {
       const execute = () => {
         if (signal?.aborted) {
-          reject(new DOMException("Aborted", "AbortError"));
+          reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
           next();
           return;
         }
@@ -79,10 +71,8 @@ export function createConcurrencyLimiter(maxConcurrent: number): ConcurrencyLimi
         execute();
       } else {
         const onAbort = () => {
-          const idx = queue.indexOf(runQueued);
-          if (idx !== -1) {
-            queue.splice(idx, 1);
-            reject(new DOMException("Aborted", "AbortError"));
+          if (queue.delete(runQueued)) {
+            reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
           }
         };
         const runQueued = () => {
@@ -90,7 +80,7 @@ export function createConcurrencyLimiter(maxConcurrent: number): ConcurrencyLimi
           execute();
         };
         signal?.addEventListener("abort", onAbort, { once: true });
-        queue.push(runQueued);
+        queue.add(runQueued);
       }
     });
   };

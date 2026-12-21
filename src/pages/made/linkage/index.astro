@@ -3,604 +3,160 @@ export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import { EXAMPLE_POSTS } from "./_url";
+import "./_linkage.css";
 ---
 
 <MetaOnlyLayout
   title="LinkAge"
   description="Pick a post, any Bluesky or Mastodon post! Then explore all the interactions: replies, quotes, likes, reposts in a delightful interactive 3D timeline."
   pubDate="2026-06-08"
+  viewportFit="cover"
 >
+  <meta slot="head" name="color-scheme" content="dark" />
   <link
     slot="head"
     rel="icon"
     href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌐</text></svg>"
   />
-  <style slot="head" is:inline>
-    :root {
-      --bg-color: #050505;
-      --fg-color: #ffffff;
-      --accent-color: #0085ff;
-      --ui-bg: rgba(20, 20, 20, 0.84);
-      --border-color: #333;
-      --font-family: system-ui, -apple-system, sans-serif;
-    }
 
-    body {
-      margin: 0;
-      overflow: hidden;
-      background-color: var(--bg-color);
-      color: var(--fg-color);
-      font-family: var(--font-family);
-    }
+  <main>
+    <h1 class="sr-only">LinkAge — Bluesky and Mastodon Interaction Visualizer</h1>
+    <div id="canvas-container"></div>
 
-    #canvas-container {
-      position: fixed;
-      inset: 0;
-      width: 100dvw;
-      height: 100dvh;
-    }
-
-    #canvas-container canvas:focus {
-      outline: none;
-    }
-
-    .ui-overlay {
-      position: fixed;
-      inset: 0;
-      z-index: 10;
-      pointer-events: none;
-      width: 100dvw;
-      height: 100dvh;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      padding: 1.25rem;
-      box-sizing: border-box;
-    }
-
-    .ui-overlay > * {
-      pointer-events: auto;
-    }
-
-    .top-bar {
-      display: flex;
-      gap: 0.5rem;
-      max-width: 640px;
-      margin: 0 auto;
-      width: 100%;
-    }
-
-    input[type="url"] {
-      flex: 1;
-      padding: 0.75rem 1rem;
-      border-radius: 8px;
-      border: 1px solid var(--border-color);
-      background: var(--ui-bg);
-      color: var(--fg-color);
-      font-size: 1rem;
-      backdrop-filter: blur(8px);
-      transition:
-        border-color 0.2s ease,
-        box-shadow 0.2s ease;
-    }
-
-    input[type="url"]::placeholder {
-      color: #9a9a9a;
-    }
-
-    input[type="url"]:focus {
-      outline: none;
-      border-color: var(--accent-color);
-      box-shadow: 0 0 0 2px rgba(0, 133, 255, 0.35);
-    }
-
-    button {
-      padding: 0.75rem 1.25rem;
-      border-radius: 8px;
-      border: 1px solid rgba(0, 133, 255, 0.35);
-      background: rgba(0, 133, 255, 0.16);
-      color: var(--fg-color);
-      font-weight: 600;
-      font-size: 0.95rem;
-      cursor: pointer;
-      transition:
-        background-color 0.2s ease,
-        border-color 0.2s ease,
-        box-shadow 0.2s ease;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.45rem;
-      backdrop-filter: blur(8px);
-      white-space: nowrap;
-    }
-
-    button:focus-visible {
-      outline: none;
-      border-color: var(--accent-color);
-      box-shadow: 0 0 0 2px rgba(0, 133, 255, 0.4);
-    }
-
-    button:hover:not(:disabled) {
-      background: rgba(0, 133, 255, 0.28);
-      border-color: var(--accent-color);
-      box-shadow: 0 4px 12px rgba(0, 133, 255, 0.28);
-    }
-
-    @media (prefers-reduced-motion: no-preference) {
-      button {
-        transition:
-          background-color 0.2s ease,
-          border-color 0.2s ease,
-          box-shadow 0.2s ease,
-          transform 0.2s ease;
-      }
-      button:hover:not(:disabled) {
-        transform: translateY(-1px);
-      }
-      button:active:not(:disabled) {
-        transform: translateY(0);
-      }
-    }
-
-    button.active-toggle {
-      background: rgba(0, 133, 255, 0.34);
-      border-color: var(--accent-color);
-    }
-
-    button:disabled {
-      background: #3a3a3a;
-      border-color: #444;
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-
-    .initial-status {
-      position: fixed;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 1rem;
-      text-align: center;
-      max-width: 460px;
-      width: calc(100% - 2rem);
-      padding: 1.5rem;
-      border-radius: 14px;
-      background: rgba(16, 16, 16, 0.78);
-      border: 1px solid #2b2b2b;
-      backdrop-filter: blur(8px);
-    }
-
-    .initial-message {
-      margin: 0;
-      color: #d4d4d4;
-      font-size: 1.05rem;
-      line-height: 1.45;
-    }
-
-    .example-label {
-      font-size: 0.85rem;
-      color: #a3a3a3;
-    }
-
-    .example-buttons {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 0.5rem;
-    }
-
-    .example-btn {
-      padding: 0.5rem 0.9rem;
-      font-size: 0.875rem;
-      background: rgba(255, 255, 255, 0.06);
-      border-color: #444;
-    }
-
-    .post-inspector {
-      position: fixed;
-      top: 5.25rem;
-      right: 1.25rem;
-      width: min(360px, calc(100dvw - 2.5rem));
-      background: rgba(18, 18, 18, 0.92);
-      border: 1px solid #383838;
-      border-radius: 12px;
-      padding: 1rem;
-      backdrop-filter: blur(10px);
-      display: flex;
-      flex-direction: column;
-      gap: 0.6rem;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
-      z-index: 15;
-    }
-
-    .inspector-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.5rem;
-    }
-
-    .inspector-badge {
-      font-size: 0.75rem;
-      font-weight: 600;
-      padding: 0.2rem 0.55rem;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.12);
-      color: #f3f4f6;
-    }
-
-    .inspector-badge[data-node-type="root"] {
-      background: rgba(0, 133, 255, 0.24);
-      color: #7cc4ff;
-    }
-
-    .inspector-badge[data-node-type="quote"] {
-      background: rgba(255, 170, 0, 0.24);
-      color: #ffd074;
-    }
-
-    .inspector-badge[data-node-type="selected"] {
-      background: rgba(56, 189, 248, 0.24);
-      color: #7dd3fc;
-    }
-
-    .inspector-close {
-      padding: 0.3rem 0.6rem;
-      font-size: 0.85rem;
-      border-color: #444;
-      background: rgba(255, 255, 255, 0.06);
-    }
-
-    .inspector-author-row {
-      display: flex;
-      flex-direction: column;
-      gap: 0.1rem;
-    }
-
-    .inspector-author {
-      font-weight: 700;
-      font-size: 0.95rem;
-      color: #ffffff;
-    }
-
-    .inspector-handle {
-      font-size: 0.82rem;
-      color: #a3a3a3;
-      word-break: break-word;
-    }
-
-    .inspector-text {
-      margin: 0;
-      font-size: 0.9rem;
-      line-height: 1.45;
-      color: #e5e5e5;
-      max-height: 8.5rem;
-      overflow-y: auto;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-
-    .inspector-meta {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 0.5rem;
-      font-size: 0.8rem;
-      color: #b3b3b3;
-      border-top: 1px solid #2c2c2c;
-      padding-top: 0.5rem;
-    }
-
-    .inspector-link {
-      color: #60a5fa;
-      font-size: 0.85rem;
-      font-weight: 600;
-      text-decoration: none;
-      align-self: flex-start;
-    }
-
-    .inspector-link:hover {
-      text-decoration: underline;
-    }
-
-    .bottom-bar {
-      width: 100%;
-      max-width: 860px;
-      margin: 0 auto;
-      background: var(--ui-bg);
-      backdrop-filter: blur(8px);
-      padding: 0.85rem 1rem;
-      border-radius: 12px;
-      border: 1px solid var(--border-color);
-      display: flex;
-      flex-direction: column;
-      gap: 0.65rem;
-      box-sizing: border-box;
-    }
-
-    .controls {
-      display: flex;
-      align-items: center;
-      gap: 0.65rem;
-      flex-wrap: wrap;
-    }
-
-    .control-buttons {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-    }
-
-    .timeline {
-      flex: 1;
-      min-width: 180px;
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-    }
-
-    input[type="range"] {
-      flex: 1;
-      accent-color: var(--accent-color);
-    }
-
-    .time-display {
-      font-variant-numeric: tabular-nums;
-      min-width: 132px;
-      white-space: nowrap;
-      font-size: 0.875rem;
-      color: #cccccc;
-      text-align: right;
-    }
-
-    .legend-bar {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 0.6rem 1.15rem;
-      font-size: 0.78rem;
-      color: #cccccc;
-    }
-
-    .legend-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-    }
-
-    .dot {
-      width: 0.55rem;
-      height: 0.55rem;
-      border-radius: 50%;
-      display: inline-block;
-    }
-
-    .dot-root {
-      background: #0085ff;
-    }
-    .dot-reply {
-      background: #ffffff;
-    }
-    .dot-quote {
-      background: #ffaa00;
-    }
-    .dot-like {
-      background: #ff0055;
-    }
-    .dot-repost {
-      background: #00ff88;
-    }
-
-    .status-row {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.5rem;
-      width: 100%;
-    }
-
-    .status-text {
-      font-size: 0.82rem;
-      color: #bcbcbc;
-      text-align: center;
-    }
-
-    .status-text.status-error {
-      color: #ff7b89;
-    }
-
-    .spinner {
-      display: inline-block;
-      width: 1rem;
-      height: 1rem;
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      border-radius: 50%;
-      border-top-color: var(--accent-color);
-      vertical-align: middle;
-    }
-
-    @media (prefers-reduced-motion: no-preference) {
-      .spinner {
-        animation: spin 1s linear infinite;
-      }
-    }
-
-    @keyframes spin {
-      to {
-        transform: rotate(360deg);
-      }
-    }
-
-    .app-footer {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 1.25rem;
-      padding-top: 0.6rem;
-      border-top: 1px solid #262626;
-      width: 100%;
-    }
-
-    .app-footer a {
-      color: #a8a8a8;
-      font-size: 0.78rem;
-      text-decoration: none;
-      transition: color 0.2s ease;
-      display: flex;
-      align-items: center;
-      gap: 0.35rem;
-    }
-
-    .app-footer a:hover {
-      color: var(--accent-color);
-    }
-
-    .hidden {
-      display: none !important;
-    }
-
-    @media (max-width: 640px) {
-      .ui-overlay {
-        padding: 0.75rem;
-      }
-      .top-bar {
-        flex-direction: column;
-        align-items: stretch;
-      }
-      .controls {
-        flex-direction: column;
-        align-items: stretch;
-      }
-      .control-buttons {
-        justify-content: space-between;
-      }
-      .timeline {
-        width: 100%;
-      }
-      .post-inspector {
-        top: auto;
-        bottom: 12rem;
-        right: 0.75rem;
-        width: calc(100dvw - 1.5rem);
-      }
-    }
-  </style>
-
-  <div id="canvas-container"></div>
-
-  <div class="ui-overlay">
-    <form class="top-bar" id="url-form">
-      <input
-        type="url"
-        inputmode="url"
-        id="post-url"
-        placeholder="Enter Bluesky or Mastodon post URL"
-        aria-label="Bluesky or Mastodon post URL"
-        required
-      />
-      <button type="submit" id="load-btn"><span aria-hidden="true">🌐</span> Visualize</button>
-    </form>
-
-    <div class="initial-status" id="initial-status">
-      <p class="initial-message" id="initial-message">
-        Enter any Bluesky or Mastodon post URL to explore the thread backwards to its root and watch interactions unfold
-        in 3D.
-      </p>
-      <span class="example-label">Or try an example:</span>
-      <div class="example-buttons" aria-label="Example posts">
-        {EXAMPLE_POSTS.map((example) => <button type="button" class="example-btn" data-example-url={example.url}>
-          <span aria-hidden="true">{example.icon}</span> {example.label}
-        </button>)}
-      </div>
-    </div>
-
-    <aside id="post-inspector" class="post-inspector hidden" aria-label="Selected post details">
-      <div class="inspector-header">
-        <span id="inspector-badge" class="inspector-badge">Post</span>
-        <button type="button" id="inspector-close-btn" class="inspector-close" aria-label="Close post details">
-          ✕
+    <div class="ui-overlay">
+      <form class="top-bar" id="url-form">
+        <input
+          type="url"
+          inputmode="url"
+          id="post-url"
+          placeholder="Enter Bluesky or Mastodon post URL"
+          aria-label="Bluesky or Mastodon post URL"
+          autocorrect="off"
+          autocapitalize="none"
+          spellcheck="false"
+          required
+        />
+        <button type="submit" id="load-btn">
+          <span class="icon" aria-hidden="true">🌐</span>{" "}
+          <span class="label">Visualize</span>
         </button>
-      </div>
-      <div class="inspector-author-row">
-        <span id="inspector-author" class="inspector-author"></span>
-        <span id="inspector-handle" class="inspector-handle"></span>
-      </div>
-      <p id="inspector-text" class="inspector-text"></p>
-      <div class="inspector-meta">
-        <span id="inspector-metrics"></span>
-        <span id="inspector-time"></span>
-      </div>
-      <a id="inspector-link" class="inspector-link" href="#" target="_blank" rel="noopener">Open post ↗</a>
-    </aside>
+      </form>
 
-    <div class="bottom-bar" id="playback-bar">
-      <div class="controls hidden" id="playback-controls">
-        <div class="control-buttons">
-          <button type="button" id="play-pause-btn"><span aria-hidden="true">▶️</span> Play</button>
-          <button type="button" id="speed-btn" aria-label="Playback speed">1×</button>
-          <button type="button" id="tour-btn" aria-pressed="false"><span aria-hidden="true">🔄</span> Auto Tour</button>
-          <button type="button" id="reset-view-btn" aria-label="Reset camera view">
-            <span aria-hidden="true">🎯</span> Reset
+      <section class="initial-status" id="initial-status" aria-label="Getting started">
+        <p class="initial-message" id="initial-message">
+          Enter any Bluesky or Mastodon post URL to explore the thread backwards to its root and watch interactions
+          unfold in 3D.
+        </p>
+        <span class="example-label">Or try an example:</span>
+        <div class="example-buttons" aria-label="Example posts">
+          {EXAMPLE_POSTS.map((example) => <button type="button" class="example-btn" data-example-url={example.url}>
+            <span aria-hidden="true">{example.icon}</span> {example.label}
+          </button>)}
+        </div>
+      </section>
+
+      <aside id="post-inspector" class="post-inspector hidden" aria-label="Selected post details">
+        <div class="inspector-header">
+          <span id="inspector-badge" class="inspector-badge">Post</span>
+          <button type="button" id="inspector-close-btn" class="inspector-close" aria-label="Close post details">
+            ✕
           </button>
         </div>
-        <div class="timeline">
-          <input type="range" id="time-slider" min="0" max="1000" value="0" aria-label="Timeline position slider" />
-          <div class="time-display" id="time-text">0:00</div>
+        <div class="inspector-author-row">
+          <span id="inspector-author" class="inspector-author"></span>
+          <span id="inspector-handle" class="inspector-handle"></span>
         </div>
-      </div>
-
-      <div class="legend-bar hidden" id="legend-bar" aria-label="Graph legend and counters">
-        <span class="legend-item"><span class="dot dot-root" aria-hidden="true"></span> Root</span>
-        <span class="legend-item"
-          ><span class="dot dot-reply" aria-hidden="true"></span> Replies: <strong id="stat-replies">0</strong></span
-        >
-        <span class="legend-item"
-          ><span class="dot dot-quote" aria-hidden="true"></span> Quotes: <strong id="stat-quotes">0</strong></span
-        >
-        <span class="legend-item"
-          ><span class="dot dot-like" aria-hidden="true"></span> Likes: <strong id="stat-likes">0</strong></span
-        >
-        <span class="legend-item"
-          ><span class="dot dot-repost" aria-hidden="true"></span> Reposts: <strong id="stat-reposts">0</strong></span
-        >
-      </div>
-
-      <div class="status-row">
-        <span id="loading-spinner" class="spinner hidden" aria-hidden="true"></span>
-        <div id="status-message" class="status-text" role="status" aria-live="polite">
-          Drag to orbit · Shift/right-drag or WASD to pan · Scroll to zoom · Click a node to inspect
+        <p id="inspector-text" class="inspector-text"></p>
+        <div class="inspector-meta">
+          <span id="inspector-metrics"></span>
+          <span id="inspector-time"></span>
         </div>
-      </div>
+        <a id="inspector-link" class="inspector-link" href="#" target="_blank" rel="noopener noreferrer">Open post ↗</a>
+      </aside>
 
-      <footer class="app-footer">
-        <a href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/linkage" target="_blank" rel="noopener">
-          <span aria-hidden="true">🧑‍💻</span> Code
-        </a>
-        <a href="https://rowan.fyi" target="_blank" rel="noopener"> <span aria-hidden="true">🌐</span> rowan.fyi </a>
-        <a
-          href="https://bsky.app/profile/rowan.fyi"
-          target="_blank"
-          rel="noopener"
-          aria-label="Bluesky profile rowan.fyi"
-        >
-          <span aria-hidden="true">🦋</span> rowan.fyi
-        </a>
-        <a
-          href="https://mastodon.social/@rowan_m"
-          target="_blank"
-          rel="noopener"
-          aria-label="Mastodon profile rowan_m@mastodon.social"
-        >
-          <span aria-hidden="true">🦣</span> rowan_m
-        </a>
-      </footer>
+      <div class="bottom-bar" id="playback-bar">
+        <div class="controls hidden" id="playback-controls">
+          <div class="control-buttons">
+            <button type="button" id="play-pause-btn">
+              <span class="icon" aria-hidden="true">▶️</span>{" "}
+              <span class="label">Play</span>
+            </button>
+            <button type="button" id="speed-btn" aria-label="Playback speed: 1×">1×</button>
+            <button type="button" id="tour-btn" aria-pressed="false">
+              <span class="icon" aria-hidden="true">🔄</span>{" "}
+              <span class="label">Auto Tour</span>
+            </button>
+            <button type="button" id="reset-view-btn" aria-label="Reset camera view">
+              <span class="icon" aria-hidden="true">🎯</span>{" "}
+              <span class="label">Reset</span>
+            </button>
+          </div>
+          <div class="timeline">
+            <input
+              type="range"
+              id="time-slider"
+              min="0"
+              max="0"
+              value="0"
+              disabled
+              aria-label="Timeline position slider"
+            />
+            <div class="time-display" id="time-text">0:00</div>
+          </div>
+        </div>
+
+        <div class="legend-bar hidden" id="legend-bar" aria-label="Graph legend and counters">
+          <span class="legend-item"><span class="dot dot-root" aria-hidden="true"></span> Root</span>
+          <span class="legend-item"
+            ><span class="dot dot-reply" aria-hidden="true"></span> Replies: <strong id="stat-replies">0</strong></span
+          >
+          <span class="legend-item"
+            ><span class="dot dot-quote" aria-hidden="true"></span> Quotes: <strong id="stat-quotes">0</strong></span
+          >
+          <span class="legend-item"
+            ><span class="dot dot-like" aria-hidden="true"></span> Likes: <strong id="stat-likes">0</strong></span
+          >
+          <span class="legend-item"
+            ><span class="dot dot-repost" aria-hidden="true"></span> Reposts: <strong id="stat-reposts">0</strong></span
+          >
+        </div>
+
+        <div class="status-row">
+          <span id="loading-spinner" class="spinner hidden" aria-hidden="true"></span>
+          <div id="status-message" class="status-text" role="status" aria-live="polite">
+            Drag to orbit · Shift/right-drag or WASD to pan · Scroll to zoom · Click a node to inspect
+          </div>
+        </div>
+
+        <footer class="app-footer">
+          <a
+            href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/linkage"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span aria-hidden="true">🧑‍💻</span> Code
+          </a>
+          <a href="https://rowan.fyi" target="_blank" rel="noopener"> <span aria-hidden="true">🌐</span> rowan.fyi </a>
+          <a
+            href="https://bsky.app/profile/rowan.fyi"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Bluesky profile rowan.fyi"
+          >
+            <span aria-hidden="true">🦋</span> rowan.fyi
+          </a>
+          <a
+            href="https://mastodon.social/@rowan_m"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Mastodon profile rowan_m@mastodon.social"
+          >
+            <span aria-hidden="true">🦣</span> rowan_m
+          </a>
+        </footer>
+      </div>
     </div>
-  </div>
+  </main>
 
   <script>
     import { initLinkAge } from "./_app";

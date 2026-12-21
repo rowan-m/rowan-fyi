@@ -1,4 +1,4 @@
-import { createConcurrencyLimiter, isAbortError, throwIfAborted } from "./_concurrency";
+import { createConcurrencyLimiter, fetchWithTimeout, isAbortError, type ConcurrencyLimiter } from "./_concurrency";
 import { spreadInteractionTimestamps } from "./_timeline";
 import type {
   FetchLike,
@@ -9,11 +9,14 @@ import type {
   ProgressCallback,
   ThreadNode,
 } from "./_types";
+import { isSafePublicHttpsUrl } from "./_url";
 
 const MAX_BACK_HOPS = 6;
+const DEFAULT_MAX_POSTS = 250;
 const MAX_DESCENDANT_INTERACTION_FETCHES = 30;
+const MAX_CONCURRENT_REQUESTS = 4;
 
-export interface RawMastodonAccount {
+interface RawMastodonAccount {
   id: string;
   acct?: string;
   username?: string;
@@ -37,9 +40,15 @@ export interface RawMastodonStatus {
   } | null;
 }
 
-export interface RawMastodonContext {
+interface RawMastodonContext {
   ancestors: RawMastodonStatus[];
   descendants: RawMastodonStatus[];
+}
+
+interface MastodonRequestContext {
+  fetchFn: FetchLike;
+  limiter: ConcurrencyLimiter;
+  rateLimited: boolean;
 }
 
 function formatMastodonHttpError(status: number, statusText: string, domain: string): Error {
@@ -49,59 +58,153 @@ function formatMastodonHttpError(status: number, statusText: string, domain: str
   if (status === 401 || status === 403) {
     return new Error(`${domain} restricts public API access for this post (${status}).`);
   }
+  if (status === 429) {
+    return new Error(`${domain} rate limit reached (429). Please wait a moment and try again.`);
+  }
   if (status >= 500) {
     return new Error(`${domain} returned a server error (${status} ${statusText}).`);
   }
   return new Error(`Failed to load from ${domain}: ${status} ${statusText}`);
 }
 
-const BLOCK_TAGS = new Set(["br", "/p", "/div", "/li", "/blockquote", "/h1", "/h2", "/h3", "/h4", "/h5", "/h6"]);
+const BLOCK_BREAK_SELECTOR = "p, div, li, blockquote, h1, h2, h3, h4, h5, h6";
+const CLOSING_BLOCK_TAGS = new Set(["/p", "/div", "/li", "/blockquote", "/h1", "/h2", "/h3", "/h4", "/h5", "/h6"]);
+const NAMED_HTML_ENTITIES = new Map<string, string>([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+  ["nbsp", " "],
+]);
+
+function normalizeExtractedText(text: string): string {
+  return text
+    .replaceAll("\r\n", "\n")
+    .replaceAll("\r", "\n")
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function decodeHtmlEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, token: string) => {
+    const lower = token.toLowerCase();
+    if (lower.startsWith("#x")) {
+      const cp = Number.parseInt(lower.slice(2), 16);
+      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match;
+    }
+    if (lower.startsWith("#")) {
+      const cp = Number.parseInt(lower.slice(1), 10);
+      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : match;
+    }
+    return NAMED_HTML_ENTITIES.get(lower) ?? match;
+  });
+}
+
+function stripHtmlWithDomParser(html: string): string {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const body = doc.body;
+  if (!body) return "";
+
+  for (const el of body.querySelectorAll("script, style")) {
+    el.remove();
+  }
+  for (const br of body.querySelectorAll("br")) {
+    br.replaceWith("\n");
+  }
+  for (const block of body.querySelectorAll(BLOCK_BREAK_SELECTOR)) {
+    block.append("\n\n");
+  }
+
+  return normalizeExtractedText(body.textContent || "");
+}
+
+function parseTagKey(tagBuffer: string): { isClosing: boolean; tagName: string; key: string } {
+  const trimmed = tagBuffer.trim();
+  const isClosing = trimmed.startsWith("/");
+  const body = isClosing ? trimmed.slice(1).trimStart() : trimmed;
+  const tagName = body.split(/[\s/]+/)[0]?.toLowerCase() ?? "";
+  return { isClosing, tagName, key: isClosing ? `/${tagName}` : tagName };
+}
+
+interface HtmlStripState {
+  output: string;
+  hiddenContainer: "script" | "style" | null;
+}
+
+function handleTagToken(tagBuffer: string, state: HtmlStripState): void {
+  const { isClosing, tagName, key } = parseTagKey(tagBuffer);
+  if (state.hiddenContainer) {
+    if (isClosing && tagName === state.hiddenContainer) {
+      state.hiddenContainer = null;
+    }
+    return;
+  }
+  if (!isClosing && (tagName === "script" || tagName === "style")) {
+    state.hiddenContainer = tagName;
+  } else if (key === "br") {
+    state.output += "\n";
+  } else if (CLOSING_BLOCK_TAGS.has(key)) {
+    state.output += "\n\n";
+  }
+}
+
+function stripHtmlFallback(html: string): string {
+  const state: HtmlStripState = { output: "", hiddenContainer: null };
+  let inTag = false;
+  let quote: '"' | "'" | null = null;
+  let tagBuffer = "";
+
+  for (let i = 0; i < html.length; i++) {
+    const ch = html.charAt(i);
+    if (!inTag) {
+      if (ch === "<") {
+        inTag = true;
+        quote = null;
+        tagBuffer = "";
+      } else if (!state.hiddenContainer) {
+        state.output += ch;
+      }
+      continue;
+    }
+
+    if (quote) {
+      if (ch === quote) quote = null;
+      tagBuffer += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      tagBuffer += ch;
+    } else if (ch === ">") {
+      inTag = false;
+      handleTagToken(tagBuffer, state);
+    } else {
+      tagBuffer += ch;
+    }
+  }
+
+  return normalizeExtractedText(decodeHtmlEntities(state.output));
+}
 
 /**
- * Strips HTML tags and normalizes whitespace from Mastodon status content without unsafe regexes.
+ * Strips HTML tags from Mastodon status content while preserving `<br>` line breaks
+ * and `\n\n` paragraph/block boundaries, removing `<script>`/`<style>` content safely.
  */
 export function stripHtml(html: string | undefined): string {
   if (!html) return "";
   if (typeof DOMParser !== "undefined") {
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    return (doc.body.textContent || "").trim();
+    return stripHtmlWithDomParser(html);
   }
-
-  let output = "";
-  let inTag = false;
-  let tagBuffer = "";
-  for (let i = 0; i < html.length; i++) {
-    const ch = html.charAt(i);
-    if (ch === "<") {
-      inTag = true;
-      tagBuffer = "";
-    } else if (ch === ">") {
-      inTag = false;
-      const trimmed = tagBuffer.trim();
-      const isClosing = trimmed.startsWith("/");
-      const body = isClosing ? trimmed.slice(1).trimStart() : trimmed;
-      const tagName = body.split(/[\s/]+/)[0]?.toLowerCase() ?? "";
-      const key = isClosing ? `/${tagName}` : tagName;
-      if (BLOCK_TAGS.has(key)) {
-        output += " ";
-      }
-    } else if (inTag) {
-      tagBuffer += ch;
-    } else {
-      output += ch;
-    }
-  }
-  return output.replace(/\s+/g, " ").trim();
+  return stripHtmlFallback(html);
 }
 
 function getStatusUri(status: RawMastodonStatus, domain: string): string {
   return status.uri || `https://${domain}/@${status.account?.acct || "user"}/${status.id}`;
 }
 
-/**
- * Extracts an embedded quoted status from Mastodon 4.5+ status payloads if present.
- */
-export function extractMastodonQuotedStatus(status: RawMastodonStatus): RawMastodonStatus | undefined {
+function extractMastodonQuotedStatus(status: RawMastodonStatus): RawMastodonStatus | undefined {
   const quoted = status.quote?.quoted_status;
   if (quoted?.id) {
     return quoted;
@@ -109,33 +212,29 @@ export function extractMastodonQuotedStatus(status: RawMastodonStatus): RawMasto
   return undefined;
 }
 
-/**
- * Normalizes a Mastodon status payload into the shared NormalizedPost model.
- */
-export function normalizeMastodonStatus(status: RawMastodonStatus, domain: string): NormalizedPost {
+function normalizeMastodonStatus(status: RawMastodonStatus, domain: string): NormalizedPost {
   const rawAcct = status.account?.acct;
   const handle = rawAcct?.includes("@") ? rawAcct : `${rawAcct || "user"}@${domain}`;
   const uri = getStatusUri(status, domain);
   const webUrl = status.url || uri;
   const quotedStatus = extractMastodonQuotedStatus(status);
+  const rawAvatar = status.account?.avatar;
 
   return {
     uri,
-    id: status.id,
     webUrl,
     createdAt: status.created_at,
     text: stripHtml(status.content),
     author: {
       handle,
       displayName: status.account?.display_name || status.account?.username || "Mastodon User",
-      avatar: status.account?.avatar,
+      avatar: isSafePublicHttpsUrl(rawAvatar) ? rawAvatar.trim() : undefined,
     },
     likeCount: status.favourites_count ?? 0,
     repostCount: status.reblogs_count ?? 0,
     quoteCount: quotedStatus ? 1 : 0,
     replyCount: status.replies_count ?? 0,
     platform: "mastodon",
-    quotedUri: quotedStatus ? getStatusUri(quotedStatus, domain) : undefined,
   };
 }
 
@@ -152,13 +251,15 @@ function createsCycle(childId: string, parentId: string, parentById: Map<string,
 }
 
 /**
- * Builds a cycle-safe ThreadNode hierarchy rooted at `rootStatus` from a flat list of Mastodon statuses.
+ * Builds cycle-safe ThreadNode hierarchies rooted at `rootStatus` (first) plus any quoting
+ * root statuses in `quoteRootIds` so replies to a quoting status stay parented under that
+ * quote and `buildGraphData()` walks its interactions.
  */
 export function buildMastodonThreadTree(
   rootStatus: RawMastodonStatus,
   allStatuses: RawMastodonStatus[],
   domain: string,
-  excludedIds: Set<string> = new Set(),
+  quoteRootIds: Set<string> = new Set(),
 ): ThreadNode[] {
   const nodesMap = new Map<string, ThreadNode>();
   const rawById = new Map<string, RawMastodonStatus>();
@@ -168,16 +269,25 @@ export function buildMastodonThreadTree(
   rawById.set(rootStatus.id, rootStatus);
 
   for (const status of allStatuses) {
-    if (status.id === rootStatus.id || excludedIds.has(status.id)) continue;
-    if (!nodesMap.has(status.id)) {
-      nodesMap.set(status.id, { post: normalizeMastodonStatus(status, domain), replies: [] });
-      rawById.set(status.id, status);
+    if (status.id === rootStatus.id || nodesMap.has(status.id)) continue;
+    nodesMap.set(status.id, { post: normalizeMastodonStatus(status, domain), replies: [] });
+    rawById.set(status.id, status);
+  }
+
+  const rootIds = new Set<string>([rootStatus.id]);
+  const rootNodes: ThreadNode[] = [rootNode];
+  for (const quoteId of quoteRootIds) {
+    if (quoteId === rootStatus.id) continue;
+    const quoteNode = nodesMap.get(quoteId);
+    if (quoteNode) {
+      rootIds.add(quoteId);
+      rootNodes.push(quoteNode);
     }
   }
 
   const parentById = new Map<string, string>();
   for (const [id, status] of rawById) {
-    if (id === rootStatus.id) continue;
+    if (rootIds.has(id)) continue;
     const node = nodesMap.get(id);
     if (!node) continue;
 
@@ -191,78 +301,114 @@ export function buildMastodonThreadTree(
     }
   }
 
-  return [rootNode];
+  return rootNodes;
 }
 
 const defaultFetch: FetchLike = (input, init) => globalThis.fetch(input, init);
 
-/**
- * HTTP client for public Mastodon v1 status & context endpoints.
- */
-export class MastodonClient {
-  private readonly fetchFn: FetchLike;
+async function mastodonFetch(ctx: MastodonRequestContext, url: string, signal?: AbortSignal): Promise<Response> {
+  return ctx.limiter(() => fetchWithTimeout(ctx.fetchFn, url, signal), signal);
+}
 
-  constructor(fetchFn: FetchLike = defaultFetch) {
-    this.fetchFn = (input, init) => fetchFn(input, init);
+async function fetchStatus(
+  ctx: MastodonRequestContext,
+  domain: string,
+  statusId: string,
+  signal?: AbortSignal,
+): Promise<RawMastodonStatus> {
+  signal?.throwIfAborted();
+  const url = `https://${domain}/api/v1/statuses/${encodeURIComponent(statusId)}`;
+  let resp: Response;
+  try {
+    resp = await mastodonFetch(ctx, url, signal);
+  } catch (err) {
+    if (isAbortError(err)) throw err;
+    throw new Error(`Unable to reach ${domain}. Check the domain or instance CORS policy.`, { cause: err });
   }
-
-  async getStatus(domain: string, statusId: string, signal?: AbortSignal): Promise<RawMastodonStatus> {
-    throwIfAborted(signal);
-    const url = `https://${domain}/api/v1/statuses/${encodeURIComponent(statusId)}`;
-    let resp: Response;
-    try {
-      resp = await this.fetchFn(url, { signal });
-    } catch (err) {
-      if (isAbortError(err)) throw err;
-      throw new Error(`Unable to reach ${domain}. Check the domain or instance CORS policy.`, { cause: err });
-    }
-    if (!resp.ok) {
-      throw formatMastodonHttpError(resp.status, resp.statusText, domain);
-    }
-    return (await resp.json()) as RawMastodonStatus;
+  if (resp.status === 429) {
+    ctx.rateLimited = true;
   }
-
-  async getContext(domain: string, statusId: string, signal?: AbortSignal): Promise<RawMastodonContext> {
-    throwIfAborted(signal);
-    const url = `https://${domain}/api/v1/statuses/${encodeURIComponent(statusId)}/context`;
-    const resp = await this.fetchFn(url, { signal });
-    if (!resp.ok) {
-      throw formatMastodonHttpError(resp.status, resp.statusText, domain);
-    }
-    const data = (await resp.json()) as Partial<RawMastodonContext> | null;
-    return {
-      ancestors: Array.isArray(data?.ancestors) ? data.ancestors : [],
-      descendants: Array.isArray(data?.descendants) ? data.descendants : [],
-    };
+  if (!resp.ok) {
+    throw formatMastodonHttpError(resp.status, resp.statusText, domain);
   }
+  return (await resp.json()) as RawMastodonStatus;
+}
 
-  async getInteractions(
-    domain: string,
-    statusId: string,
-    signal?: AbortSignal,
-  ): Promise<{ favourites: RawMastodonAccount[]; reblogs: RawMastodonAccount[] }> {
-    const fetchEndpoint = async (endpoint: "favourited_by" | "reblogged_by"): Promise<RawMastodonAccount[]> => {
-      throwIfAborted(signal);
-      try {
-        const url = `https://${domain}/api/v1/statuses/${encodeURIComponent(statusId)}/${endpoint}?limit=80`;
-        const resp = await this.fetchFn(url, { signal });
-        if (!resp.ok) return [];
-        const data = await resp.json();
-        return Array.isArray(data) ? (data as RawMastodonAccount[]) : [];
-      } catch (err) {
-        if (isAbortError(err)) throw err;
-        return [];
-      }
-    };
+async function fetchContext(
+  ctx: MastodonRequestContext,
+  domain: string,
+  statusId: string,
+  signal?: AbortSignal,
+): Promise<RawMastodonContext> {
+  signal?.throwIfAborted();
+  const url = `https://${domain}/api/v1/statuses/${encodeURIComponent(statusId)}/context`;
+  const resp = await mastodonFetch(ctx, url, signal);
+  if (resp.status === 429) {
+    ctx.rateLimited = true;
+  }
+  if (!resp.ok) {
+    throw formatMastodonHttpError(resp.status, resp.statusText, domain);
+  }
+  const data = (await resp.json()) as Partial<RawMastodonContext> | null;
+  return {
+    ancestors: Array.isArray(data?.ancestors) ? data.ancestors : [],
+    descendants: Array.isArray(data?.descendants) ? data.descendants : [],
+  };
+}
 
-    const [favourites, reblogs] = await Promise.all([fetchEndpoint("favourited_by"), fetchEndpoint("reblogged_by")]);
-
-    return { favourites, reblogs };
+async function fetchStatusInteractionEndpoint(
+  ctx: MastodonRequestContext,
+  domain: string,
+  statusId: string,
+  endpoint: "favourited_by" | "reblogged_by",
+  expectedCount: number,
+  signal?: AbortSignal,
+): Promise<RawMastodonAccount[]> {
+  if (expectedCount <= 0 || ctx.rateLimited) return [];
+  signal?.throwIfAborted();
+  try {
+    const url = `https://${domain}/api/v1/statuses/${encodeURIComponent(statusId)}/${endpoint}?limit=80`;
+    const resp = await mastodonFetch(ctx, url, signal);
+    if (resp.status === 429) {
+      ctx.rateLimited = true;
+      return [];
+    }
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    return Array.isArray(data) ? (data as RawMastodonAccount[]) : [];
+  } catch (err) {
+    if (isAbortError(err)) throw err;
+    return [];
   }
 }
 
-function mergeStatuses(target: Map<string, RawMastodonStatus>, statuses: RawMastodonStatus[]): void {
+function addProtectedStatus(
+  target: Map<string, RawMastodonStatus>,
+  status: RawMastodonStatus,
+  protectedIds: Set<string>,
+  maxPosts: number,
+): void {
+  protectedIds.add(status.id);
+  if (target.has(status.id)) return;
+  if (target.size >= maxPosts) {
+    // Evict an unprotected descendant so the backward chain and root are never dropped
+    const keys = Array.from(target.keys());
+    for (let i = keys.length - 1; i >= 0; i--) {
+      const candidate = keys.at(i);
+      if (candidate && !protectedIds.has(candidate)) {
+        target.delete(candidate);
+        break;
+      }
+    }
+  }
+  if (target.size < maxPosts) {
+    target.set(status.id, status);
+  }
+}
+
+function mergeStatuses(target: Map<string, RawMastodonStatus>, statuses: RawMastodonStatus[], maxPosts: number): void {
   for (const status of statuses) {
+    if (target.size >= maxPosts) break;
     if (status?.id && !target.has(status.id)) {
       target.set(status.id, status);
     }
@@ -303,20 +449,24 @@ function computeMaxReplyIso(rootStatus: RawMastodonStatus, statuses: RawMastodon
 }
 
 async function fetchParentRoot(
-  client: MastodonClient,
+  ctx: MastodonRequestContext,
   domain: string,
   parentId: string,
   statusesById: Map<string, RawMastodonStatus>,
+  protectedIds: Set<string>,
+  maxPosts: number,
   signal: AbortSignal | undefined,
   onProgress?: ProgressCallback,
 ): Promise<RawMastodonStatus | null> {
   try {
     onProgress?.("Walking reply chain to root post…");
-    const parentStatus = statusesById.get(parentId) ?? (await client.getStatus(domain, parentId, signal));
-    statusesById.set(parentStatus.id, parentStatus);
-    const parentContext = await client.getContext(domain, parentStatus.id, signal);
-    mergeStatuses(statusesById, parentContext.ancestors);
-    mergeStatuses(statusesById, parentContext.descendants);
+    const parentStatus = statusesById.get(parentId) ?? (await fetchStatus(ctx, domain, parentId, signal));
+    addProtectedStatus(statusesById, parentStatus, protectedIds, maxPosts);
+    const parentContext = await fetchContext(ctx, domain, parentStatus.id, signal);
+    for (const ancestor of parentContext.ancestors) {
+      addProtectedStatus(statusesById, ancestor, protectedIds, maxPosts);
+    }
+    mergeStatuses(statusesById, parentContext.descendants, maxPosts);
     return parentContext.ancestors.length > 0
       ? findTopmostAncestor(parentContext.ancestors[0], statusesById)
       : findTopmostAncestor(parentStatus, statusesById);
@@ -327,19 +477,23 @@ async function fetchParentRoot(
 }
 
 async function walkMastodonBackward(
-  client: MastodonClient,
+  ctx: MastodonRequestContext,
   domain: string,
   selectedStatus: RawMastodonStatus,
   statusesById: Map<string, RawMastodonStatus>,
+  protectedIds: Set<string>,
   quoteLinks: Map<string, RawMastodonStatus[]>,
-  quotedIds: Set<string>,
+  quoteRootIds: Set<string>,
+  maxPosts: number,
   signal: AbortSignal | undefined,
   onProgress?: ProgressCallback,
 ): Promise<RawMastodonStatus> {
   onProgress?.("Finding root post…");
-  const initialContext = await client.getContext(domain, selectedStatus.id, signal);
-  mergeStatuses(statusesById, initialContext.ancestors);
-  mergeStatuses(statusesById, initialContext.descendants);
+  const initialContext = await fetchContext(ctx, domain, selectedStatus.id, signal);
+  for (const ancestor of initialContext.ancestors) {
+    addProtectedStatus(statusesById, ancestor, protectedIds, maxPosts);
+  }
+  mergeStatuses(statusesById, initialContext.descendants, maxPosts);
 
   let rootStatus =
     initialContext.ancestors.length > 0
@@ -348,11 +502,20 @@ async function walkMastodonBackward(
 
   const visitedBack = new Set<string>([rootStatus.id]);
   for (let hop = 0; hop < MAX_BACK_HOPS; hop++) {
-    throwIfAborted(signal);
+    signal?.throwIfAborted();
     const parentId = rootStatus.in_reply_to_id;
     if (parentId && !visitedBack.has(parentId)) {
       visitedBack.add(parentId);
-      const nextRoot = await fetchParentRoot(client, domain, parentId, statusesById, signal, onProgress);
+      const nextRoot = await fetchParentRoot(
+        ctx,
+        domain,
+        parentId,
+        statusesById,
+        protectedIds,
+        maxPosts,
+        signal,
+        onProgress,
+      );
       if (nextRoot) {
         rootStatus = nextRoot;
         visitedBack.add(rootStatus.id);
@@ -366,8 +529,9 @@ async function walkMastodonBackward(
       const qList = quoteLinks.get(quotedStatus.id) ?? [];
       qList.push(rootStatus);
       quoteLinks.set(quotedStatus.id, qList);
-      quotedIds.add(rootStatus.id);
-      statusesById.set(quotedStatus.id, quotedStatus);
+      quoteRootIds.add(rootStatus.id);
+      protectedIds.add(rootStatus.id);
+      addProtectedStatus(statusesById, quotedStatus, protectedIds, maxPosts);
       rootStatus = quotedStatus;
       continue;
     }
@@ -378,9 +542,11 @@ async function walkMastodonBackward(
   if (rootStatus.id !== selectedStatus.id) {
     onProgress?.("Fetching full thread from root post…");
     try {
-      const rootContext = await client.getContext(domain, rootStatus.id, signal);
-      mergeStatuses(statusesById, rootContext.ancestors);
-      mergeStatuses(statusesById, rootContext.descendants);
+      const rootContext = await fetchContext(ctx, domain, rootStatus.id, signal);
+      for (const ancestor of rootContext.ancestors) {
+        addProtectedStatus(statusesById, ancestor, protectedIds, maxPosts);
+      }
+      mergeStatuses(statusesById, rootContext.descendants, maxPosts);
     } catch (err) {
       if (isAbortError(err)) throw err;
     }
@@ -390,7 +556,7 @@ async function walkMastodonBackward(
 }
 
 async function fetchMastodonInteractions(
-  client: MastodonClient,
+  ctx: MastodonRequestContext,
   domain: string,
   rootStatus: RawMastodonStatus,
   allStatuses: RawMastodonStatus[],
@@ -410,58 +576,66 @@ async function fetchMastodonInteractions(
     )
     .slice(0, MAX_DESCENDANT_INTERACTION_FETCHES);
 
-  const interactionTargets = [rootStatus, ...engagingDescendants];
-  const limiter = createConcurrencyLimiter(4);
+  const interactionTargets = [rootStatus, ...engagingDescendants].filter(
+    (s) => (s.favourites_count || 0) + (s.reblogs_count || 0) > 0,
+  );
   let completed = 0;
 
   await Promise.all(
-    interactionTargets.map((status) =>
-      limiter(async () => {
-        throwIfAborted(signal);
-        const statusUri = getStatusUri(status, domain);
-        const { favourites, reblogs } = await client.getInteractions(domain, status.id, signal);
-        completed++;
-        if (completed === 1 || completed % 5 === 0) {
-          onProgress?.(`Fetching Mastodon interactions (${completed}/${interactionTargets.length})…`);
-        }
+    interactionTargets.map(async (status) => {
+      signal?.throwIfAborted();
+      if (ctx.rateLimited) return;
+      const statusUri = getStatusUri(status, domain);
+      const [favourites, reblogs] = await Promise.all([
+        fetchStatusInteractionEndpoint(ctx, domain, status.id, "favourited_by", status.favourites_count ?? 0, signal),
+        fetchStatusInteractionEndpoint(ctx, domain, status.id, "reblogged_by", status.reblogs_count ?? 0, signal),
+      ]);
+      completed++;
+      if (completed === 1 || completed % 5 === 0) {
+        onProgress?.(`Fetching Mastodon interactions (${completed}/${interactionTargets.length})…`);
+      }
 
-        const fallbackMs = (Date.parse(status.created_at) || Date.now()) + 2 * 3600 * 1000;
-        const endIso =
-          status.id === rootStatus.id
-            ? maxReplyTimeIso
-            : new Date(Math.max(Date.parse(maxReplyTimeIso), fallbackMs)).toISOString();
+      const parsedCreated = Date.parse(status.created_at);
+      const fallbackMs = (Number.isNaN(parsedCreated) ? Date.now() : parsedCreated) + 2 * 3600 * 1000;
+      const endIso =
+        status.id === rootStatus.id
+          ? maxReplyTimeIso
+          : new Date(Math.max(Date.parse(maxReplyTimeIso), fallbackMs)).toISOString();
 
-        const spreadLikes = spreadInteractionTimestamps(
-          favourites.map((acc) => ({ id: acc.id, createdAt: null })),
-          status.created_at,
-          endIso,
-        );
-        const spreadReposts = spreadInteractionTimestamps(
-          reblogs.map((acc) => ({ id: acc.id, createdAt: null })),
-          status.created_at,
-          endIso,
-        );
-        const quotes = (quoteLinks.get(status.id) ?? []).map((q) => normalizeMastodonStatus(q, domain));
+      const spreadLikes = spreadInteractionTimestamps(
+        favourites.map((acc) => ({ id: acc.id, createdAt: null })),
+        status.created_at,
+        endIso,
+      );
+      const spreadReposts = spreadInteractionTimestamps(
+        reblogs.map((acc) => ({ id: acc.id, createdAt: null })),
+        status.created_at,
+        endIso,
+      );
+      const quotes = (quoteLinks.get(status.id) ?? []).map((q) => normalizeMastodonStatus(q, domain));
 
-        interactionMap.set(statusUri, {
-          quotes,
-          likes: spreadLikes,
-          reposts: spreadReposts,
-        });
-      }, signal),
-    ),
+      interactionMap.set(statusUri, {
+        quotes,
+        likes: spreadLikes,
+        reposts: spreadReposts,
+      });
+    }),
   );
 
   for (const [parentId, quotingStatuses] of quoteLinks) {
     const parentStatus = statusesById.get(parentId);
     if (!parentStatus) continue;
     const parentUri = getStatusUri(parentStatus, domain);
-    if (!interactionMap.has(parentUri)) {
+    const normalizedQuotes = quotingStatuses.map((q) => normalizeMastodonStatus(q, domain));
+    const existing = interactionMap.get(parentUri);
+    if (!existing) {
       interactionMap.set(parentUri, {
-        quotes: quotingStatuses.map((q) => normalizeMastodonStatus(q, domain)),
+        quotes: normalizedQuotes,
         likes: [],
         reposts: [],
       });
+    } else if (existing.quotes.length === 0) {
+      existing.quotes = normalizedQuotes;
     }
   }
 
@@ -471,7 +645,7 @@ async function fetchMastodonInteractions(
 /**
  * Loads a Mastodon interaction graph starting from any status URL, walking backwards
  * through `ancestors` / `in_reply_to_id` (and quote links where supported) to find
- * the root post, then loading the full forward tree and interactions.
+ * the root post, then loading the full forward tree and interactions up to `maxPosts`.
  */
 export async function loadMastodonGraph(
   parsed: ParsedMastodonUrl,
@@ -479,32 +653,40 @@ export async function loadMastodonGraph(
     signal?: AbortSignal;
     onProgress?: ProgressCallback;
     fetchFn?: FetchLike;
+    maxPosts?: number;
   } = {},
 ): Promise<GraphLoadResult> {
-  const { signal, onProgress, fetchFn = defaultFetch } = options;
+  const { signal, onProgress, fetchFn = defaultFetch, maxPosts = DEFAULT_MAX_POSTS } = options;
   const { domain, statusId } = parsed;
-  const client = new MastodonClient(fetchFn);
+  const ctx: MastodonRequestContext = {
+    fetchFn: (input, init) => fetchFn(input, init),
+    limiter: createConcurrencyLimiter(MAX_CONCURRENT_REQUESTS),
+    rateLimited: false,
+  };
 
   onProgress?.(`Fetching post from ${domain}…`);
-  const selectedStatus = await client.getStatus(domain, statusId, signal);
+  const selectedStatus = await fetchStatus(ctx, domain, statusId, signal);
   const statusesById = new Map<string, RawMastodonStatus>([[selectedStatus.id, selectedStatus]]);
+  const protectedIds = new Set<string>([selectedStatus.id]);
   const quoteLinks = new Map<string, RawMastodonStatus[]>();
-  const quotedIds = new Set<string>();
+  const quoteRootIds = new Set<string>();
 
   const rootStatus = await walkMastodonBackward(
-    client,
+    ctx,
     domain,
     selectedStatus,
     statusesById,
+    protectedIds,
     quoteLinks,
-    quotedIds,
+    quoteRootIds,
+    maxPosts,
     signal,
     onProgress,
   );
 
   const allStatuses = Array.from(statusesById.values());
   const interactionMap = await fetchMastodonInteractions(
-    client,
+    ctx,
     domain,
     rootStatus,
     allStatuses,
@@ -514,7 +696,7 @@ export async function loadMastodonGraph(
     onProgress,
   );
 
-  const threads = buildMastodonThreadTree(rootStatus, allStatuses, domain, quotedIds);
+  const threads = buildMastodonThreadTree(rootStatus, allStatuses, domain, quoteRootIds);
   const rootUri = getStatusUri(rootStatus, domain);
   const selectedUri = getStatusUri(selectedStatus, domain);
 

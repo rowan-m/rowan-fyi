@@ -3,8 +3,8 @@ import { isAbortError } from "./_concurrency";
 import { loadMastodonGraph } from "./_mastodon";
 import { buildGraphData, EventTimeline, InteractionNetwork } from "./_timeline";
 import type { GraphLoadResult, NetworkNode } from "./_types";
-import { isSafeHttpUrl, parsePostUrl } from "./_url";
-import { Visualizer, WebGLUnavailableError } from "./_visualizer";
+import { getUrlHostname, isSafeHttpUrl, parsePostUrl } from "./_url";
+import type { Visualizer } from "./_visualizer";
 
 const SPEED_OPTIONS = [1, 2, 0.5] as const;
 
@@ -26,45 +26,112 @@ function getRequiredElement<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
+function getRequiredChild<T extends HTMLElement>(parent: HTMLElement, selector: string): T {
+  const el = parent.querySelector<T>(selector);
+  if (!el) {
+    throw new Error(`Missing required child element "${selector}" inside #${parent.id}`);
+  }
+  return el;
+}
+
+interface DomRefs {
+  canvasContainer: HTMLElement;
+  urlForm: HTMLFormElement;
+  urlInput: HTMLInputElement;
+  loadBtn: HTMLButtonElement;
+  loadBtnIcon: HTMLElement;
+  loadBtnLabel: HTMLElement;
+  exampleButtons: HTMLButtonElement[];
+  playbackControls: HTMLElement;
+  legendBar: HTMLElement;
+  playPauseBtn: HTMLButtonElement;
+  playPauseIcon: HTMLElement;
+  playPauseLabel: HTMLElement;
+  tourBtn: HTMLButtonElement;
+  resetViewBtn: HTMLButtonElement;
+  speedBtn: HTMLButtonElement;
+  timeSlider: HTMLInputElement;
+  timeText: HTMLElement;
+  statusMessage: HTMLElement;
+  loadingSpinner: HTMLElement;
+  initialStatus: HTMLElement;
+  inspector: HTMLElement;
+  inspectorBadge: HTMLElement;
+  inspectorAuthor: HTMLElement;
+  inspectorHandle: HTMLElement;
+  inspectorTime: HTMLElement;
+  inspectorText: HTMLElement;
+  inspectorMetrics: HTMLElement;
+  inspectorLink: HTMLAnchorElement;
+  inspectorCloseBtn: HTMLButtonElement;
+  statReplies: HTMLElement;
+  statQuotes: HTMLElement;
+  statLikes: HTMLElement;
+  statReposts: HTMLElement;
+}
+
+function getDomRefs(): DomRefs {
+  const loadBtn = getRequiredElement<HTMLButtonElement>("load-btn");
+  const playPauseBtn = getRequiredElement<HTMLButtonElement>("play-pause-btn");
+
+  return {
+    canvasContainer: getRequiredElement<HTMLElement>("canvas-container"),
+    urlForm: getRequiredElement<HTMLFormElement>("url-form"),
+    urlInput: getRequiredElement<HTMLInputElement>("post-url"),
+    loadBtn,
+    loadBtnIcon: getRequiredChild<HTMLElement>(loadBtn, ".icon"),
+    loadBtnLabel: getRequiredChild<HTMLElement>(loadBtn, ".label"),
+    exampleButtons: Array.from(document.querySelectorAll<HTMLButtonElement>("[data-example-url]")),
+    playbackControls: getRequiredElement<HTMLElement>("playback-controls"),
+    legendBar: getRequiredElement<HTMLElement>("legend-bar"),
+    playPauseBtn,
+    playPauseIcon: getRequiredChild<HTMLElement>(playPauseBtn, ".icon"),
+    playPauseLabel: getRequiredChild<HTMLElement>(playPauseBtn, ".label"),
+    tourBtn: getRequiredElement<HTMLButtonElement>("tour-btn"),
+    resetViewBtn: getRequiredElement<HTMLButtonElement>("reset-view-btn"),
+    speedBtn: getRequiredElement<HTMLButtonElement>("speed-btn"),
+    timeSlider: getRequiredElement<HTMLInputElement>("time-slider"),
+    timeText: getRequiredElement<HTMLElement>("time-text"),
+    statusMessage: getRequiredElement<HTMLElement>("status-message"),
+    loadingSpinner: getRequiredElement<HTMLElement>("loading-spinner"),
+    initialStatus: getRequiredElement<HTMLElement>("initial-status"),
+    inspector: getRequiredElement<HTMLElement>("post-inspector"),
+    inspectorBadge: getRequiredElement<HTMLElement>("inspector-badge"),
+    inspectorAuthor: getRequiredElement<HTMLElement>("inspector-author"),
+    inspectorHandle: getRequiredElement<HTMLElement>("inspector-handle"),
+    inspectorTime: getRequiredElement<HTMLElement>("inspector-time"),
+    inspectorText: getRequiredElement<HTMLElement>("inspector-text"),
+    inspectorMetrics: getRequiredElement<HTMLElement>("inspector-metrics"),
+    inspectorLink: getRequiredElement<HTMLAnchorElement>("inspector-link"),
+    inspectorCloseBtn: getRequiredElement<HTMLButtonElement>("inspector-close-btn"),
+    statReplies: getRequiredElement<HTMLElement>("stat-replies"),
+    statQuotes: getRequiredElement<HTMLElement>("stat-quotes"),
+    statLikes: getRequiredElement<HTMLElement>("stat-likes"),
+    statReposts: getRequiredElement<HTMLElement>("stat-reposts"),
+  };
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  const el = (target instanceof Element ? target : document.activeElement) as HTMLElement | null;
+  if (!el) return false;
+  const tag = el.tagName;
+  return (
+    tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || tag === "A" || el.isContentEditable
+  );
+}
+
 /**
  * Coordinates URL input, bidirectional Bluesky/Mastodon loading,
- * timeline playback, post inspection, and 3D graph visualization.
+ * lazy 3D visualizer initialization, timeline playback, and post inspection.
  */
-export class AppController {
-  private readonly urlForm: HTMLFormElement;
-  private readonly urlInput: HTMLInputElement;
-  private readonly loadBtn: HTMLButtonElement;
-  private readonly playbackBar: HTMLElement;
-  private readonly playbackControls: HTMLElement;
-  private readonly legendBar: HTMLElement;
-  private readonly playPauseBtn: HTMLButtonElement;
-  private readonly tourBtn: HTMLButtonElement;
-  private readonly resetViewBtn: HTMLButtonElement;
-  private readonly speedBtn: HTMLButtonElement;
-  private readonly timeSlider: HTMLInputElement;
-  private readonly timeText: HTMLElement;
-  private readonly statusMessage: HTMLElement;
-  private readonly loadingSpinner: HTMLElement;
-  private readonly initialStatus: HTMLElement;
-  private readonly initialMessage: HTMLElement;
+class AppController {
+  private readonly dom: DomRefs;
+  private readonly reducedMotionQuery: MediaQueryList;
+  private prefersReducedMotion: boolean;
 
-  private readonly inspector: HTMLElement;
-  private readonly inspectorBadge: HTMLElement;
-  private readonly inspectorAuthor: HTMLElement;
-  private readonly inspectorHandle: HTMLElement;
-  private readonly inspectorTime: HTMLElement;
-  private readonly inspectorText: HTMLElement;
-  private readonly inspectorMetrics: HTMLElement;
-  private readonly inspectorLink: HTMLAnchorElement;
-  private readonly inspectorCloseBtn: HTMLButtonElement;
-
-  private readonly statReplies: HTMLElement;
-  private readonly statQuotes: HTMLElement;
-  private readonly statLikes: HTMLElement;
-  private readonly statReposts: HTMLElement;
-
-  private readonly visualizer: Visualizer | null = null;
-  private readonly prefersReducedMotion: boolean;
+  private visualizer: Visualizer | null = null;
+  private visualizerPromise: Promise<Visualizer | null> | null = null;
+  private webglUnavailableMessage: string | null = null;
 
   private timeline = new EventTimeline();
   private network = new InteractionNetwork();
@@ -74,61 +141,30 @@ export class AppController {
   private playbackRafId: number | null = null;
   private currentStep = 0;
   private lastAppliedStep = -1;
-  private visibleNodeIds = new Set<string>();
+  private readonly visibleNodeIds = new Set<string>();
   private liveCounts = { replies: 0, quotes: 0, likes: 0, reposts: 0 };
   private playbackStartTime = 0;
   private speedIndex = 0;
+  private previouslyFocusedElement: HTMLElement | null = null;
+  private disposed = false;
+
+  private readonly boundKeydownHandler: (e: KeyboardEvent) => void;
+  private readonly boundPagehideHandler: () => void;
+  private readonly boundReducedMotionChange: (e: MediaQueryListEvent) => void;
 
   constructor() {
-    this.urlForm = getRequiredElement<HTMLFormElement>("url-form");
-    this.urlInput = getRequiredElement<HTMLInputElement>("post-url");
-    this.loadBtn = getRequiredElement<HTMLButtonElement>("load-btn");
-    this.playbackBar = getRequiredElement<HTMLElement>("playback-bar");
-    this.playbackControls = getRequiredElement<HTMLElement>("playback-controls");
-    this.legendBar = getRequiredElement<HTMLElement>("legend-bar");
-    this.playPauseBtn = getRequiredElement<HTMLButtonElement>("play-pause-btn");
-    this.tourBtn = getRequiredElement<HTMLButtonElement>("tour-btn");
-    this.resetViewBtn = getRequiredElement<HTMLButtonElement>("reset-view-btn");
-    this.speedBtn = getRequiredElement<HTMLButtonElement>("speed-btn");
-    this.timeSlider = getRequiredElement<HTMLInputElement>("time-slider");
-    this.timeText = getRequiredElement<HTMLElement>("time-text");
-    this.statusMessage = getRequiredElement<HTMLElement>("status-message");
-    this.loadingSpinner = getRequiredElement<HTMLElement>("loading-spinner");
-    this.initialStatus = getRequiredElement<HTMLElement>("initial-status");
-    this.initialMessage = getRequiredElement<HTMLElement>("initial-message");
+    this.dom = getDomRefs();
+    this.reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    this.prefersReducedMotion = this.reducedMotionQuery.matches;
 
-    this.inspector = getRequiredElement<HTMLElement>("post-inspector");
-    this.inspectorBadge = getRequiredElement<HTMLElement>("inspector-badge");
-    this.inspectorAuthor = getRequiredElement<HTMLElement>("inspector-author");
-    this.inspectorHandle = getRequiredElement<HTMLElement>("inspector-handle");
-    this.inspectorTime = getRequiredElement<HTMLElement>("inspector-time");
-    this.inspectorText = getRequiredElement<HTMLElement>("inspector-text");
-    this.inspectorMetrics = getRequiredElement<HTMLElement>("inspector-metrics");
-    this.inspectorLink = getRequiredElement<HTMLAnchorElement>("inspector-link");
-    this.inspectorCloseBtn = getRequiredElement<HTMLButtonElement>("inspector-close-btn");
-
-    this.statReplies = getRequiredElement<HTMLElement>("stat-replies");
-    this.statQuotes = getRequiredElement<HTMLElement>("stat-quotes");
-    this.statLikes = getRequiredElement<HTMLElement>("stat-likes");
-    this.statReposts = getRequiredElement<HTMLElement>("stat-reposts");
-
-    this.prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    try {
-      const container = getRequiredElement<HTMLElement>("canvas-container");
-      this.visualizer = new Visualizer(container);
-      this.visualizer.onTourChange = (enabled) => this.updateTourBtn(enabled);
-      this.visualizer.onNodeSelect = (nodeId) => this.inspectNode(nodeId);
-      this.visualizer.start();
-    } catch (err) {
-      if (err instanceof WebGLUnavailableError) {
-        this.setStatus(err.message, false, true);
-        this.initialMessage.textContent = err.message;
-        this.loadBtn.disabled = true;
-      } else {
-        throw err;
+    this.boundKeydownHandler = (e) => this.handleKeydown(e);
+    this.boundPagehideHandler = () => this.dispose();
+    this.boundReducedMotionChange = (e) => {
+      this.prefersReducedMotion = e.matches;
+      if (this.prefersReducedMotion) {
+        this.visualizer?.stopAutoTour();
       }
-    }
+    };
 
     this.setupEventListeners();
     this.updateTourBtn(false);
@@ -137,7 +173,7 @@ export class AppController {
   }
 
   private setupEventListeners(): void {
-    this.urlForm.addEventListener("submit", (e) => {
+    this.dom.urlForm.addEventListener("submit", (e) => {
       e.preventDefault();
       if (this.activeAbortController) {
         this.cancelActiveLoad();
@@ -146,35 +182,102 @@ export class AppController {
       }
     });
 
-    for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-example-url]")) {
+    // When loading, #load-btn switches to type="button" so Cancel bypasses HTML5 URL validation
+    this.dom.loadBtn.addEventListener("click", () => {
+      if (this.activeAbortController) {
+        this.cancelActiveLoad();
+      }
+    });
+
+    for (const btn of this.dom.exampleButtons) {
       btn.addEventListener("click", () => {
         const exampleUrl = btn.dataset.exampleUrl;
         if (!exampleUrl) return;
-        this.urlInput.value = exampleUrl;
+        this.dom.urlInput.value = exampleUrl;
         void this.loadFromInput();
       });
     }
 
-    this.playPauseBtn.addEventListener("click", () => this.togglePlayback());
-    this.tourBtn.addEventListener("click", () => this.toggleTour());
-    this.resetViewBtn.addEventListener("click", () => this.visualizer?.resetView());
-    this.speedBtn.addEventListener("click", () => this.cycleSpeed());
-    this.timeSlider.addEventListener("input", () => this.seek(Number.parseFloat(this.timeSlider.value)));
-    this.inspectorCloseBtn.addEventListener("click", () => this.inspectNode(null));
+    this.dom.playPauseBtn.addEventListener("click", () => this.togglePlayback());
+    this.dom.tourBtn.addEventListener("click", () => this.toggleTour());
+    this.dom.resetViewBtn.addEventListener("click", () => this.visualizer?.resetView());
+    this.dom.speedBtn.addEventListener("click", () => this.cycleSpeed());
+    this.dom.timeSlider.addEventListener("input", () => this.seek(this.dom.timeSlider.valueAsNumber));
+    this.dom.inspectorCloseBtn.addEventListener("click", () => this.inspectNode(null));
 
-    window.addEventListener("keydown", (e) => this.handleKeydown(e));
+    window.addEventListener("keydown", this.boundKeydownHandler);
+    window.addEventListener("pagehide", this.boundPagehideHandler);
+    this.reducedMotionQuery.addEventListener("change", this.boundReducedMotionChange);
+  }
+
+  private async ensureVisualizer(): Promise<Visualizer | null> {
+    if (this.disposed) return null;
+    if (this.visualizer) return this.visualizer;
+    if (this.webglUnavailableMessage !== null) return null;
+    if (this.visualizerPromise) return this.visualizerPromise;
+
+    this.visualizerPromise = (async () => {
+      try {
+        const probe = document.createElement("canvas");
+        const gl = probe.getContext("webgl2") ?? probe.getContext("webgl");
+        if (!gl) {
+          this.handleWebGLUnavailable("WebGL is unavailable in this browser or device.");
+          return null;
+        }
+        const { Visualizer: VisualizerCtor, WebGLUnavailableError } = await import("./_visualizer");
+        if (this.disposed) return null;
+        try {
+          const instance = new VisualizerCtor(this.dom.canvasContainer);
+          instance.onTourChange = (enabled) => this.updateTourBtn(enabled);
+          instance.onNodeSelect = (nodeId) => this.inspectNode(nodeId);
+          instance.onContextStatusChange = (lost) => {
+            if (lost) {
+              this.setStatus("WebGL graphics context lost — waiting for browser recovery…", false, true);
+            } else {
+              this.setStatus("WebGL graphics context restored.", false, false);
+            }
+          };
+          this.visualizer = instance;
+          return instance;
+        } catch (err) {
+          if (err instanceof WebGLUnavailableError) {
+            this.handleWebGLUnavailable(err.message);
+            return null;
+          }
+          throw err;
+        }
+      } finally {
+        this.visualizerPromise = null;
+      }
+    })();
+
+    return this.visualizerPromise;
+  }
+
+  private handleWebGLUnavailable(message: string): void {
+    this.webglUnavailableMessage = message;
+    this.dom.initialStatus.classList.add("hidden");
+    this.setStatus(message, false, true);
+    this.dom.loadBtn.disabled = true;
+    for (const btn of this.dom.exampleButtons) {
+      btn.disabled = true;
+    }
   }
 
   private handleKeydown(e: KeyboardEvent): void {
     const activeTag = document.activeElement?.tagName;
-    if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
 
-    if (e.key === "Escape" && !this.inspector.classList.contains("hidden")) {
-      this.inspectNode(null);
+    if (e.key === "Escape" && !this.dom.inspector.classList.contains("hidden")) {
+      if (activeTag !== "INPUT" && activeTag !== "TEXTAREA") {
+        e.preventDefault();
+        this.inspectNode(null);
+      }
       return;
     }
 
-    if (this.timeline.events.length === 0) return;
+    if (isInteractiveTarget(e.target) || this.timeline.events.length === 0) {
+      return;
+    }
 
     if (e.code === "Space") {
       e.preventDefault();
@@ -192,16 +295,16 @@ export class AppController {
     const params = new URLSearchParams(window.location.search);
     const url = params.get("url");
     if (url) {
-      this.urlInput.value = url;
-      this.initialStatus.classList.add("hidden");
+      this.dom.urlInput.value = url;
+      this.dom.initialStatus.classList.add("hidden");
       void this.load(url);
     }
   }
 
   private async loadFromInput(): Promise<void> {
-    const rawUrl = this.urlInput.value.trim();
+    const rawUrl = this.dom.urlInput.value.trim();
     if (!rawUrl) return;
-    this.urlInput.value = rawUrl;
+    this.dom.urlInput.value = rawUrl;
     const params = new URLSearchParams(window.location.search);
     params.set("url", rawUrl);
     window.history.replaceState({}, "", `${window.location.pathname}?${params.toString()}`);
@@ -217,11 +320,9 @@ export class AppController {
   }
 
   private setLoadingButtonState(isLoading: boolean): void {
-    this.loadBtn.textContent = isLoading ? " Cancel" : " Visualize";
-    const icon = document.createElement("span");
-    icon.setAttribute("aria-hidden", "true");
-    icon.textContent = isLoading ? "✕" : "🌐";
-    this.loadBtn.prepend(icon);
+    this.dom.loadBtn.type = isLoading ? "button" : "submit";
+    this.dom.loadBtnIcon.textContent = isLoading ? "✕" : "🌐";
+    this.dom.loadBtnLabel.textContent = isLoading ? "Cancel" : "Visualize";
   }
 
   private stopPlayback(): void {
@@ -234,9 +335,9 @@ export class AppController {
   }
 
   async load(urlStr: string): Promise<void> {
-    if (!this.visualizer) return;
+    if (this.disposed || this.webglUnavailableMessage !== null) return;
 
-    this.initialStatus.classList.add("hidden");
+    this.dom.initialStatus.classList.add("hidden");
 
     const parsed = parsePostUrl(urlStr);
     if (!parsed) {
@@ -251,9 +352,9 @@ export class AppController {
 
     this.stopPlayback();
     this.inspectNode(null);
-    this.playbackControls.classList.add("hidden");
-    this.legendBar.classList.add("hidden");
-    this.visualizer.clear();
+    this.dom.playbackControls.classList.add("hidden");
+    this.dom.legendBar.classList.add("hidden");
+    this.visualizer?.clear();
     this.timeline = new EventTimeline();
     this.network = new InteractionNetwork();
     this.currentStep = 0;
@@ -265,6 +366,10 @@ export class AppController {
     this.setLoadingButtonState(true);
 
     try {
+      this.setStatus("Initializing 3D renderer…", true);
+      const visualizer = await this.ensureVisualizer();
+      if (signal.aborted || !visualizer) return;
+
       const onProgress = (msg: string) => {
         if (!signal.aborted) {
           this.setStatus(msg, true);
@@ -302,13 +407,13 @@ export class AppController {
   }
 
   private processData(result: GraphLoadResult): void {
-    const { timeline, network, stats } = buildGraphData(result);
+    const { timeline, network } = buildGraphData(result);
     this.timeline = timeline;
     this.network = network;
 
-    this.playbackControls.classList.remove("hidden");
-    this.legendBar.classList.remove("hidden");
-    this.initialStatus.classList.add("hidden");
+    this.dom.playbackControls.classList.remove("hidden");
+    this.dom.legendBar.classList.remove("hidden");
+    this.dom.initialStatus.classList.add("hidden");
 
     const rootPost = network.nodes.get(result.rootUri)?.data;
     if (rootPost?.author.handle) {
@@ -333,9 +438,6 @@ export class AppController {
       this.visualizer?.startAutoTour();
       this.startPlayback();
     }
-
-    // Ensure slider max/disabled reflect exact event count even if stats are zero
-    this.timeSlider.disabled = stats.totalPosts <= 1 && totalSteps === 0;
   }
 
   private getPlaybackDurationMs(): number {
@@ -346,7 +448,7 @@ export class AppController {
 
   private cycleSpeed(): void {
     const prevDuration = this.getPlaybackDurationMs();
-    const now = Date.now();
+    const now = performance.now();
     const prevProgress = prevDuration > 0 ? Math.min(1, (now - this.playbackStartTime) / prevDuration) : 0;
 
     this.speedIndex = (this.speedIndex + 1) % SPEED_OPTIONS.length;
@@ -360,26 +462,19 @@ export class AppController {
 
   private updateSpeedBtn(): void {
     const speed = SPEED_OPTIONS[this.speedIndex] ?? 1;
-    this.speedBtn.textContent = `${speed}×`;
+    this.dom.speedBtn.textContent = `${speed}×`;
+    this.dom.speedBtn.setAttribute("aria-label", `Playback speed: ${speed}×`);
   }
 
   private setStatus(msg: string, isLoading = false, isError = false): void {
-    this.statusMessage.textContent = msg;
-    this.statusMessage.classList.toggle("status-error", isError);
-    this.playbackBar.classList.remove("hidden");
-    if (isLoading) {
-      this.loadingSpinner.classList.remove("hidden");
-    } else {
-      this.loadingSpinner.classList.add("hidden");
-    }
+    this.dom.statusMessage.textContent = msg;
+    this.dom.statusMessage.classList.toggle("status-error", isError);
+    this.dom.loadingSpinner.classList.toggle("hidden", !isLoading);
   }
 
   private updatePlayPauseBtn(): void {
-    this.playPauseBtn.textContent = this.isPlaying ? " Pause" : " Play";
-    const emojiSpan = document.createElement("span");
-    emojiSpan.setAttribute("aria-hidden", "true");
-    emojiSpan.textContent = this.isPlaying ? "⏸️" : "▶️";
-    this.playPauseBtn.prepend(emojiSpan);
+    this.dom.playPauseIcon.textContent = this.isPlaying ? "⏸️" : "▶️";
+    this.dom.playPauseLabel.textContent = this.isPlaying ? "Pause" : "Play";
   }
 
   private toggleTour(): void {
@@ -392,13 +487,8 @@ export class AppController {
   }
 
   private updateTourBtn(enabled: boolean): void {
-    this.tourBtn.setAttribute("aria-pressed", String(enabled));
-    this.tourBtn.classList.toggle("active-toggle", enabled);
-    this.tourBtn.textContent = " Auto Tour";
-    const emojiSpan = document.createElement("span");
-    emojiSpan.setAttribute("aria-hidden", "true");
-    emojiSpan.textContent = "🔄";
-    this.tourBtn.prepend(emojiSpan);
+    this.dom.tourBtn.setAttribute("aria-pressed", String(enabled));
+    this.dom.tourBtn.classList.toggle("active-toggle", enabled);
   }
 
   private startPlayback(): void {
@@ -415,7 +505,7 @@ export class AppController {
     this.isPlaying = true;
     const duration = this.getPlaybackDurationMs();
     const currentProgress = this.currentStep / totalSteps;
-    this.playbackStartTime = Date.now() - currentProgress * duration;
+    this.playbackStartTime = performance.now() - currentProgress * duration;
     this.updatePlayPauseBtn();
     this.schedulePlayFrame();
   }
@@ -424,7 +514,7 @@ export class AppController {
     if (this.playbackRafId !== null) {
       cancelAnimationFrame(this.playbackRafId);
     }
-    this.playbackRafId = requestAnimationFrame(() => this.playFrame());
+    this.playbackRafId = requestAnimationFrame((now) => this.playFrame(now));
   }
 
   togglePlayback(): void {
@@ -435,7 +525,7 @@ export class AppController {
     }
   }
 
-  private playFrame(): void {
+  private playFrame(now: number): void {
     this.playbackRafId = null;
     if (!this.isPlaying) return;
 
@@ -446,20 +536,21 @@ export class AppController {
     }
 
     const duration = this.getPlaybackDurationMs();
-    const elapsed = Date.now() - this.playbackStartTime;
+    const elapsed = now - this.playbackStartTime;
     const targetStep = Math.floor((elapsed / duration) * totalSteps);
 
     if (targetStep > this.currentStep) {
       const startStep = this.currentStep;
       const endStep = Math.min(targetStep, totalSteps);
+      this.currentStep = endStep;
+      // Reveal newly visible nodes before spawning interaction particles so early particles are never dropped
+      this.visualize();
       for (let step = startStep + 1; step <= endStep; step++) {
-        this.currentStep = step;
         const event = this.timeline.events.at(step);
         if (event && (event.type === "like" || event.type === "repost") && event.parentId) {
           this.visualizer?.spawnInteractionParticle(event.parentId, event.type, this.prefersReducedMotion);
         }
       }
-      this.visualize();
       this.updateUI();
     }
 
@@ -480,14 +571,14 @@ export class AppController {
     this.updateUI();
   }
 
-  seek(percent: number): void {
+  seek(step: number): void {
     const totalSteps = Math.max(0, this.timeline.events.length - 1);
-    const clampedPercent = Number.isNaN(percent) ? 0 : Math.min(1000, Math.max(0, percent));
-    this.currentStep = Math.floor((clampedPercent / 1000) * totalSteps);
+    const clampedStep = Number.isNaN(step) ? 0 : Math.min(totalSteps, Math.max(0, Math.round(step)));
+    this.currentStep = clampedStep;
     if (this.isPlaying) {
       const duration = this.getPlaybackDurationMs();
       const progress = totalSteps > 0 ? this.currentStep / totalSteps : 0;
-      this.playbackStartTime = Date.now() - progress * duration;
+      this.playbackStartTime = performance.now() - progress * duration;
     }
     this.visualize();
     this.updateUI();
@@ -539,41 +630,73 @@ export class AppController {
     }
 
     this.lastAppliedStep = this.currentStep;
-    this.visualizer?.update(this.network, new Set(this.visibleNodeIds));
+    this.visualizer?.update(this.network, this.visibleNodeIds);
   }
 
   private updateUI(): void {
     const total = this.timeline.events.length;
+    const maxStep = Math.max(0, total - 1);
+    this.dom.timeSlider.max = String(maxStep);
     if (total <= 1) {
-      this.timeSlider.value = "1000";
-      this.timeSlider.disabled = true;
+      this.dom.timeSlider.value = "0";
+      this.dom.timeSlider.disabled = true;
     } else {
-      this.timeSlider.disabled = false;
-      this.timeSlider.value = String((this.currentStep / (total - 1)) * 1000);
+      this.dom.timeSlider.disabled = false;
+      this.dom.timeSlider.value = String(this.currentStep);
     }
 
     const event = this.timeline.events.at(this.currentStep);
     if (event) {
-      this.timeText.textContent = formatTimestamp(event.time);
+      const formatted = formatTimestamp(event.time);
+      this.dom.timeText.textContent = formatted;
+      this.dom.timeSlider.setAttribute("aria-valuetext", `${formatted} (event ${this.currentStep + 1} of ${total})`);
+    } else {
+      this.dom.timeSlider.removeAttribute("aria-valuetext");
     }
 
-    this.statReplies.textContent = String(this.liveCounts.replies);
-    this.statQuotes.textContent = String(this.liveCounts.quotes);
-    this.statLikes.textContent = String(this.liveCounts.likes);
-    this.statReposts.textContent = String(this.liveCounts.reposts);
+    this.dom.statReplies.textContent = String(this.liveCounts.replies);
+    this.dom.statQuotes.textContent = String(this.liveCounts.quotes);
+    this.dom.statLikes.textContent = String(this.liveCounts.likes);
+    this.dom.statReposts.textContent = String(this.liveCounts.reposts);
+  }
+
+  private restoreFocusAfterInspectorClose(): void {
+    const activeEl = document.activeElement;
+    const focusWasInside = activeEl instanceof Node && this.dom.inspector.contains(activeEl);
+    const previous = this.previouslyFocusedElement;
+    this.previouslyFocusedElement = null;
+
+    if (!focusWasInside) return;
+    if (previous?.isConnected) {
+      previous.focus({ preventScroll: true });
+    } else {
+      this.visualizer?.focusCanvas();
+    }
   }
 
   private inspectNode(nodeId: string | null): void {
     this.visualizer?.setInspectedNode(nodeId);
+    const wasHidden = this.dom.inspector.classList.contains("hidden");
+
     if (!nodeId) {
-      this.inspector.classList.add("hidden");
+      if (!wasHidden) {
+        this.dom.inspector.classList.add("hidden");
+        this.restoreFocusAfterInspectorClose();
+      }
       return;
     }
 
     const node: NetworkNode | undefined = this.network.nodes.get(nodeId);
     if (!node) {
-      this.inspector.classList.add("hidden");
+      if (!wasHidden) {
+        this.dom.inspector.classList.add("hidden");
+        this.restoreFocusAfterInspectorClose();
+      }
       return;
+    }
+
+    if (wasHidden && document.activeElement instanceof HTMLElement) {
+      this.previouslyFocusedElement = document.activeElement;
     }
 
     const post = node.data;
@@ -586,23 +709,37 @@ export class AppController {
       badgeText = "Quote";
     }
 
-    this.inspectorBadge.textContent = badgeText;
-    this.inspectorBadge.dataset.nodeType = node.isSelected && node.type !== "root" ? "selected" : node.type;
-    this.inspectorAuthor.textContent = post.author.displayName;
-    this.inspectorHandle.textContent = `@${post.author.handle}`;
-    this.inspectorTime.textContent = formatTimestamp(node.time);
-    this.inspectorText.textContent = post.text || "(No text content)";
-    this.inspectorMetrics.textContent = `❤️ ${post.likeCount} · ♻️ ${post.repostCount} · 💬 ${post.replyCount}`;
+    this.dom.inspectorBadge.textContent = badgeText;
+    this.dom.inspectorBadge.dataset.nodeType = node.isSelected && node.type !== "root" ? "selected" : node.type;
+    this.dom.inspectorAuthor.textContent = post.author.displayName;
+    this.dom.inspectorHandle.textContent = `@${post.author.handle}`;
+    this.dom.inspectorTime.textContent = formatTimestamp(node.time);
+    this.dom.inspectorText.textContent = post.text || "(No text content)";
+    this.dom.inspectorMetrics.textContent = `❤️ ${post.likeCount} · ♻️ ${post.repostCount} · 💬 ${post.replyCount}`;
 
-    if (isSafeHttpUrl(post.webUrl)) {
-      this.inspectorLink.href = post.webUrl;
-      this.inspectorLink.textContent = post.platform === "bluesky" ? "Open on Bluesky ↗" : "Open on Mastodon ↗";
-      this.inspectorLink.classList.remove("hidden");
+    const hostname = getUrlHostname(post.webUrl);
+    if (isSafeHttpUrl(post.webUrl) && hostname) {
+      this.dom.inspectorLink.href = post.webUrl;
+      this.dom.inspectorLink.textContent = `Open on ${hostname} ↗`;
+      this.dom.inspectorLink.classList.remove("hidden");
     } else {
-      this.inspectorLink.classList.add("hidden");
+      this.dom.inspectorLink.classList.add("hidden");
     }
 
-    this.inspector.classList.remove("hidden");
+    this.dom.inspector.classList.remove("hidden");
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.activeAbortController?.abort();
+    this.activeAbortController = null;
+    this.stopPlayback();
+    window.removeEventListener("keydown", this.boundKeydownHandler);
+    window.removeEventListener("pagehide", this.boundPagehideHandler);
+    this.reducedMotionQuery.removeEventListener("change", this.boundReducedMotionChange);
+    this.visualizer?.dispose();
+    this.visualizer = null;
   }
 }
 

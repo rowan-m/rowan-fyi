@@ -1,9 +1,9 @@
-export type Platform = "bluesky" | "mastodon";
+type Platform = "bluesky" | "mastodon";
 export type NodeType = "root" | "reply" | "quote";
 export type InteractionType = "like" | "repost";
 export type EventType = NodeType | InteractionType;
 
-export interface PostAuthor {
+interface PostAuthor {
   handle: string;
   displayName: string;
   avatar?: string;
@@ -11,7 +11,6 @@ export interface PostAuthor {
 
 export interface NormalizedPost {
   uri: string;
-  id: string;
   webUrl: string;
   createdAt: string;
   text: string;
@@ -21,7 +20,6 @@ export interface NormalizedPost {
   quoteCount: number;
   replyCount: number;
   platform: Platform;
-  quotedUri?: string;
 }
 
 export interface ThreadNode {
@@ -58,7 +56,6 @@ export interface TimelineEvent {
   type: EventType;
   time: number;
   parentId: string | null;
-  post?: NormalizedPost;
 }
 
 export interface NetworkNode {
@@ -66,7 +63,6 @@ export interface NetworkNode {
   type: NodeType;
   time: number;
   data: NormalizedPost;
-  connections: string[];
   metrics: { likes: number; reposts: number };
   isSelected: boolean;
 }
@@ -75,14 +71,6 @@ export interface NetworkEdge {
   source: string;
   target: string;
   type: NodeType;
-}
-
-export interface GraphStats {
-  totalPosts: number;
-  replies: number;
-  quotes: number;
-  likes: number;
-  reposts: number;
 }
 
 export interface GraphLoadResult {
