@@ -65,10 +65,14 @@ describe("hex geometry & seeding", () => {
     expect(game.findAdjacentHexIndex(21, "ArrowRight")).toBeNull();
   });
 
-  it("handles deterministic PRNG and UTC dates", () => {
+  it("handles deterministic PRNG, pluralization, and UTC dates", () => {
     expect(game.getPuzzleNumber("2026-12-02")).toBe(game.getPuzzleNumber("2026-12-01") + 1);
     expect(game.getPreviousUtcDate("2026-03-01")).toBe("2026-02-28");
     expect(game.fnv1aHash("atoll")).toBe(game.fnv1aHash("atoll"));
+    expect(game.plural(1, "hop")).toBe("1 hop");
+    expect(game.plural(3, "hop")).toBe("3 hops");
+    expect(game.pluralTries(1)).toBe("1 try");
+    expect(game.pluralTries(3)).toBe("3 tries");
     const a = game.createMulberry32(42);
     const b = game.createMulberry32(42);
     expect([a(), a(), a()]).toEqual([b(), b(), b()]);
@@ -199,9 +203,79 @@ describe("storage & sharing", () => {
     expect(trail.endsWith("🌊")).toBe(true);
   });
 
+  it("sanitizes malformed or partially corrupted localStorage payloads safely", () => {
+    const storage = new MemoryStorage();
+
+    for (const bad of [
+      "not-json",
+      "null",
+      "[]",
+      '"str"',
+      JSON.stringify({ v: 6 }),
+      JSON.stringify({ v: 6, dailyRuns: null }),
+    ]) {
+      storage.setItem("atoll:stats", bad);
+      expect(store.loadStats(storage)).toEqual(store.createEmptyStats());
+      expect(store.getSavedDailyRun(DATE, storage)).toBeNull();
+    }
+
+    storage.setItem(
+      "atoll:stats",
+      JSON.stringify({
+        v: 6,
+        played: -5,
+        escaped: "bad",
+        currentStreak: null,
+        bestScore: 420,
+        lastCompletedDate: 123,
+        dailyRuns: {
+          "2026-12-20": { attempts: "bad", activeMoves: [] },
+          "2026-12-21": { attempts: [], activeMoves: [999] },
+          "2026-12-22": {
+            attempts: [
+              { moves: [19], finalScore: 100, hops: 1, tryNumber: 1, efficiencyPct: 50, status: "bogus" },
+              { moves: [19, 20], finalScore: 300, hops: 2, tryNumber: 2, efficiencyPct: 80, status: "escaped" },
+            ],
+            activeMoves: [19],
+          },
+        },
+      }),
+    );
+
+    const loaded = store.loadStats(storage);
+    expect(loaded).toEqual({
+      played: 0,
+      escaped: 0,
+      currentStreak: 0,
+      bestScore: 420,
+      lastCompletedDate: null,
+      dailyRuns: {
+        "2026-12-22": {
+          attempts: [{ moves: [19, 20], finalScore: 300, hops: 2, tryNumber: 2, efficiencyPct: 80, status: "escaped" }],
+          activeMoves: [19],
+        },
+      },
+    });
+
+    // Trims oldest dailyRuns once exceeding 60 stored days.
+    const trimStorage = new MemoryStorage();
+    const startMs = Date.UTC(2026, 0, 1);
+    for (let i = 0; i < 62; i++) {
+      const dateStr = new Date(startMs + i * 86_400_000).toISOString().slice(0, 10);
+      const b = { ...treasureBoard(), dateStr, seedKey: dateStr };
+      store.recordDailyProgress(game.replayRoute(b, [19]), trimStorage);
+    }
+    const keys = Object.keys(store.loadStats(trimStorage).dailyRuns).sort((a, b) => a.localeCompare(b));
+    expect(keys).toHaveLength(60);
+    expect(keys.at(0)).toBe("2026-01-03");
+    expect(keys.at(-1)).toBe("2026-03-03");
+  });
+
   it("formats countdown to the next UTC daily reef and finds exact max scores on branchy boards", () => {
     expect(game.formatTimeUntilNextUtcDay(new Date("2026-12-15T21:45:30Z"))).toBe("02:14:30");
     expect(game.formatTimeUntilNextUtcDay(new Date("2026-12-15T23:59:59Z"))).toBe("00:00:01");
-    expect(game.generateDailyBoard("2026-12-19").solution.maxScore).toBe(630);
+    const branchy = game.generateDailyBoard("2026-12-19");
+    expect(branchy.solution.maxScore).toBe(630);
+    expect(game.solveBoard(branchy.cells)?.maxScore).toBe(630);
   });
 });

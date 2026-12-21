@@ -10,14 +10,17 @@ import type {
   SavedDailyAttempt,
   SavedDailyRun,
 } from "./_game";
+import { plural, pluralTries } from "./_game";
 import * as store from "./_storage";
 
 const $ = <T extends Element = HTMLElement>(id: string): T => document.getElementById(id) as unknown as T;
-const plural = (n: number, unit: string): string => `${n} ${unit}${n === 1 ? "" : "s"}`;
 const isTouch = (pointerType: string): boolean =>
-  pointerType === "touch" || pointerType === "pen" || matchMedia("(pointer: coarse)").matches;
+  pointerType === "touch" || (!pointerType && matchMedia("(pointer: coarse)").matches);
 const setAttr = (el: Element, name: string, value: string): void => {
   if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+};
+const toggleAttr = (el: Element, name: string, on: boolean): void => {
+  if (el.hasAttribute(name) !== on) el.toggleAttribute(name, on);
 };
 const setText = (el: Element, value: string): void => {
   if (el.textContent !== value) el.textContent = value;
@@ -39,6 +42,36 @@ const HAUL_HEADINGS = new Map<DiveStatus, string>([
   ["escaped", "Banked"],
   ["stranded", "Salvaged"],
 ]);
+
+const WARM_SPRITE_VARS = [
+  "--sp-sprite-boat-e",
+  "--sp-sprite-boat-ne",
+  "--sp-sprite-boat-nw",
+  "--sp-sprite-boat-w",
+  "--sp-sprite-boat-sw",
+  "--sp-sprite-raft-worn",
+] as const;
+
+const CSS_URL_RE = /url\(["']?([^"')]+)["']?\)/;
+
+function warmActiveThemeSprites(): void {
+  const styles = getComputedStyle(document.documentElement);
+  for (const prop of WARM_SPRITE_VARS) {
+    const match = CSS_URL_RE.exec(styles.getPropertyValue(prop));
+    if (match?.[1]) {
+      const img = new Image();
+      img.src = match[1];
+    }
+  }
+}
+
+function scheduleWarmSprites(): void {
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(warmActiveThemeSprites, { timeout: 2000 });
+  } else {
+    window.setTimeout(warmActiveThemeSprites, 1000);
+  }
+}
 
 function tileCenter(index: number): { x: number; y: number } {
   const { q, r } = game.HEX_COORDS.at(index) ?? { q: 0, r: 0 };
@@ -71,14 +104,119 @@ function selectElementText(el: Element): void {
   selection?.addRange(range);
 }
 
+function tileLabel(cell: BoardCell, durability: number, collected: boolean, current: boolean, legal: boolean): string {
+  const sunk = cell.kind === "water" || (durability <= 0 && !current);
+  const kind = KIND_LABELS.get(cell.kind) ?? cell.kind;
+  const parts = [`Row ${cell.row + 1} tile ${cell.col + 1}`];
+  if (cell.kind === "water") {
+    parts.push("deep water, impassable");
+  } else if (sunk) {
+    parts.push(`sunk ${kind}, impassable`);
+  } else if (cell.kind === "pier") {
+    parts.push("exit pier, dock to bank haul");
+  } else {
+    parts.push(`${kind}, hop ${cell.jump}`);
+    if (cell.points > 0) {
+      if (collected) parts.push("collected");
+      else if (cell.kind === "beacon") parts.push(`+${cell.points} pts, doubles docked haul`);
+      else parts.push(`+${cell.points} pts`);
+    }
+    if (cell.kind === "raft") parts.push(`${plural(durability, "visit")} left`);
+  }
+  if (current) parts.push("current position");
+  if (legal) parts.push("valid hop");
+  return parts.join(", ");
+}
+
+function bindDialogFallbacks(): void {
+  if (!("closedBy" in HTMLDialogElement.prototype)) {
+    const isOutside = (dialog: HTMLDialogElement, e: PointerEvent): boolean => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    for (const dialog of document.querySelectorAll("dialog")) {
+      let backdropDown = false;
+      dialog.addEventListener("pointerdown", (e) => {
+        backdropDown = e.target === dialog && isOutside(dialog, e);
+      });
+      dialog.addEventListener("pointerup", (e) => {
+        if (backdropDown && e.target === dialog && isOutside(dialog, e)) dialog.close();
+        backdropDown = false;
+      });
+    }
+  }
+  if (!("commandForElement" in HTMLButtonElement.prototype)) {
+    for (const btn of document.querySelectorAll<HTMLButtonElement>('[command="show-modal"]')) {
+      const target = btn.getAttribute("commandfor");
+      if (target) btn.addEventListener("click", () => $<HTMLDialogElement>(target).showModal());
+    }
+  }
+}
+
 export function initAtoll(): void {
   const grid = $("reef-grid");
-  const tiles = [...grid.querySelectorAll<HTMLButtonElement>(".reef-tile")];
-  const tileAt = (index: number): HTMLButtonElement => tiles.at(index) as HTMLButtonElement;
+  const boardCanvas = grid.parentElement as HTMLElement;
+  const tileRefs = [...grid.querySelectorAll<HTMLButtonElement>(".reef-tile")].map((tile) => ({
+    tile,
+    jumpEl: tile.querySelector<HTMLElement>(".tile-jump") as HTMLElement,
+    pillEl: tile.nextElementSibling as HTMLElement,
+  }));
+  const tileRefAt = (index: number) => tileRefs.at(index) as (typeof tileRefs)[number];
   const tileIndexOf = (target: EventTarget | null): number | null => {
     const tile = target instanceof Element ? target.closest<HTMLButtonElement>(".reef-tile") : null;
     return tile ? Number(tile.dataset.index) : null;
   };
+
+  const els = {
+    announcer: $("game-announcer"),
+    modeBadge: $("mode-badge"),
+    modeToggleBtn: $("mode-toggle-btn"),
+    modeToggleLabel: $("mode-toggle-label"),
+    themeToggleBtn: $("theme-toggle-btn"),
+    themeToggleLabel: $("theme-toggle-label"),
+    newPracticeBtn: $("new-practice-btn"),
+    statScoreLabel: $("stat-score-label"),
+    statScoreValue: $("stat-score-value"),
+    haulTargetNote: $("haul-target-note"),
+    statMultiplier: $("stat-multiplier"),
+    statMultiplierValue: $("stat-multiplier-value"),
+    haulProgress: $<HTMLProgressElement>("haul-progress-bar"),
+    divePill: $("dive-pill"),
+    sailsPill: $("sails-pill"),
+    tidePill: $("tide-pill"),
+    helmBar: $("helm-bar"),
+    resetDiveBtn: $<HTMLButtonElement>("reset-dive-btn"),
+    prevRouteBtn: $("prev-route-btn"),
+    postDiveBar: $("post-dive-bar"),
+    togglePlayerRoute: $("toggle-player-route"),
+    tryPracticeBtn: $("try-practice-btn"),
+    signalStrip: $("signal-strip"),
+    playerBoat: $("player-boat"),
+    resultsDialog: $<HTMLDialogElement>("results-dialog"),
+    rulesDialog: $<HTMLDialogElement>("rules-dialog"),
+    resultsDiveSection: $("results-dive-section"),
+    resultsTitle: $("results-title"),
+    resultsSubtitle: $("results-subtitle"),
+    resultsScoreNum: $("results-score-num"),
+    resultsMaxNum: $("results-max-num"),
+    resultsEfficiencyBar: $<HTMLProgressElement>("results-efficiency-bar"),
+    resultsReceipt: $("results-receipt"),
+    resultsNextBtn: $("results-next-btn"),
+    receiptShareBtn: $("receipt-share-btn"),
+    shareStatus: $("share-status"),
+    statsPlayed: $("stats-played"),
+    statsEscaped: $("stats-escaped"),
+    statsStreak: $("stats-streak"),
+    statsBest: $("stats-best"),
+    nextReefCountdown: $("next-reef-countdown"),
+  };
+
+  const makeRouteLayer = (id: string) => {
+    const group = $<SVGGElement>(id);
+    return { group, paths: [...group.querySelectorAll("path")], lastKey: "" };
+  };
+  const routePrev = makeRouteLayer("route-layer-prev");
+  const routePlayer = makeRouteLayer("route-layer-player");
 
   let state: GameState;
   let attempts: SavedDailyAttempt[] = [];
@@ -94,17 +232,26 @@ export function initAtoll(): void {
   let resultsTimer = 0;
   let countdownTimer = 0;
   let shareStatusTimer = 0;
+  let announceRaf = 0;
   let practiceCounter = 0;
 
   const playing = (): boolean => state.status === "playing";
   const announce = (msg: string): void => {
-    $("game-announcer").textContent = msg;
+    window.cancelAnimationFrame(announceRaf);
+    els.announcer.textContent = "";
+    if (!msg) return;
+    announceRaf = window.requestAnimationFrame(() => {
+      els.announcer.textContent = msg;
+    });
   };
   const setFocus = (index: number): void => {
-    for (const [i, tile] of tiles.entries()) {
+    for (const [i, { tile }] of tileRefs.entries()) {
       const next = i === index ? 0 : -1;
       if (tile.tabIndex !== next) tile.tabIndex = next;
     }
+  };
+  const clearScorePops = (): void => {
+    for (const pop of boardCanvas.querySelectorAll(".score-pop")) pop.remove();
   };
 
   function spawnScorePop(index: number, pointsEarned: number, beaconEarned: boolean): void {
@@ -115,16 +262,19 @@ export function initAtoll(): void {
     pop.textContent = beaconEarned ? `+${pointsEarned} · ×2!` : `+${pointsEarned}`;
     if (beaconEarned || pointsEarned >= 150) pop.dataset.tone = "gold";
     const pos = tileCenter(index);
-    pop.style.left = `${(pos.x / 732) * 100}%`;
-    pop.style.top = `${(pos.y / 667) * 100}%`;
-    pop.addEventListener("animationend", () => pop.remove(), { once: true });
-    grid.parentElement?.append(pop);
+    pop.style.insetInlineStart = `${(pos.x / 732) * 100}%`;
+    pop.style.insetBlockStart = `${(pos.y / 667) * 100}%`;
+    const removePop = () => pop.remove();
+    pop.addEventListener("animationend", removePop, { once: true });
+    pop.addEventListener("animationcancel", removePop, { once: true });
+    boardCanvas.append(pop);
   }
 
   /* ---------- Session flow ---------- */
 
   function loadChart(board: GeneratedBoard, saved: SavedDailyRun | null): void {
     window.clearTimeout(resultsTimer);
+    clearScorePops();
     attempts = saved?.attempts ?? [];
     const active = saved?.activeMoves ?? [];
     const latest = attempts.at(-1);
@@ -159,12 +309,19 @@ export function initAtoll(): void {
     announce("New practice chart ready.");
   };
 
+  function rolloverDailyIfNeeded(): boolean {
+    if (state.board.mode !== "daily" || game.formatUtcDate() === state.board.dateStr) return false;
+    if (els.resultsDialog.open) els.resultsDialog.close();
+    loadDaily();
+    announce("A new daily reef has arrived!");
+    return true;
+  }
+
   function recordAttempt(abandoned: boolean): void {
     const prevBest = store.bestAttempt(attempts);
     if (state.board.mode === "daily") {
-      if (abandoned) store.abandonDailyTry(state);
-      else store.recordDailyCompletion(state);
-      attempts = store.getSavedDailyRun(state.board.dateStr)?.attempts ?? attempts;
+      const updated = abandoned ? store.abandonDailyTry(state) : store.recordDailyCompletion(state);
+      attempts = store.findDailyRun(updated, state.board.dateStr)?.attempts ?? attempts;
     } else {
       const status = abandoned || state.status === "stranded" ? "stranded" : "escaped";
       const score = abandoned ? game.computeSalvagedScore(state.rawPoints) : state.finalScore;
@@ -172,11 +329,12 @@ export function initAtoll(): void {
     }
     const latest = attempts.at(-1);
     shownTry = latest?.tryNumber ?? attempts.length;
-    newBest = Boolean(latest && (!prevBest || game.compareRuns(latest, prevBest) > 0));
+    newBest = Boolean(latest && prevBest && latest.finalScore > 0 && game.compareRuns(latest, prevBest) > 0);
   }
 
   function startNewTry(prefix = ""): void {
     window.clearTimeout(resultsTimer);
+    clearScorePops();
     state = game.createGameState(state.board);
     shownTry = attempts.length + 1;
     newBest = showPrev = false;
@@ -213,7 +371,9 @@ export function initAtoll(): void {
     } else {
       recordAttempt(false);
       announce(signalText());
-      resultsTimer = window.setTimeout(openResults, 500);
+      resultsTimer = window.setTimeout(() => {
+        if (!document.querySelector("dialog[open]")) openResults();
+      }, 500);
     }
     render();
   }
@@ -235,7 +395,8 @@ export function initAtoll(): void {
     setFocus(index);
     if (!playing()) return;
 
-    const legal = game.getLegalMoves(state).includes(index);
+    const legalSet = new Set(game.getLegalMoves(state));
+    const legal = legalSet.has(index);
     const touchInput = e.detail !== 0 && isTouch(lastPointer);
 
     if (legal && (!touchInput || armed === index)) {
@@ -244,18 +405,21 @@ export function initAtoll(): void {
       armed = scout = index;
       note = "";
       announce("Previewing moves from here. Tap again to jump.");
-      render();
+      renderScout(legalSet);
+      renderSignal();
     } else if (touchInput && canScout(index)) {
       armed = null;
       scout = scout === index ? null : index;
       note = "";
-      render();
+      renderScout(legalSet);
+      renderSignal();
     } else {
       const jump = state.board.cells.at(state.currentIndex)?.jump ?? 1;
       armed = scout = null;
       note = `Jump exactly ${plural(jump, "space")} in a straight line to an active tile.`;
       announce(note);
-      render();
+      renderScout(legalSet);
+      renderSignal();
     }
   }
 
@@ -267,7 +431,7 @@ export function initAtoll(): void {
     e.preventDefault();
     setFocus(next);
     if (playing()) setScout(next);
-    tileAt(next).focus();
+    tileRefAt(next).tile.focus();
   }
 
   function bindEvents(): void {
@@ -292,19 +456,15 @@ export function initAtoll(): void {
     const applyTheme = (cdrom: boolean): void => {
       if (cdrom) document.documentElement.dataset.theme = "cdrom";
       else delete document.documentElement.dataset.theme;
-      const btn = $("theme-toggle-btn");
-      btn.ariaPressed = String(cdrom);
-      btn.ariaLabel = cdrom ? "Switch to hi-res mode" : "Switch to low-res mode";
-      $("theme-toggle-label").textContent = cdrom ? "Hi-Res" : "Low-Res";
-      for (const img of document.querySelectorAll<HTMLImageElement>("img[data-cdrom-src]")) {
-        const nextSrc = cdrom ? img.dataset.cdromSrc : img.dataset.hiSrc;
-        if (nextSrc && img.getAttribute("src") !== nextSrc) img.src = nextSrc;
-      }
+      els.themeToggleBtn.ariaPressed = String(cdrom);
+      els.themeToggleBtn.ariaLabel = cdrom ? "Switch to hi-res mode" : "Switch to low-res mode";
+      els.themeToggleLabel.textContent = cdrom ? "Hi-Res" : "Low-Res";
       try {
         localStorage.setItem("atoll:theme", cdrom ? "cdrom" : "modern");
       } catch {
         // Storage unavailable.
       }
+      scheduleWarmSprites();
     };
     applyTheme(document.documentElement.dataset.theme === "cdrom");
 
@@ -327,7 +487,7 @@ export function initAtoll(): void {
       [
         "results-next-btn",
         () => {
-          $<HTMLDialogElement>("results-dialog").close();
+          els.resultsDialog.close();
           if (playing() && state.moves.length > 0) abandonTry();
           else startNewTry();
         },
@@ -351,97 +511,71 @@ export function initAtoll(): void {
       ["receipt-share-btn", () => void shareReceipt()],
     ];
     for (const [id, fn] of clicks) $(id).addEventListener("click", fn);
-    $("receipt-share-btn").hidden = !canNativeShare();
+    els.receiptShareBtn.hidden = !canNativeShare();
 
-    // Fallbacks for browsers without dialog[closedby] or invoker commands.
-    if (!("closedBy" in HTMLDialogElement.prototype)) {
-      for (const dialog of document.querySelectorAll("dialog")) {
-        dialog.addEventListener("click", (e) => {
-          if (e.target !== dialog) return;
-          const r = dialog.getBoundingClientRect();
-          if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
-        });
-      }
-    }
-    if (!("commandForElement" in HTMLButtonElement.prototype)) {
-      for (const btn of document.querySelectorAll<HTMLButtonElement>('[command="show-modal"]')) {
-        const target = btn.getAttribute("commandfor");
-        if (target) btn.addEventListener("click", () => $<HTMLDialogElement>(target).showModal());
-      }
-    }
+    bindDialogFallbacks();
 
-    $<HTMLDialogElement>("results-dialog").addEventListener("close", () => {
+    els.resultsDialog.addEventListener("close", () => {
       window.clearInterval(countdownTimer);
       window.clearTimeout(shareStatusTimer);
     });
 
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState !== "visible" || state.board.mode !== "daily") return;
-      if (game.formatUtcDate() === state.board.dateStr) return;
-      const resultsDialog = $<HTMLDialogElement>("results-dialog");
-      if (resultsDialog.open) resultsDialog.close();
-      loadDaily();
-      announce("A new daily reef has arrived!");
+      if (document.visibilityState === "visible") rolloverDailyIfNeeded();
     });
   }
 
   /* ---------- Rendering ---------- */
 
-  function tileLabel(cell: BoardCell, durability: number, current: boolean, legal: boolean): string {
-    const sunk = cell.kind === "water" || (durability <= 0 && !current);
-    const kind = KIND_LABELS.get(cell.kind) ?? cell.kind;
-    const parts = [`Row ${cell.row + 1} tile ${cell.col + 1}`];
-    if (cell.kind === "water") parts.push("deep water, impassable");
-    else if (sunk) parts.push(`sunk ${kind}, impassable`);
-    else if (cell.kind === "pier") parts.push("exit pier, dock to bank haul");
-    else parts.push(`${kind}, hop ${cell.jump}`);
-    if (current) parts.push("current position");
-    if (legal) parts.push("valid hop");
-    return parts.join(", ");
-  }
-
-  function renderScout(): void {
-    const legal = new Set(game.getLegalMoves(state));
+  function renderScout(legal = new Set(game.getLegalMoves(state))): void {
     const scouted = new Set(playing() && scout !== null ? game.getScoutMovesFromTile(state, scout) : []);
     for (const cell of state.board.cells) {
-      const tile = tileAt(cell.index);
+      const { tile, pillEl } = tileRefAt(cell.index);
       const isArmed = armed === cell.index && legal.has(cell.index);
-      setAttr(tile, "data-armed-hop", String(isArmed));
-      setAttr(tile, "data-scout-origin", String(playing() && scout === cell.index));
-      setAttr(tile, "data-scout-target", String(scouted.has(cell.index)));
-      const pill = tile.nextElementSibling as HTMLElement;
-      if (pill.hidden !== !isArmed) pill.hidden = !isArmed;
-      if (isArmed) setText(pill, cell.kind === "pier" ? "DOCK ✓" : "HOP ✓");
+      toggleAttr(tile, "data-armed-hop", isArmed);
+      toggleAttr(tile, "data-scout-origin", playing() && scout === cell.index);
+      toggleAttr(tile, "data-scout-target", scouted.has(cell.index));
+      if (pillEl.hidden !== !isArmed) pillEl.hidden = !isArmed;
+      if (isArmed) setText(pillEl, cell.kind === "pier" ? "DOCK ✓" : "HOP ✓");
     }
   }
 
   function renderTiles(): void {
     const legal = new Set(game.getLegalMoves(state));
     for (const cell of state.board.cells) {
-      const tile = tileAt(cell.index);
+      const { tile, jumpEl } = tileRefAt(cell.index);
       const durability = state.durability.at(cell.index) ?? 0;
+      const collected = Boolean(state.collected.at(cell.index));
       const current = cell.index === state.currentIndex;
       const sunk = cell.kind === "water" || (durability <= 0 && !current);
       setAttr(tile, "data-kind", cell.kind);
-      setAttr(tile, "data-tier", String(Math.min(4, cell.jump)));
+      if (cell.jump > 0) setAttr(tile, "data-tier", String(Math.min(4, cell.jump)));
+      else tile.removeAttribute("data-tier");
       setAttr(tile, "data-durability", String(durability));
-      setAttr(tile, "data-sunk", String(sunk));
-      setAttr(tile, "data-current", String(current));
-      setAttr(tile, "aria-label", tileLabel(cell, durability, current, legal.has(cell.index)));
+      toggleAttr(tile, "data-sunk", sunk);
+      toggleAttr(tile, "data-current", current);
+      if (sunk) setAttr(tile, "aria-disabled", "true");
+      else tile.removeAttribute("aria-disabled");
+      setAttr(tile, "aria-label", tileLabel(cell, durability, collected, current, legal.has(cell.index)));
       let jumpText = cell.kind === "pier" ? "EXIT" : String(cell.jump);
       if (sunk) jumpText = "";
-      setText(tile.querySelector(".tile-jump") as HTMLElement, jumpText);
+      setText(jumpEl, jumpText);
     }
-    renderScout();
+    renderScout(legal);
   }
 
-  function drawRoute(layerId: string, segments: { from: number; to: number }[], shift: number): void {
-    const layer = $<SVGGElement>(layerId);
+  function drawRoute(layer: typeof routePrev, segments: readonly { from: number; to: number }[], shift: number): void {
     const hide = segments.length === 0;
-    if (layer.hasAttribute("hidden") !== hide) layer.toggleAttribute("hidden", hide);
-    if (hide) return;
+    if (layer.group.hasAttribute("hidden") !== hide) layer.group.toggleAttribute("hidden", hide);
+    if (hide) {
+      layer.lastKey = "";
+      return;
+    }
+    const key = segments.map((s) => `${s.from}-${s.to}`).join(",");
+    if (key === layer.lastKey) return;
+    layer.lastKey = key;
     const d = segments.map((s) => curvedPath(s.from, s.to, shift)).join(" ");
-    for (const path of layer.querySelectorAll("path")) setAttr(path, "d", d);
+    for (const path of layer.paths) setAttr(path, "d", d);
   }
 
   function signalText(): string {
@@ -452,66 +586,67 @@ export function initAtoll(): void {
     return `${title} — ${state.efficiencyPct}% in ${hops}${newBest ? " · New Best!" : ""}`;
   }
 
+  function renderSignal(): void {
+    const signal = signalText();
+    els.signalStrip.hidden = !signal;
+    els.signalStrip.dataset.tone = state.status === "escaped" ? "good" : "alert";
+    setText(els.signalStrip, signal);
+  }
+
   function render(): void {
     const { board, status, moves, finalScore, efficiencyPct, beaconsHit } = state;
     const isDaily = board.mode === "daily";
     const best = store.bestAttempt(attempts);
     const prev = playing() ? attempts.at(-1) : undefined;
 
-    $("mode-badge").textContent = isDaily ? `No. ${board.puzzleNumber}` : "Practice";
-    $("mode-toggle-label").textContent = isDaily ? "Practice" : "Daily";
-    $("mode-toggle-btn").ariaLabel = isDaily ? "Switch to Practice mode" : "Return to Daily puzzle";
-    $("new-practice-btn").hidden = isDaily;
+    setText(els.modeBadge, isDaily ? `No. ${board.puzzleNumber}` : "Practice");
+    setText(els.modeToggleLabel, isDaily ? "Practice" : "Daily");
+    els.modeToggleBtn.ariaLabel = isDaily ? "Switch to Practice mode" : "Return to Daily puzzle";
+    els.newPracticeBtn.hidden = isDaily;
 
-    $("stat-score-label").textContent = HAUL_HEADINGS.get(status) ?? "";
-    $("stat-score-value").textContent = game.formatScore(finalScore);
-    $("haul-target-note").textContent = `/ ${game.formatScore(board.solution.maxScore)} MAX`;
-    $("stat-multiplier").hidden = beaconsHit === 0;
-    $("stat-multiplier").textContent = `×${1 + beaconsHit}`;
-    const progress = $<HTMLProgressElement>("haul-progress-bar");
-    progress.value = efficiencyPct;
-    progress.style.setProperty("--haul-pct", String(efficiencyPct));
+    setText(els.statScoreLabel, HAUL_HEADINGS.get(status) ?? "");
+    setText(els.statScoreValue, game.formatScore(finalScore));
+    setText(els.haulTargetNote, `/ ${game.formatScore(board.solution.maxScore)} MAX`);
+    els.statMultiplier.hidden = beaconsHit === 0;
+    setText(els.statMultiplierValue, `×${1 + beaconsHit}`);
+    els.haulProgress.value = efficiencyPct;
+    els.haulProgress.style.setProperty("--haul-pct", String(efficiencyPct));
 
-    $("dive-pill").textContent = `Try #${playing() ? attempts.length + 1 : shownTry}`;
-    $("sails-pill").textContent = plural(moves.length, "Hop");
-    const tide = $("tide-pill");
-    tide.textContent = best ? `Best ${game.formatScore(best.finalScore)} · ${plural(best.hops, "hop")}` : "";
-    if (!playing() && newBest) tide.textContent = "New Best!";
-    tide.dataset.urgent = String(!playing() && newBest);
-    tide.hidden = !tide.textContent;
+    setText(els.divePill, `Try #${playing() ? attempts.length + 1 : shownTry}`);
+    setText(els.sailsPill, plural(moves.length, "Hop"));
+    const urgent = !playing() && newBest;
+    let tideText = best ? `Best ${game.formatScore(best.finalScore)} · ${plural(best.hops, "hop")}` : "";
+    if (urgent) tideText = "New Best!";
+    setText(els.tidePill, tideText);
+    toggleAttr(els.tidePill, "data-urgent", urgent);
+    els.tidePill.hidden = !tideText;
 
-    $("helm-bar").hidden = !playing();
-    $<HTMLButtonElement>("reset-dive-btn").disabled = moves.length === 0;
-    const prevBtn = $("prev-route-btn");
-    prevBtn.hidden = !prev;
-    prevBtn.ariaPressed = String(showPrev);
-    $("post-dive-bar").hidden = playing();
-    $("toggle-player-route").ariaPressed = String(showWake);
-    $("try-practice-btn").textContent = isDaily ? "Practice" : "New Chart";
+    els.helmBar.hidden = !playing();
+    els.resetDiveBtn.disabled = moves.length === 0;
+    els.prevRouteBtn.hidden = !prev;
+    els.prevRouteBtn.ariaPressed = String(showPrev);
+    els.postDiveBar.hidden = playing();
+    els.togglePlayerRoute.ariaPressed = String(showWake);
+    setText(els.tryPracticeBtn, isDaily ? "Practice" : "New Chart");
 
-    const signal = signalText();
-    const strip = $("signal-strip");
-    strip.hidden = !signal;
-    strip.dataset.tone = status === "escaped" ? "good" : "alert";
-    strip.textContent = signal;
-
+    renderSignal();
     renderTiles();
-    drawRoute("route-layer-prev", prev && showPrev ? game.routeToSegments(prev.moves) : [], -9);
-    drawRoute("route-layer-player", showWake ? moves : [], 0);
-    Object.assign($("player-boat").dataset, { facing, status });
+    drawRoute(routePrev, prev && showPrev ? game.routeToSegments(prev.moves) : [], -9);
+    drawRoute(routePlayer, showWake ? moves : [], 0);
+    Object.assign(els.playerBoat.dataset, { facing, status });
     const pos = tileCenter(state.currentIndex);
-    $("boat-carrier").style.transform = `translate3d(${(pos.x / 732) * 100}%, ${(pos.y / 667) * 100}%, 0)`;
+    els.playerBoat.style.setProperty("--bx", `${(pos.x / 732) * 100}cqi`);
+    els.playerBoat.style.setProperty("--by", `${(pos.y / 732) * 100}cqi`);
   }
 
   /* ---------- Logbook & sharing ---------- */
 
   function setShareStatus(msg: string): void {
     window.clearTimeout(shareStatusTimer);
-    const status = $("share-status");
-    status.textContent = msg;
+    setText(els.shareStatus, msg);
     if (msg) {
       shareStatusTimer = window.setTimeout(() => {
-        status.textContent = "";
+        setText(els.shareStatus, "");
       }, 3000);
     }
   }
@@ -530,54 +665,53 @@ export function initAtoll(): void {
     window.clearTimeout(resultsTimer);
     const stats = store.loadStats();
     const best = store.bestAttempt(attempts);
-    $("results-dive-section").hidden = !best;
+    els.resultsDiveSection.hidden = !best;
 
     if (best) {
       const bestState = game.replayRoute(state.board, best.moves);
       const header = playing() ? bestState : state;
       const rank = game.getRankTitle(header.status, header.efficiencyPct);
-      $("results-title").textContent = rank.title;
-      $("results-subtitle").textContent = rank.summary;
+      setText(els.resultsTitle, rank.title);
+      setText(els.resultsSubtitle, rank.summary);
       const bestLine = `${game.formatScore(best.finalScore)} pts (${best.efficiencyPct}%)`;
       const bestTag = newBest ? " · New Best!" : "";
-      const triesLabel = attempts.length === 1 ? "1 try" : `${attempts.length} tries`;
-      $("results-score-num").textContent =
+      setText(
+        els.resultsScoreNum,
         !playing() && shownTry !== best.tryNumber
           ? `This try: ${game.formatScore(state.finalScore)} pts · Best: ${bestLine}`
-          : `${bestLine} · ${plural(best.hops, "hop")} · ${triesLabel}${bestTag}`;
-      $("results-max-num").textContent = `Max: ${game.formatScore(state.board.solution.maxScore)} pts`;
-      $<HTMLProgressElement>("results-efficiency-bar").value = header.efficiencyPct;
-      $("results-receipt").textContent = game.formatShareReceipt(bestState, attempts.length);
+          : `${bestLine} · ${plural(best.hops, "hop")} · ${pluralTries(attempts.length)}${bestTag}`,
+      );
+      setText(els.resultsMaxNum, `Max: ${game.formatScore(state.board.solution.maxScore)} pts`);
+      els.resultsEfficiencyBar.value = header.efficiencyPct;
+      setText(els.resultsReceipt, game.formatShareReceipt(bestState, attempts.length));
     } else {
-      $("results-title").textContent = "Captain’s Logbook";
-      $("results-receipt").textContent = "";
+      setText(els.resultsTitle, "Captain’s Logbook");
+      setText(els.resultsReceipt, "");
     }
 
-    $("stats-played").textContent = String(stats.played);
-    $("stats-escaped").textContent = stats.played > 0 ? `${Math.round((stats.escaped / stats.played) * 100)}%` : "0%";
-    $("stats-streak").textContent = String(stats.currentStreak);
-    $("stats-best").textContent = game.formatScore(stats.bestScore);
+    setText(els.statsPlayed, String(stats.played));
+    setText(els.statsEscaped, stats.played > 0 ? `${Math.round((stats.escaped / stats.played) * 100)}%` : "0%");
+    setText(els.statsStreak, String(stats.currentStreak));
+    setText(els.statsBest, game.formatScore(stats.bestScore));
     setShareStatus("");
 
-    const nextBtn = $("results-next-btn");
-    nextBtn.hidden = playing() && state.moves.length === 0;
-    nextBtn.textContent = playing() ? "New Try" : "Try Again";
+    els.resultsNextBtn.hidden = playing() && state.moves.length === 0;
+    setText(els.resultsNextBtn, playing() ? "New Try" : "Try Again");
 
     window.clearInterval(countdownTimer);
-    const countdown = $("next-reef-countdown");
     if (state.board.mode === "daily") {
       const tick = () => {
-        countdown.textContent = `Next daily reef in ${game.formatTimeUntilNextUtcDay()}`;
+        if (rolloverDailyIfNeeded()) return;
+        setText(els.nextReefCountdown, `Next daily reef in ${game.formatTimeUntilNextUtcDay()}`);
       };
       tick();
-      countdown.hidden = false;
+      els.nextReefCountdown.hidden = false;
       countdownTimer = window.setInterval(tick, 1000);
     } else {
-      countdown.hidden = true;
+      els.nextReefCountdown.hidden = true;
     }
 
-    const dialog = $<HTMLDialogElement>("results-dialog");
-    if (!dialog.open) dialog.showModal();
+    if (!els.resultsDialog.open) els.resultsDialog.showModal();
   }
 
   async function copyReceipt(): Promise<void> {
@@ -592,7 +726,7 @@ export function initAtoll(): void {
     } catch {
       // Fall back to selecting the receipt preview.
     }
-    selectElementText($("results-receipt"));
+    selectElementText(els.resultsReceipt);
     setShareStatus("Selected — press Ctrl/Cmd+C to copy.");
   }
 
@@ -612,8 +746,11 @@ export function initAtoll(): void {
 
   bindEvents();
   loadDaily();
+  window.requestAnimationFrame(() => {
+    toggleAttr(els.playerBoat, "data-ready", true);
+  });
   const initialStats = store.loadStats();
   if (initialStats.played === 0 && Object.keys(initialStats.dailyRuns).length === 0) {
-    $<HTMLDialogElement>("rules-dialog").showModal();
+    els.rulesDialog.showModal();
   }
 }
