@@ -62,7 +62,7 @@ input-knob::part(container) {
 
 Rounded corners! The original CSS holy grail - revel in it.
 
-<iframe src="https://rowan.fyi/made/building-rotavo-04/" title="Building Rotavo demo 4: rounded knob styling" loading="lazy" class="glitch"></iframe>
+<iframe src="/made/building-rotavo-04/" title="Building Rotavo demo 4: rounded knob styling" loading="lazy" class="glitch"></iframe>
 
 There is also a little improvement we can make to the styling of `:host` on our Shadow DOM template as well. Specifically, we want the cursor to change into the little 👆 pointer indicating to the user they can interact with it.
 
@@ -118,7 +118,7 @@ document.addEventListener("knob-move-start", logEvent);
 
 Take a peek at the demo below to see how we're using the `logEvent()` function to light up some `<span>` elements when the events fire.
 
-<iframe src="https://rowan.fyi/made/building-rotavo-05/" title="Building Rotavo demo 5: knob event logging" loading="lazy" class="glitch"></iframe>
+<iframe src="/made/building-rotavo-05/" title="Building Rotavo demo 5: knob event logging" loading="lazy" class="glitch"></iframe>
 
 ## ⚖️ Have some sense of proportion
 
@@ -161,7 +161,7 @@ this.value = this._angle / (TWO_PI / this.scale);
 
 So, to reverse what we had above if the angle comes out at π then we should expect a value of 5. That's... well, that's actually it for adding scale. So, you can verify that in the demo below. We've set the scale to 10, so ⬆️ = 0, ➡️ = 2.5, ⬇️ = 5, ⬅️ = 7.5. Give it a 🔃 below!
 
-<iframe src="https://rowan.fyi/made/building-rotavo-06/" title="Building Rotavo demo 6: scaled knob values" loading="lazy" class="glitch"></iframe>
+<iframe src="/made/building-rotavo-06/" title="Building Rotavo demo 6: scaled knob values" loading="lazy" class="glitch"></iframe>
 
 As a little bonus, take a peek at the CSS in this demo. The layout uses a CSS Grid layout with `grid-template-areas` where you basically draw a little text diagram of the layout you want. So, the arrangement of the items above is literally:
 
@@ -232,7 +232,7 @@ With that logic in place, now we can add a knob that restricts its movement betw
 
 Give it a go in the demo. Spin all you like, but those upper values are all off limits! ⛔
 
-<iframe src="https://rowan.fyi/made/building-rotavo-07/" title="Building Rotavo demo 7: minimum and maximum value limits" loading="lazy" class="glitch"></iframe>
+<iframe src="/made/building-rotavo-07/" title="Building Rotavo demo 7: minimum and maximum value limits" loading="lazy" class="glitch"></iframe>
 
 ## 🧛‍♂️ Count rotations
 
@@ -318,7 +318,7 @@ range.value = curValue;
 
 Now 10 rotations of the element should take you all the way from 0 to 💯. Ideal place to wrap things up for this entry, I think.
 
-<iframe src="https://rowan.fyi/made/building-rotavo-08/" title="Building Rotavo demo 8: multi-rotation knob" loading="lazy" class="glitch"></iframe>
+<iframe src="/made/building-rotavo-08/" title="Building Rotavo demo 8: multi-rotation knob" loading="lazy" class="glitch"></iframe>
 
 _Next time we are going to ensure our component is accessible, because while the touch input is fun - it's not an option for everyone._
 
@@ -326,4 +326,4 @@ _Next time we are going to ensure our component is accessible, because while the
 
 Oh ho, I couldn't leave you without a little treat at the end now, could I? So, continuing the somewhat dubious tradition of borrowing my colleagues' faces (thank you / apologies to [Jake Archibald](https://twitter.com/jaffathecake)) please feel free to discover what happens when you wind up this... "Jake in a box".
 
-<iframe src="https://rowan.fyi/made/jake-in-the-box/" title="Jake in a Box interactive knob demo" loading="lazy" class="glitch"></iframe>
+<iframe src="/made/jake-in-the-box/" title="Jake in a Box interactive knob demo" loading="lazy" class="glitch"></iframe>

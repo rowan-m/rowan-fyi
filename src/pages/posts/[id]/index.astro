@@ -27,6 +27,9 @@ const { post } = Astro.props;
 const { Content } = await render(post);
 const baseSite = Astro.site ?? new URL("https://rowan.fyi");
 const canonicalUrl = new URL(Astro.url.pathname, baseSite).toString();
+const embedLocation = post.data.location?.startsWith(baseSite.origin + "/")
+  ? post.data.location.slice(baseSite.origin.length)
+  : post.data.location;
 const standardSiteDocumentUri = getStandardSiteDocumentUri(post.id, post.data.pubDate, post.data.standardSiteDoc);
 
 let socialImageUrl = new URL("img/og-preview.png", baseSite);
@@ -118,8 +121,8 @@ const articleData = {
         <ShareButton />
         <a href="#comments" class="button"> <Comments aria-hidden="true" /> Comments </a>
       </div>
-      {post.data.location && <iframe
-        src={post.data.location}
+      {embedLocation && <iframe
+        src={embedLocation}
         title={post.data.title}
         loading="lazy"
         referrerpolicy="strict-origin-when-cross-origin"

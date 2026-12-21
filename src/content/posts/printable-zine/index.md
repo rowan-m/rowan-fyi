@@ -12,7 +12,7 @@ I loved the ingenuity of zine templates, that origami or map-like magic of a sin
 Have a peek below ⤵️ or
 on ➡️ [**`rowan.fyi/made/zine-machine`**](https://rowan.fyi/made/zine-machine/)
 
-<iframe src="https://rowan.fyi/made/zine-machine/" title="Zine Machine interactive demo" loading="lazy" class="glitch"></iframe>
+<iframe src="/made/zine-machine/" title="Zine Machine interactive demo" loading="lazy" class="glitch"></iframe>
 
 We're going to need two key bits of functionality to make this happen:
 
