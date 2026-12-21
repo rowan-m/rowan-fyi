@@ -1,7 +1,6 @@
 import type {
   EventType,
   GraphLoadResult,
-  GraphStats,
   InteractionItem,
   NetworkEdge,
   NetworkNode,
@@ -12,6 +11,8 @@ import type {
   TimelineEvent,
 } from "./_types";
 
+export const MAX_TIMELINE_EVENTS = 5000;
+
 const EVENT_PRIORITY = new Map<EventType, number>([
   ["root", 0],
   ["reply", 1],
@@ -20,44 +21,33 @@ const EVENT_PRIORITY = new Map<EventType, number>([
   ["repost", 2],
 ]);
 
+const TWO_HOURS_MS = 2 * 3600 * 1000;
+const ONE_DAY_MS = 24 * 3600 * 1000;
+
+/**
+ * Parses an ISO/date timestamp string to epoch milliseconds, falling back safely on NaN/empty values.
+ */
+function safeTimestampMs(iso: string | null | undefined, fallback = Date.now()): number {
+  if (!iso) return fallback;
+  const parsed = Date.parse(iso);
+  return Number.isNaN(parsed) ? fallback : parsed;
+}
+
 /**
  * Stores and chronologically orders all post and engagement events for timeline playback.
  */
 export class EventTimeline {
   events: TimelineEvent[] = [];
-  startTime = Infinity;
-  endTime = -Infinity;
   private eventCounter = 0;
 
-  setStart(timestamp: string): void {
-    const parsed = new Date(timestamp).getTime();
-    if (!Number.isNaN(parsed)) {
-      this.startTime = parsed;
-    }
-  }
-
-  addEvent(
-    type: EventType,
-    timestamp: string,
-    parentId: string | null = null,
-    idOverride?: string,
-    post?: NormalizedPost,
-  ): TimelineEvent {
-    let time = new Date(timestamp).getTime();
-    if (Number.isNaN(time)) {
-      time = Date.now();
-    }
-
-    this.startTime = Math.min(this.startTime, time);
-    this.endTime = Math.max(this.endTime, time);
-
+  addEvent(type: EventType, timestamp: string, parentId: string | null = null, idOverride?: string): TimelineEvent {
+    const time = safeTimestampMs(timestamp);
     const id = idOverride || `${type}-${time}-${this.eventCounter++}`;
     const event: TimelineEvent = {
       id,
       type,
       time,
       parentId,
-      post,
     };
     this.events.push(event);
     return event;
@@ -73,13 +63,6 @@ export class EventTimeline {
       if (a.id > b.id) return 1;
       return 0;
     });
-  }
-
-  get duration(): number {
-    if (!Number.isFinite(this.startTime) || !Number.isFinite(this.endTime)) {
-      return 0;
-    }
-    return this.endTime - this.startTime;
   }
 }
 
@@ -104,7 +87,6 @@ export class InteractionNetwork {
       type,
       time,
       data,
-      connections: [],
       metrics: { likes: 0, reposts: 0 },
       isSelected,
     };
@@ -122,26 +104,21 @@ export class InteractionNetwork {
     if (!this.parentByTarget.has(targetId)) {
       this.parentByTarget.set(targetId, sourceId);
     }
-    const sourceNode = this.nodes.get(sourceId);
-    if (sourceNode) {
-      sourceNode.connections.push(targetId);
-    }
     return true;
   }
 }
 
 /**
- * Evenly distributes items lacking timestamps across `[startIso, endIso]`.
+ * Deterministically distributes items lacking timestamps across `[startIso, endIso]`.
  */
 export function spreadInteractionTimestamps(
   items: InteractionItem[],
   startIso: string,
   endIso: string,
 ): InteractionItem[] {
-  const start = new Date(startIso).getTime();
-  const rawEnd = new Date(endIso).getTime();
-  const safeStart = Number.isNaN(start) ? Date.now() : start;
-  const safeEnd = Number.isNaN(rawEnd) || rawEnd <= safeStart ? safeStart + 2 * 3600 * 1000 : rawEnd;
+  const safeStart = safeTimestampMs(startIso);
+  const rawEnd = safeTimestampMs(endIso, Number.NaN);
+  const safeEnd = Number.isNaN(rawEnd) || rawEnd <= safeStart ? safeStart + TWO_HOURS_MS : rawEnd;
   const duration = safeEnd - safeStart;
   const count = items.length || 1;
 
@@ -154,6 +131,16 @@ export function spreadInteractionTimestamps(
   });
 }
 
+function interpolateSortedTimes(sortedTimes: number[], fraction: number): number {
+  const maxIdx = sortedTimes.length - 1;
+  const pos = Math.min(maxIdx, Math.max(0, fraction * maxIdx));
+  const lo = Math.floor(pos);
+  const hi = Math.min(maxIdx, lo + 1);
+  const t0 = sortedTimes.at(lo) ?? 0;
+  const t1 = sortedTimes.at(hi) ?? t0;
+  return t0 + (t1 - t0) * (pos - lo);
+}
+
 function findMaxThreadTimestamp(threads: ThreadNode[]): number {
   let maxTime = 0;
   const seen = new Set<string>();
@@ -161,7 +148,7 @@ function findMaxThreadTimestamp(threads: ThreadNode[]): number {
   const walk = (node: ThreadNode) => {
     if (!node.post || seen.has(node.post.uri)) return;
     seen.add(node.post.uri);
-    const t = new Date(node.post.createdAt).getTime();
+    const t = safeTimestampMs(node.post.createdAt, Number.NaN);
     if (!Number.isNaN(t) && t > maxTime) {
       maxTime = t;
     }
@@ -176,108 +163,119 @@ function findMaxThreadTimestamp(threads: ThreadNode[]): number {
   return maxTime;
 }
 
-function addPostInteractionsToTimeline(
+function addEngagementInteractions(
   post: NormalizedPost,
   interactions: PostInteractions,
   threadMaxTime: number,
   timeline: EventTimeline,
-  network: InteractionNetwork,
-  selectedUri: string,
-  stats: GraphStats,
+  maxEvents: number,
 ): void {
-  for (const quote of interactions.quotes) {
-    const qTime = new Date(quote.createdAt).getTime();
-    const isNewQuote = !network.nodes.has(quote.uri);
-    network.addNode(quote.uri, "quote", Number.isNaN(qTime) ? Date.now() : qTime, quote, quote.uri === selectedUri);
-    if (network.addEdge(post.uri, quote.uri, "quote")) {
-      timeline.addEvent("quote", quote.createdAt, post.uri, quote.uri, quote);
-      if (isNewQuote) {
-        stats.quotes++;
-      }
-    }
-  }
+  const postStart = safeTimestampMs(post.createdAt);
+  const fallbackIso = new Date(postStart).toISOString();
 
   for (const like of interactions.likes) {
-    timeline.addEvent("like", like.createdAt || post.createdAt, post.uri, `like-${post.uri}-${like.id}`);
-    stats.likes++;
+    if (timeline.events.length >= maxEvents) return;
+    const likeIso = like.createdAt && !Number.isNaN(Date.parse(like.createdAt)) ? like.createdAt : fallbackIso;
+    timeline.addEvent("like", likeIso, post.uri, `like-${post.uri}-${like.id}`);
   }
 
   const reposts = interactions.reposts;
-  if (reposts.length > 0) {
-    const start = new Date(post.createdAt).getTime();
+  if (reposts.length > 0 && timeline.events.length < maxEvents) {
     const likeTimes = interactions.likes
-      .map((l) => (l.createdAt ? new Date(l.createdAt).getTime() : NaN))
+      .map((l) => safeTimestampMs(l.createdAt, Number.NaN))
       .filter((t) => !Number.isNaN(t))
       .sort((a, b) => a - b);
-    const fallbackEnd = likeTimes.at(-1) ?? Math.min(Date.now(), start + 24 * 3600 * 1000);
+    const rawFallbackEnd = likeTimes.at(-1) ?? Math.min(Date.now(), postStart + ONE_DAY_MS);
+    const safeEnd = rawFallbackEnd > postStart ? rawFallbackEnd : postStart + TWO_HOURS_MS;
 
+    const missingIndices: number[] = [];
     reposts.forEach((repost, idx) => {
+      if (!repost.createdAt || Number.isNaN(Date.parse(repost.createdAt))) {
+        missingIndices.push(idx);
+      }
+    });
+    const missingTotal = missingIndices.length || 1;
+    let missingCursor = 0;
+
+    for (const repost of reposts) {
+      if (timeline.events.length >= maxEvents) return;
       let isoTime = repost.createdAt;
-      if (!isoTime || Number.isNaN(new Date(isoTime).getTime())) {
-        let time: number;
-        if (likeTimes.length > 1) {
-          const s = Math.floor(Math.random() * (likeTimes.length - 1));
-          const t0 = likeTimes.at(s) ?? start;
-          const t1 = likeTimes.at(s + 1) ?? fallbackEnd;
-          time = t0 + Math.random() * (t1 - t0);
-        } else {
-          time = start + (fallbackEnd - start) * ((idx + 0.5) / reposts.length);
-        }
+      if (!isoTime || Number.isNaN(Date.parse(isoTime))) {
+        const fraction = (missingCursor + 0.5) / missingTotal;
+        missingCursor++;
+        const time =
+          likeTimes.length > 1
+            ? interpolateSortedTimes(likeTimes, fraction)
+            : postStart + (safeEnd - postStart) * fraction;
         isoTime = new Date(time).toISOString();
       }
       timeline.addEvent("repost", isoTime, post.uri, `repost-${post.uri}-${repost.id}`);
-      stats.reposts++;
-    });
+    }
   }
 
-  addSyntheticInteractions(post, interactions, threadMaxTime, timeline, stats);
+  addSyntheticInteractions(post, interactions, postStart, threadMaxTime, timeline, maxEvents);
 }
 
 function addSyntheticInteractions(
   post: NormalizedPost,
   interactions: PostInteractions,
+  safeStart: number,
   threadMaxTime: number,
   timeline: EventTimeline,
-  stats: GraphStats,
+  maxEvents: number,
 ): void {
-  const knownLikes = interactions.likes.length;
-  const knownReposts = interactions.reposts.length;
-  const remainingLikes = Math.max(0, (post.likeCount || 0) - knownLikes);
-  const remainingReposts = Math.max(0, (post.repostCount || 0) - knownReposts);
+  const remainingBudget = maxEvents - timeline.events.length;
+  if (remainingBudget <= 0) return;
+
+  const remainingLikes = Math.max(0, (post.likeCount || 0) - interactions.likes.length);
+  const remainingReposts = Math.max(0, (post.repostCount || 0) - interactions.reposts.length);
   const totalMissing = remainingLikes + remainingReposts;
   if (totalMissing <= 0) return;
 
-  const start = new Date(post.createdAt).getTime();
-  const safeStart = Number.isNaN(start) ? Date.now() : start;
-  const spreadEnd = Math.max(threadMaxTime, safeStart + 2 * 3600 * 1000);
-  const duration = spreadEnd - safeStart;
+  const spreadEnd = Math.max(threadMaxTime, safeStart + TWO_HOURS_MS);
+  const startIso = new Date(safeStart).toISOString();
+  const endIso = new Date(spreadEnd).toISOString();
 
-  // Cap synthetic events per post to keep timelines readable without hiding engagement ratio
-  const cappedTotal = Math.min(totalMissing, 100);
+  // Cap synthetic events per post and globally to keep timelines readable without hiding engagement ratio
+  const cappedTotal = Math.min(totalMissing, 100, remainingBudget);
   const likeShare = remainingLikes / totalMissing;
   const syntheticLikes = Math.round(cappedTotal * likeShare);
   const syntheticReposts = cappedTotal - syntheticLikes;
 
-  for (let i = 0; i < syntheticLikes; i++) {
-    const time = safeStart + Math.random() * duration;
-    timeline.addEvent("like", new Date(time).toISOString(), post.uri, `syn-like-${post.uri}-${i}`);
-    stats.likes++;
+  if (syntheticLikes > 0) {
+    const spreadLikes = spreadInteractionTimestamps(
+      Array.from({ length: syntheticLikes }, (_, i) => ({ id: `syn-like-${post.uri}-${i}`, createdAt: null })),
+      startIso,
+      endIso,
+    );
+    for (const item of spreadLikes) {
+      timeline.addEvent("like", item.createdAt ?? startIso, post.uri, item.id);
+    }
   }
-  for (let i = 0; i < syntheticReposts; i++) {
-    const time = safeStart + Math.random() * duration;
-    timeline.addEvent("repost", new Date(time).toISOString(), post.uri, `syn-repost-${post.uri}-${i}`);
-    stats.reposts++;
+
+  if (syntheticReposts > 0) {
+    const spreadReposts = spreadInteractionTimestamps(
+      Array.from({ length: syntheticReposts }, (_, i) => ({ id: `syn-repost-${post.uri}-${i}`, createdAt: null })),
+      startIso,
+      endIso,
+    );
+    for (const item of spreadReposts) {
+      timeline.addEvent("repost", item.createdAt ?? startIso, post.uri, item.id);
+    }
   }
 }
 
 /**
- * Converts loaded threads and interaction maps into a sorted EventTimeline,
- * deduplicated InteractionNetwork, and aggregate GraphStats.
+ * Converts loaded threads and interaction maps into a sorted EventTimeline
+ * and deduplicated InteractionNetwork, enforcing a global event cap while
+ * always preserving all structural post/reply/quote events.
  */
-export function buildGraphData(result: GraphLoadResult): {
+export function buildGraphData(
+  result: GraphLoadResult,
+  maxEvents = MAX_TIMELINE_EVENTS,
+): {
   timeline: EventTimeline;
   network: InteractionNetwork;
-  stats: GraphStats;
 } {
   const { threads, interactionMap, rootUri, selectedUri } = result;
   if (!threads.length || !threads[0]?.post) {
@@ -286,16 +284,12 @@ export function buildGraphData(result: GraphLoadResult): {
 
   const timeline = new EventTimeline();
   const network = new InteractionNetwork();
-  const stats: GraphStats = { totalPosts: 0, replies: 0, quotes: 0, likes: 0, reposts: 0 };
-  const visitedPosts = new Set<string>();
-
-  timeline.setStart(threads[0].post.createdAt);
+  const visitedPosts = new Map<string, NormalizedPost>();
   const threadMaxTime = findMaxThreadTimestamp(threads);
 
-  const processPost = (post: NormalizedPost, parentUri: string | null) => {
-    const alreadyProcessed = visitedPosts.has(post.uri);
-    const postTime = new Date(post.createdAt).getTime();
-    const safeTime = Number.isNaN(postTime) ? Date.now() : postTime;
+  const registerPost = (post: NormalizedPost, parentUri: string | null) => {
+    const alreadyVisited = visitedPosts.has(post.uri);
+    const safeTime = safeTimestampMs(post.createdAt);
 
     let nodeType: NodeType = "quote";
     if (post.uri === rootUri) {
@@ -308,38 +302,51 @@ export function buildGraphData(result: GraphLoadResult): {
 
     if (parentUri) {
       if (network.addEdge(parentUri, post.uri, "reply")) {
-        timeline.addEvent("reply", post.createdAt, parentUri, post.uri, post);
-        stats.replies++;
+        timeline.addEvent("reply", post.createdAt, parentUri, post.uri);
       }
     } else if (!existed && post.uri === rootUri) {
-      timeline.addEvent("root", post.createdAt, null, post.uri, post);
+      timeline.addEvent("root", post.createdAt, null, post.uri);
     }
 
-    if (alreadyProcessed) {
+    if (alreadyVisited) {
       return;
     }
-    visitedPosts.add(post.uri);
-    stats.totalPosts = network.nodes.size;
+    visitedPosts.set(post.uri, post);
 
     const interactions = interactionMap.get(post.uri);
     if (interactions) {
-      addPostInteractionsToTimeline(post, interactions, threadMaxTime, timeline, network, selectedUri, stats);
+      for (const quote of interactions.quotes) {
+        const qTime = safeTimestampMs(quote.createdAt);
+        network.addNode(quote.uri, "quote", qTime, quote, quote.uri === selectedUri);
+        if (network.addEdge(post.uri, quote.uri, "quote")) {
+          timeline.addEvent("quote", quote.createdAt, post.uri, quote.uri);
+        }
+      }
     }
-    stats.totalPosts = network.nodes.size;
   };
 
   const walkThread = (thread: ThreadNode, parentUri: string | null = null) => {
     if (!thread.post) return;
-    processPost(thread.post, parentUri);
+    registerPost(thread.post, parentUri);
     for (const reply of thread.replies) {
       walkThread(reply, thread.post.uri);
     }
   };
 
+  // Pass 1: register all structural nodes/edges first so topology is never truncated by engagement volume
   for (const thread of threads) {
     walkThread(thread);
   }
 
+  // Pass 2: add real and synthetic engagement events within the global event budget
+  for (const post of visitedPosts.values()) {
+    if (timeline.events.length >= maxEvents) break;
+    const interactions = interactionMap.get(post.uri);
+    if (interactions) {
+      addEngagementInteractions(post, interactions, threadMaxTime, timeline, maxEvents);
+    }
+  }
+
   timeline.sort();
-  return { timeline, network, stats };
+  return { timeline, network };
 }

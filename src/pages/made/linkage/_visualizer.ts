@@ -1,11 +1,35 @@
-import * as THREE from "three";
+import {
+  AdditiveBlending,
+  Box3,
+  BufferAttribute,
+  BufferGeometry,
+  CanvasTexture,
+  Color,
+  LineBasicMaterial,
+  LineSegments,
+  MathUtils,
+  PerspectiveCamera,
+  QuadraticBezierCurve3,
+  Raycaster,
+  Scene,
+  Sprite,
+  SpriteMaterial,
+  SRGBColorSpace,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+  type Object3D,
+  type Texture,
+} from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import createGraph, { type Graph } from "ngraph.graph";
 import createLayout, { type Layout } from "ngraph.forcelayout";
-import type { InteractionType, NetworkNode, NodeType } from "./_types";
+import { createConcurrencyLimiter, fetchWithTimeout, isAbortError } from "./_concurrency";
 import type { InteractionNetwork } from "./_timeline";
+import type { InteractionType, NetworkEdge, NetworkNode, NodeType } from "./_types";
+import { isSafePublicHttpsUrl } from "./_url";
 
-export const COLORS = {
+const COLORS = {
   ROOT: 0x0085ff,
   REPLY: 0xffffff,
   QUOTE: 0xffaa00,
@@ -14,18 +38,21 @@ export const COLORS = {
   SELECTED: 0x38bdf8,
 } as const;
 
-const BASE_EDGE_COLORS = new Map<NodeType, THREE.Color>([
-  ["root", new THREE.Color(COLORS.ROOT)],
-  ["reply", new THREE.Color(COLORS.REPLY)],
-  ["quote", new THREE.Color(COLORS.QUOTE)],
+const BASE_EDGE_COLORS = new Map<NodeType, Color>([
+  ["root", new Color(COLORS.ROOT)],
+  ["reply", new Color(COLORS.REPLY)],
+  ["quote", new Color(COLORS.QUOTE)],
 ]);
 
-const DEFAULT_EDGE_COLOR = new THREE.Color(0x444444);
-const WHITE_COLOR = new THREE.Color(1, 1, 1);
+const DEFAULT_EDGE_COLOR = new Color(0x444444);
 const CURVE_SEGMENTS = 16;
-const CURVE_POINT_COUNT = CURVE_SEGMENTS + 1;
+const VERTS_PER_EDGE = CURVE_SEGMENTS * 2;
+const INITIAL_EDGE_CAPACITY = 64;
 const FIXED_PHYSICS_STEP = 1 / 60;
 const MAX_PHYSICS_STEPS_PER_FRAME = 3;
+const AVATAR_SIZE = 128;
+const MAX_CONCURRENT_AVATARS = 6;
+const AVATAR_FETCH_TIMEOUT_MS = 10_000;
 
 export class WebGLUnavailableError extends Error {
   constructor(message = "WebGL is unavailable in this browser or device.") {
@@ -35,7 +62,7 @@ export class WebGLUnavailableError extends Error {
 }
 
 interface ActiveParticle {
-  sprite: THREE.Sprite;
+  sprite: Sprite;
   startTime: number;
   duration: number;
   startY: number;
@@ -43,10 +70,35 @@ interface ActiveParticle {
   nodeId: string;
 }
 
-interface EdgeUserData {
+interface EdgeRecord {
+  id: string;
+  slot: number;
   type: NodeType;
   sourceId: string;
   targetId: string;
+  r: number;
+  g: number;
+  b: number;
+  opacity: number;
+  visible: boolean;
+  geometryDirty: boolean;
+  colorDirty: boolean;
+}
+
+/**
+ * Computes a deterministic, unbiased 3D offset in `[-2.5, +2.45]` per axis for spawning
+ * a child node near its parent before force relaxation.
+ */
+export function computeChildOffset(nodeId: string): [number, number, number] {
+  let hash = 0;
+  for (let j = 0; j < nodeId.length; j++) {
+    hash = (hash << 5) - hash + nodeId.charCodeAt(j);
+    hash >>>= 0;
+  }
+  const offsetX = ((hash % 100) / 100 - 0.5) * 5;
+  const offsetY = (((hash >>> 8) % 100) / 100 - 0.5) * 5;
+  const offsetZ = (((hash >>> 16) % 100) / 100 - 0.5) * 5;
+  return [offsetX, offsetY, offsetZ];
 }
 
 function createPhysicsLayout(graph: Graph): Layout<Graph> {
@@ -60,33 +112,112 @@ function createPhysicsLayout(graph: Graph): Layout<Graph> {
   });
 }
 
+function drawCircularAvatarCanvas(
+  source: CanvasImageSource,
+  sourceWidth: number,
+  sourceHeight: number,
+): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = AVATAR_SIZE;
+  canvas.height = AVATAR_SIZE;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return canvas;
+
+  ctx.beginPath();
+  ctx.arc(AVATAR_SIZE / 2, AVATAR_SIZE / 2, AVATAR_SIZE / 2 - 2, 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.clip();
+
+  const minSide = Math.min(sourceWidth, sourceHeight);
+  const sx = (sourceWidth - minSide) / 2;
+  const sy = (sourceHeight - minSide) / 2;
+  ctx.drawImage(source, sx, sy, minSide, minSide, 0, 0, AVATAR_SIZE, AVATAR_SIZE);
+  return canvas;
+}
+
+function loadBlobAsImage(blob: Blob): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(null);
+    };
+    img.src = objectUrl;
+  });
+}
+
+async function blobToAvatarTexture(blob: Blob): Promise<CanvasTexture | null> {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(blob);
+      try {
+        const canvas = drawCircularAvatarCanvas(bitmap, bitmap.width, bitmap.height);
+        const texture = new CanvasTexture(canvas);
+        texture.colorSpace = SRGBColorSpace;
+        return texture;
+      } finally {
+        bitmap.close();
+      }
+    } catch {
+      // Fall back to HTMLImageElement for formats createImageBitmap cannot decode (e.g. SVG)
+    }
+  }
+
+  const img = await loadBlobAsImage(blob);
+  if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+    return null;
+  }
+  const canvas = drawCircularAvatarCanvas(img, img.naturalWidth, img.naturalHeight);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+
 /**
- * 3D Three.js + ngraph force-directed graph renderer with Auto Tour,
- * interaction particle effects, and raycasted node picking.
+ * 3D Three.js + ngraph force-directed graph renderer with batched LineSegments edges,
+ * demand-driven animation loop, Auto Tour, interaction particles, and WebGL context resilience.
  */
 export class Visualizer {
   private readonly container: HTMLElement;
-  private readonly scene: THREE.Scene;
-  private readonly camera: THREE.PerspectiveCamera;
-  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: Scene;
+  private readonly camera: PerspectiveCamera;
+  private readonly renderer: WebGLRenderer;
   private readonly controls: OrbitControls;
+  private readonly resizeObserver: ResizeObserver | null = null;
+  private containerRect = { left: 0, top: 0, width: 1, height: 1 };
 
-  private readonly nodeMeshes = new Map<string, THREE.Sprite>();
-  private readonly haloMeshes = new Map<string, THREE.Sprite>();
-  private readonly edgeLines = new Map<string, THREE.Line>();
+  private readonly nodeMeshes = new Map<string, Sprite>();
+  private readonly haloMeshes = new Map<string, Sprite>();
+  private readonly edgeRecords = new Map<string, EdgeRecord>();
   private readonly targetScales = new Map<string, number>();
+  private readonly lastMetricTotals = new Map<string, number>();
   private readonly selectedOriginIds = new Set<string>();
-  private visibleNodes = new Set<string>();
+  private readonly dirtyNodeIds = new Set<string>();
+  private visibleNodes: ReadonlySet<string> = new Set<string>();
+  private indexedNetwork: InteractionNetwork | null = null;
+  private readonly edgesByNode = new Map<string, NetworkEdge[]>();
   private inspectedNodeId: string | null = null;
 
-  private readonly textureLoader = new THREE.TextureLoader();
-  private readonly textureCache = new Map<string, THREE.Texture>();
-  private readonly inFlightTextures = new Map<string, Promise<THREE.Texture | null>>();
-  private readonly placeholderTextures: Record<"ROOT" | "REPLY" | "QUOTE", THREE.CanvasTexture>;
-  private readonly circleAlphaTexture: THREE.CanvasTexture;
-  private readonly haloTexture: THREE.CanvasTexture;
-  private readonly heartTexture: THREE.CanvasTexture;
-  private readonly repostTexture: THREE.CanvasTexture;
+  private edgeCapacity = INITIAL_EDGE_CAPACITY;
+  private edgePositions: Float32Array;
+  private edgeColors: Float32Array;
+  private readonly edgeBatchGeometry: BufferGeometry;
+  private readonly edgeBatchMaterial: LineBasicMaterial;
+  private readonly edgeBatch: LineSegments;
+
+  private readonly avatarLimiter = createConcurrencyLimiter(MAX_CONCURRENT_AVATARS);
+  private avatarAbortController = new AbortController();
+  private readonly textureCache = new Map<string, Texture>();
+  private readonly inFlightTextures = new Map<string, Promise<Texture | null>>();
+  private readonly placeholderTextures: Record<"ROOT" | "REPLY" | "QUOTE", CanvasTexture>;
+  private readonly haloTexture: CanvasTexture;
+  private readonly heartTexture: CanvasTexture;
+  private readonly repostTexture: CanvasTexture;
 
   private activeParticles: ActiveParticle[] = [];
   private readonly nodeDiscoveryTimes = new Map<string, number>();
@@ -95,67 +226,75 @@ export class Visualizer {
 
   private physicsGraph: Graph;
   private physicsLayout: Layout<Graph>;
-  private physicsAwakeUntil = Date.now() + 5000;
+  private physicsAwakeUntil = 0;
   private physicsAccumulator = 0;
 
   autoTour = false;
   onTourChange: ((enabled: boolean) => void) | null = null;
   onNodeSelect: ((nodeId: string | null) => void) | null = null;
+  onContextStatusChange: ((lost: boolean) => void) | null = null;
 
-  private readonly graphBoundingBox = new THREE.Box3();
-  private readonly graphCenter = new THREE.Vector3();
+  private readonly graphBoundingBox = new Box3();
+  private readonly graphCenter = new Vector3();
   private graphRadius = 100;
 
-  private readonly _scratchVec3_1 = new THREE.Vector3();
-  private readonly _scratchVec3_2 = new THREE.Vector3();
-  private readonly _scratchTargetPos = new THREE.Vector3();
-  private readonly _scratchTargetScale = new THREE.Vector3();
-  private readonly _scratchStart = new THREE.Vector3();
-  private readonly _scratchEnd = new THREE.Vector3();
-  private readonly _scratchMid = new THREE.Vector3();
-  private readonly _scratchDir = new THREE.Vector3();
-  private readonly _scratchNormal = new THREE.Vector3();
-  private readonly _scratchControl = new THREE.Vector3();
-  private readonly _scratchDirToControl = new THREE.Vector3();
-  private readonly _scratchOffsetStart = new THREE.Vector3();
-  private readonly _scratchDirFromControl = new THREE.Vector3();
-  private readonly _scratchOffsetEnd = new THREE.Vector3();
-  private readonly _scratchPoint = new THREE.Vector3();
-  private readonly _scratchCurve = new THREE.QuadraticBezierCurve3(
-    new THREE.Vector3(),
-    new THREE.Vector3(),
-    new THREE.Vector3(),
-  );
+  private readonly _scratchVec3_1 = new Vector3();
+  private readonly _scratchVec3_2 = new Vector3();
+  private readonly _scratchTargetPos = new Vector3();
+  private readonly _scratchTargetScale = new Vector3();
+  private readonly _scratchStart = new Vector3();
+  private readonly _scratchEnd = new Vector3();
+  private readonly _scratchMid = new Vector3();
+  private readonly _scratchDir = new Vector3();
+  private readonly _scratchNormal = new Vector3();
+  private readonly _scratchControl = new Vector3();
+  private readonly _scratchDirToControl = new Vector3();
+  private readonly _scratchOffsetStart = new Vector3();
+  private readonly _scratchDirFromControl = new Vector3();
+  private readonly _scratchOffsetEnd = new Vector3();
+  private readonly _scratchPrevPoint = new Vector3();
+  private readonly _scratchCurrPoint = new Vector3();
+  private readonly _scratchCurve = new QuadraticBezierCurve3(new Vector3(), new Vector3(), new Vector3());
 
-  private readonly raycaster = new THREE.Raycaster();
-  private readonly pointerNDC = new THREE.Vector2();
+  private readonly raycaster = new Raycaster();
+  private readonly pointerNDC = new Vector2();
+  private readonly raycastTargets: Object3D[] = [];
   private pointerDownPos: { x: number; y: number } | null = null;
+  private pendingHoverPointer: { x: number; y: number } | null = null;
 
   private clearGeneration = 0;
   private _lastFrameTime = 0;
   private _geometryNeedsUpdate = true;
   private needsRender = true;
+  private contextLost = false;
   private rafId: number | null = null;
   private disposed = false;
 
-  private readonly boundResizeHandler: () => void;
+  private readonly boundAnimate: (now: number) => void;
+  private readonly boundResizeFallbackHandler: () => void;
+  private readonly boundVisibilityChangeHandler: () => void;
+  private readonly boundContextLostHandler: (e: Event) => void;
+  private readonly boundContextRestoredHandler: () => void;
   private readonly boundPointerMoveHandler: (e: PointerEvent) => void;
   private readonly boundPointerDownHandler: (e: PointerEvent) => void;
   private readonly boundPointerUpHandler: (e: PointerEvent) => void;
+  private readonly boundWheelHandler: () => void;
   private readonly boundCanvasKeydownHandler: (e: KeyboardEvent) => void;
 
   constructor(container: HTMLElement) {
     this.container = container;
-    this.scene = new THREE.Scene();
+    this.scene = new Scene();
 
-    const width = container.clientWidth || window.innerWidth;
-    const height = container.clientHeight || window.innerHeight;
+    const initialRect = container.getBoundingClientRect();
+    const width = Math.max(1, initialRect.width || container.clientWidth || window.innerWidth);
+    const height = Math.max(1, initialRect.height || container.clientHeight || window.innerHeight);
+    this.containerRect = { left: initialRect.left, top: initialRect.top, width, height };
 
-    this.camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 10000);
+    this.camera = new PerspectiveCamera(75, width / height, 0.1, 10000);
     this.camera.position.z = 100;
 
     try {
-      this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      this.renderer = new WebGLRenderer({ antialias: true, alpha: true });
     } catch {
       throw new WebGLUnavailableError();
     }
@@ -163,7 +302,27 @@ export class Visualizer {
     this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.domElement.tabIndex = 0;
+    this.renderer.domElement.setAttribute(
+      "aria-label",
+      "Interactive 3D interaction graph. Drag to orbit, scroll to zoom, use W, A, S, D to pan, click a node to inspect.",
+    );
     container.appendChild(this.renderer.domElement);
+
+    this.edgePositions = new Float32Array(this.edgeCapacity * VERTS_PER_EDGE * 3);
+    this.edgeColors = new Float32Array(this.edgeCapacity * VERTS_PER_EDGE * 4);
+    this.edgeBatchGeometry = new BufferGeometry();
+    this.edgeBatchGeometry.setAttribute("position", new BufferAttribute(this.edgePositions, 3));
+    this.edgeBatchGeometry.setAttribute("color", new BufferAttribute(this.edgeColors, 4));
+    this.edgeBatchGeometry.setDrawRange(0, 0);
+    this.edgeBatchMaterial = new LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+    });
+    this.edgeBatch = new LineSegments(this.edgeBatchGeometry, this.edgeBatchMaterial);
+    this.edgeBatch.frustumCulled = false;
+    this.scene.add(this.edgeBatch);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -179,13 +338,18 @@ export class Visualizer {
     this.controls.keyPanSpeed = 18;
     this.controls.listenToKeyEvents(this.renderer.domElement);
 
-    this.controls.addEventListener("start", () => this.stopAutoTour());
+    this.controls.addEventListener("start", () => {
+      this.stopAutoTour();
+      this.scheduleFrame();
+    });
     this.controls.addEventListener("change", () => {
       this.needsRender = true;
+      this.scheduleFrame();
+    });
+    this.controls.addEventListener("end", () => {
+      this.scheduleFrame();
     });
 
-    this.textureLoader.setCrossOrigin("anonymous");
-    this.circleAlphaTexture = this.createCircleAlphaTexture();
     this.placeholderTextures = this.createPlaceholders();
     this.haloTexture = this.createHaloTexture();
     this.heartTexture = this.createEmojiTexture("❤️");
@@ -194,52 +358,122 @@ export class Visualizer {
     this.physicsGraph = createGraph();
     this.physicsLayout = createPhysicsLayout(this.physicsGraph);
 
-    this.boundResizeHandler = () => this.onWindowResize();
+    this.boundAnimate = (now) => this.animate(now);
+    this.boundResizeFallbackHandler = () => this.onContainerResize();
+    this.boundVisibilityChangeHandler = () => this.handleVisibilityChange();
+    this.boundContextLostHandler = (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+      this.cancelScheduledFrame();
+      this.onContextStatusChange?.(true);
+    };
+    this.boundContextRestoredHandler = () => {
+      this.contextLost = false;
+      this.needsRender = true;
+      this._geometryNeedsUpdate = true;
+      for (const rec of this.edgeRecords.values()) {
+        rec.geometryDirty = true;
+        rec.colorDirty = true;
+      }
+      this.onContextStatusChange?.(false);
+      this.scheduleFrame();
+    };
     this.boundPointerMoveHandler = (e) => this.handlePointerMove(e);
     this.boundPointerDownHandler = (e) => {
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
       this.renderer.domElement.focus({ preventScroll: true });
+      this.scheduleFrame();
     };
     this.boundPointerUpHandler = (e) => this.handlePointerUp(e);
+    this.boundWheelHandler = () => this.scheduleFrame();
     this.boundCanvasKeydownHandler = (e) => {
       if (e.code === "KeyW" || e.code === "KeyA" || e.code === "KeyS" || e.code === "KeyD") {
         this.stopAutoTour();
+        this.scheduleFrame();
       }
     };
 
-    window.addEventListener("resize", this.boundResizeHandler);
-    this.renderer.domElement.addEventListener("pointermove", this.boundPointerMoveHandler);
-    this.renderer.domElement.addEventListener("pointerdown", this.boundPointerDownHandler);
-    this.renderer.domElement.addEventListener("pointerup", this.boundPointerUpHandler);
-    this.renderer.domElement.addEventListener("keydown", this.boundCanvasKeydownHandler);
+    if (typeof ResizeObserver !== "undefined") {
+      this.resizeObserver = new ResizeObserver(() => this.onContainerResize());
+      this.resizeObserver.observe(container);
+    } else {
+      window.addEventListener("resize", this.boundResizeFallbackHandler);
+    }
+
+    document.addEventListener("visibilitychange", this.boundVisibilityChangeHandler);
+    const domEl = this.renderer.domElement;
+    domEl.addEventListener("webglcontextlost", this.boundContextLostHandler);
+    domEl.addEventListener("webglcontextrestored", this.boundContextRestoredHandler);
+    domEl.addEventListener("pointermove", this.boundPointerMoveHandler);
+    domEl.addEventListener("pointerdown", this.boundPointerDownHandler);
+    domEl.addEventListener("pointerup", this.boundPointerUpHandler);
+    domEl.addEventListener("wheel", this.boundWheelHandler, { passive: true });
+    domEl.addEventListener("keydown", this.boundCanvasKeydownHandler);
+  }
+
+  focusCanvas(): void {
+    if (!this.disposed) {
+      this.renderer.domElement.focus({ preventScroll: true });
+    }
+  }
+
+  private cancelScheduledFrame(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this._lastFrameTime = 0;
+  }
+
+  private scheduleFrame(): void {
+    if (this.disposed || this.contextLost || this.rafId !== null || document.hidden) {
+      return;
+    }
+    this.rafId = requestAnimationFrame(this.boundAnimate);
+  }
+
+  private handleVisibilityChange(): void {
+    if (document.hidden) {
+      this.cancelScheduledFrame();
+    } else if (!this.disposed && !this.contextLost) {
+      this.needsRender = true;
+      this.scheduleFrame();
+    }
   }
 
   private pickNodeAtPointer(clientX: number, clientY: number): string | null {
     if (this.visibleNodes.size === 0) return null;
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return null;
+    const { left, top, width, height } = this.containerRect;
+    if (width <= 0 || height <= 0) return null;
 
-    this.pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-    this.pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.pointerNDC.x = ((clientX - left) / width) * 2 - 1;
+    this.pointerNDC.y = -((clientY - top) / height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNDC, this.camera);
 
-    const targets: THREE.Object3D[] = [];
+    this.raycastTargets.length = 0;
     for (const id of this.visibleNodes) {
       const sprite = this.nodeMeshes.get(id);
       if (sprite?.visible) {
-        targets.push(sprite);
+        this.raycastTargets.push(sprite);
       }
     }
-    if (targets.length === 0) return null;
+    if (this.raycastTargets.length === 0) return null;
 
-    const hits = this.raycaster.intersectObjects(targets, false);
+    const hits = this.raycaster.intersectObjects(this.raycastTargets, false);
+    this.raycastTargets.length = 0;
     const hitId = hits[0]?.object?.userData?.nodeId;
     return typeof hitId === "string" ? hitId : null;
   }
 
   private handlePointerMove(e: PointerEvent): void {
-    const hovered = this.pickNodeAtPointer(e.clientX, e.clientY);
-    this.renderer.domElement.style.cursor = hovered ? "pointer" : "grab";
+    if (e.buttons !== 0) {
+      this.pendingHoverPointer = null;
+      this.scheduleFrame();
+      return;
+    }
+    if (this.visibleNodes.size === 0) return;
+    this.pendingHoverPointer = { x: e.clientX, y: e.clientY };
+    this.scheduleFrame();
   }
 
   private handlePointerUp(e: PointerEvent): void {
@@ -256,12 +490,14 @@ export class Visualizer {
   setInspectedNode(nodeId: string | null): void {
     this.inspectedNodeId = nodeId;
     this.needsRender = true;
+    this.scheduleFrame();
   }
 
   wakePhysics(duration = 5000): void {
-    this.physicsAwakeUntil = Date.now() + duration;
+    this.physicsAwakeUntil = performance.now() + duration;
     this._geometryNeedsUpdate = true;
     this.needsRender = true;
+    this.scheduleFrame();
   }
 
   startAutoTour(): void {
@@ -270,6 +506,7 @@ export class Visualizer {
     this.controls.autoRotate = true;
     this.needsRender = true;
     this.onTourChange?.(true);
+    this.scheduleFrame();
   }
 
   stopAutoTour(): void {
@@ -278,6 +515,7 @@ export class Visualizer {
     this.controls.autoRotate = false;
     this.needsRender = true;
     this.onTourChange?.(false);
+    this.scheduleFrame();
   }
 
   private updateGraphBounds(): void {
@@ -319,7 +557,7 @@ export class Visualizer {
     const offset = this._scratchVec3_1.subVectors(this.camera.position, this.controls.target);
     const currentDistance = offset.length();
     if (currentDistance > 1e-4) {
-      const nextDistance = THREE.MathUtils.lerp(currentDistance, idealDistance, 1 - Math.exp(-1.5 * delta));
+      const nextDistance = MathUtils.lerp(currentDistance, idealDistance, 1 - Math.exp(-1.5 * delta));
       offset.multiplyScalar(nextDistance / currentDistance);
       this.camera.position.copy(this.controls.target).add(offset);
     }
@@ -334,12 +572,14 @@ export class Visualizer {
     this.camera.up.set(0, 1, 0);
     this.controls.update();
     this.needsRender = true;
+    this.scheduleFrame();
   }
 
-  clear(): void {
+  private clearSceneObjects(): void {
     this.clearGeneration++;
-    this.stopAutoTour();
+    this.avatarAbortController.abort();
     this.inspectedNodeId = null;
+    this.pendingHoverPointer = null;
 
     for (const texture of this.textureCache.values()) {
       texture.dispose();
@@ -366,18 +606,16 @@ export class Visualizer {
     }
     this.haloMeshes.clear();
 
-    for (const line of this.edgeLines.values()) {
-      this.scene.remove(line);
-      if (line.material instanceof THREE.Material) {
-        line.material.dispose();
-      }
-      line.geometry.dispose();
-    }
-    this.edgeLines.clear();
+    this.edgeRecords.clear();
+    this.edgeBatchGeometry.setDrawRange(0, 0);
 
     this.targetScales.clear();
+    this.lastMetricTotals.clear();
     this.selectedOriginIds.clear();
-    this.visibleNodes.clear();
+    this.dirtyNodeIds.clear();
+    this.visibleNodes = new Set<string>();
+    this.indexedNetwork = null;
+    this.edgesByNode.clear();
     this.nodeDiscoveryTimes.clear();
     this.edgeDiscoveryTimes.clear();
     this.nodeInteractionTimes.clear();
@@ -385,7 +623,15 @@ export class Visualizer {
     this.graphBoundingBox.makeEmpty();
     this.graphCenter.set(0, 0, 0);
     this.graphRadius = 100;
+    this.physicsAwakeUntil = 0;
     this.physicsAccumulator = 0;
+  }
+
+  clear(): void {
+    if (this.disposed) return;
+    this.stopAutoTour();
+    this.clearSceneObjects();
+    this.avatarAbortController = new AbortController();
 
     this.physicsLayout.dispose();
     this.physicsGraph = createGraph();
@@ -398,27 +644,14 @@ export class Visualizer {
     this.controls.target.set(0, 0, 0);
     this.controls.update();
 
-    this.wakePhysics();
-    this.renderer.render(this.scene, this.camera);
-  }
-
-  private createCircleAlphaTexture(): THREE.CanvasTexture {
-    const canvas = document.createElement("canvas");
-    canvas.width = 128;
-    canvas.height = 128;
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      ctx.fillStyle = "#000000";
-      ctx.fillRect(0, 0, 128, 128);
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(64, 64, 62, 0, Math.PI * 2);
-      ctx.fill();
+    this.cancelScheduledFrame();
+    this.needsRender = false;
+    if (!this.contextLost) {
+      this.renderer.render(this.scene, this.camera);
     }
-    return new THREE.CanvasTexture(canvas);
   }
 
-  private createPlaceholders(): Record<"ROOT" | "REPLY" | "QUOTE", THREE.CanvasTexture> {
+  private createPlaceholders(): Record<"ROOT" | "REPLY" | "QUOTE", CanvasTexture> {
     const create = (color: number) => {
       const canvas = document.createElement("canvas");
       canvas.width = 64;
@@ -430,8 +663,8 @@ export class Visualizer {
         ctx.arc(32, 32, 30, 0, Math.PI * 2);
         ctx.fill();
       }
-      const tex = new THREE.CanvasTexture(canvas);
-      tex.colorSpace = THREE.SRGBColorSpace;
+      const tex = new CanvasTexture(canvas);
+      tex.colorSpace = SRGBColorSpace;
       return tex;
     };
     return {
@@ -441,7 +674,7 @@ export class Visualizer {
     };
   }
 
-  private createHaloTexture(): THREE.CanvasTexture {
+  private createHaloTexture(): CanvasTexture {
     const canvas = document.createElement("canvas");
     canvas.width = 128;
     canvas.height = 128;
@@ -454,12 +687,12 @@ export class Visualizer {
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 128, 128);
     }
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
+    const tex = new CanvasTexture(canvas);
+    tex.colorSpace = SRGBColorSpace;
     return tex;
   }
 
-  private createEmojiTexture(emoji: string): THREE.CanvasTexture {
+  private createEmojiTexture(emoji: string): CanvasTexture {
     const canvas = document.createElement("canvas");
     canvas.width = 64;
     canvas.height = 64;
@@ -470,13 +703,13 @@ export class Visualizer {
       ctx.textBaseline = "middle";
       ctx.fillText(emoji, 32, 32);
     }
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
+    const tex = new CanvasTexture(canvas);
+    tex.colorSpace = SRGBColorSpace;
     return tex;
   }
 
   spawnInteractionParticle(nodeId: string, type: InteractionType, reducedMotion = false): void {
-    const now = Date.now();
+    const now = performance.now();
     const existing = this.nodeInteractionTimes.get(nodeId);
     const duration = 1500;
 
@@ -486,12 +719,13 @@ export class Visualizer {
         type: existing?.type === "repost" ? "repost" : type,
       });
       this.needsRender = true;
+      this.scheduleFrame();
     }
 
     if (reducedMotion) return;
 
     const nodeMesh = this.nodeMeshes.get(nodeId);
-    if (!nodeMesh || !nodeMesh.visible) return;
+    if (!nodeMesh || !this.visibleNodes.has(nodeId)) return;
 
     let countForNode = 0;
     for (const p of this.activeParticles) {
@@ -499,14 +733,15 @@ export class Visualizer {
     }
     if (countForNode > 2) return;
 
-    const material = new THREE.SpriteMaterial({
+    const material = new SpriteMaterial({
       map: type === "like" ? this.heartTexture : this.repostTexture,
       transparent: true,
       opacity: 1,
     });
-    const sprite = new THREE.Sprite(material);
+    const sprite = new Sprite(material);
     sprite.position.copy(nodeMesh.position);
-    sprite.position.y += nodeMesh.scale.y * 0.5;
+    const scaleY = Math.max(nodeMesh.scale.y, this.targetScales.get(nodeId) ?? 3);
+    sprite.position.y += scaleY * 0.5;
     sprite.scale.setScalar(4);
     this.scene.add(sprite);
 
@@ -519,32 +754,60 @@ export class Visualizer {
       nodeId,
     });
     this.needsRender = true;
+    this.scheduleFrame();
   }
 
-  onWindowResize(): void {
-    const width = this.container.clientWidth || window.innerWidth;
-    const height = this.container.clientHeight || window.innerHeight;
+  private onContainerResize(): void {
+    if (this.disposed) return;
+    const rect = this.container.getBoundingClientRect();
+    const width = Math.max(1, rect.width || this.container.clientWidth || window.innerWidth);
+    const height = Math.max(1, rect.height || this.container.clientHeight || window.innerHeight);
+    this.containerRect = { left: rect.left, top: rect.top, width, height };
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
     this.needsRender = true;
+    this.scheduleFrame();
   }
 
-  private loadTextureAsync(url: string): Promise<THREE.Texture | null> {
-    return new Promise((resolve) => {
-      this.textureLoader.load(
-        url,
-        (texture) => {
-          texture.colorSpace = THREE.SRGBColorSpace;
-          resolve(texture);
-        },
-        undefined,
-        () => resolve(null),
+  private async fetchAvatarTextureOnce(targetUrl: string, signal: AbortSignal): Promise<Texture | null> {
+    try {
+      const resp = await this.avatarLimiter(
+        () => fetchWithTimeout(globalThis.fetch, targetUrl, signal, AVATAR_FETCH_TIMEOUT_MS, { mode: "cors" }),
+        signal,
       );
-    });
+      if (!resp.ok || signal.aborted) return null;
+      const blob = await resp.blob();
+      if (signal.aborted) return null;
+      return await blobToAvatarTexture(blob);
+    } catch (err) {
+      if (isAbortError(err)) return null;
+      return null;
+    }
   }
 
-  private async loadAvatarTexture(url: string, nodeId: string): Promise<void> {
+  private async fetchAvatarWithFallback(url: string, generation: number, signal: AbortSignal): Promise<Texture | null> {
+    const proxiedUrl = `https://images.weserv.nl/?url=${encodeURIComponent(url)}&w=256&h=256&fit=cover`;
+    // cdn.bsky.app omits Access-Control-Allow-Origin for WebGL textures; proxy directly to avoid CORS console noise
+    const preferProxy = url.startsWith("https://cdn.bsky.app/");
+    let tex = await this.fetchAvatarTextureOnce(preferProxy ? proxiedUrl : url, signal);
+    if (!tex && !preferProxy && !signal.aborted) {
+      tex = await this.fetchAvatarTextureOnce(proxiedUrl, signal);
+    }
+    if (tex) {
+      if (generation !== this.clearGeneration || this.disposed) {
+        tex.dispose();
+        return null;
+      }
+      this.textureCache.set(url, tex);
+    }
+    return tex;
+  }
+
+  private async loadAvatarTexture(rawUrl: string, nodeId: string): Promise<void> {
+    if (!isSafePublicHttpsUrl(rawUrl)) return;
+    const url = rawUrl.trim();
+
     const cached = this.textureCache.get(url);
     if (cached) {
       this.updateNodeTexture(nodeId, cached);
@@ -552,27 +815,17 @@ export class Visualizer {
     }
 
     const generation = this.clearGeneration;
+    const signal = this.avatarAbortController.signal;
     let pending = this.inFlightTextures.get(url);
     if (!pending) {
-      pending = (async () => {
-        const proxiedUrl = `https://images.weserv.nl/?url=${encodeURIComponent(url)}&w=256&h=256&fit=cover`;
-        // cdn.bsky.app omits Access-Control-Allow-Origin for WebGL textures; proxy directly to avoid CORS console noise
-        const preferProxy = url.startsWith("https://cdn.bsky.app/");
-        let tex = await this.loadTextureAsync(preferProxy ? proxiedUrl : url);
-        if (!tex && !preferProxy) {
-          tex = await this.loadTextureAsync(proxiedUrl);
+      const created = this.fetchAvatarWithFallback(url, generation, signal);
+      this.inFlightTextures.set(url, created);
+      pending = created;
+      void created.finally(() => {
+        if (this.inFlightTextures.get(url) === created) {
+          this.inFlightTextures.delete(url);
         }
-        if (tex) {
-          if (generation !== this.clearGeneration || this.disposed) {
-            tex.dispose();
-            return null;
-          }
-          this.textureCache.set(url, tex);
-        }
-        this.inFlightTextures.delete(url);
-        return tex;
-      })();
-      this.inFlightTextures.set(url, pending);
+      });
     }
 
     const texture = await pending;
@@ -581,17 +834,17 @@ export class Visualizer {
     }
   }
 
-  private updateNodeTexture(nodeId: string, texture: THREE.Texture): void {
+  private updateNodeTexture(nodeId: string, texture: Texture): void {
     const sprite = this.nodeMeshes.get(nodeId);
     if (sprite) {
       sprite.material.map = texture;
-      sprite.material.alphaMap = this.circleAlphaTexture;
       sprite.material.needsUpdate = true;
       this.needsRender = true;
+      this.scheduleFrame();
     }
   }
 
-  private createNodeMesh(node: NetworkNode): THREE.Sprite {
+  private createNodeMesh(node: NetworkNode): Sprite {
     let placeholderMap = this.placeholderTextures.REPLY;
     if (node.type === "root") {
       placeholderMap = this.placeholderTextures.ROOT;
@@ -599,26 +852,26 @@ export class Visualizer {
       placeholderMap = this.placeholderTextures.QUOTE;
     }
 
-    const mat = new THREE.SpriteMaterial({
+    const mat = new SpriteMaterial({
       map: placeholderMap,
       transparent: true,
       opacity: 0,
       depthWrite: false,
     });
-    const sprite = new THREE.Sprite(mat);
+    const sprite = new Sprite(mat);
     sprite.scale.setScalar(0.001);
     sprite.userData = { nodeId: node.id };
     this.scene.add(sprite);
     this.nodeMeshes.set(node.id, sprite);
 
-    const haloMat = new THREE.SpriteMaterial({
+    const haloMat = new SpriteMaterial({
       map: this.haloTexture,
       transparent: true,
       opacity: 0,
-      blending: THREE.AdditiveBlending,
+      blending: AdditiveBlending,
       depthWrite: false,
     });
-    const halo = new THREE.Sprite(haloMat);
+    const halo = new Sprite(haloMat);
     this.scene.add(halo);
     this.haloMeshes.set(node.id, halo);
 
@@ -634,43 +887,54 @@ export class Visualizer {
     return sprite;
   }
 
-  private createEdgeLine(id: string, type: NodeType, sourceId: string, targetId: string): THREE.Line {
-    const color = BASE_EDGE_COLORS.get(type) ?? DEFAULT_EDGE_COLOR;
-    const material = new THREE.LineBasicMaterial({
-      color: color.clone(),
-      transparent: true,
+  private ensureEdgeCapacity(neededEdges: number): void {
+    if (neededEdges <= this.edgeCapacity) return;
+    const nextCapacity = Math.max(this.edgeCapacity * 2, neededEdges);
+    const nextPositions = new Float32Array(nextCapacity * VERTS_PER_EDGE * 3);
+    const nextColors = new Float32Array(nextCapacity * VERTS_PER_EDGE * 4);
+    nextPositions.set(this.edgePositions);
+    nextColors.set(this.edgeColors);
+
+    this.edgeCapacity = nextCapacity;
+    this.edgePositions = nextPositions;
+    this.edgeColors = nextColors;
+    this.edgeBatchGeometry.setAttribute("position", new BufferAttribute(nextPositions, 3));
+    this.edgeBatchGeometry.setAttribute("color", new BufferAttribute(nextColors, 4));
+  }
+
+  private addEdgeRecord(id: string, type: NodeType, sourceId: string, targetId: string): void {
+    const slot = this.edgeRecords.size;
+    this.ensureEdgeCapacity(slot + 1);
+    const baseColor = BASE_EDGE_COLORS.get(type) ?? DEFAULT_EDGE_COLOR;
+
+    const record: EdgeRecord = {
+      id,
+      slot,
+      type,
+      sourceId,
+      targetId,
+      r: baseColor.r,
+      g: baseColor.g,
+      b: baseColor.b,
       opacity: 0,
-    });
-
-    const geometry = new THREE.BufferGeometry();
-    const positions = new Float32Array(CURVE_POINT_COUNT * 3);
-    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-
-    const line = new THREE.Line(geometry, material);
-    const data: EdgeUserData = { type, sourceId, targetId };
-    line.userData = data;
-    this.scene.add(line);
-    this.edgeLines.set(id, line);
-    return line;
+      visible: false,
+      geometryDirty: true,
+      colorDirty: true,
+    };
+    this.edgeRecords.set(id, record);
+    this.edgeBatchGeometry.setDrawRange(0, this.edgeRecords.size * VERTS_PER_EDGE);
   }
 
   private addPhysicsNode(nodeId: string, node: NetworkNode, network: InteractionNetwork): void {
     const mesh = this.createNodeMesh(node);
-    this.nodeDiscoveryTimes.set(nodeId, Date.now());
+    this.nodeDiscoveryTimes.set(nodeId, performance.now());
     this.physicsGraph.addNode(nodeId);
 
     const parentId = network.parentByTarget.get(nodeId);
     const parentInPhysics = parentId ? this.physicsGraph.getNode(parentId) : undefined;
     if (parentId && parentInPhysics) {
       const pPos = this.physicsLayout.getNodePosition(parentId);
-      let hash = 0;
-      for (let j = 0; j < nodeId.length; j++) {
-        hash = (hash << 5) - hash + nodeId.charCodeAt(j);
-        hash |= 0;
-      }
-      const offsetX = ((hash % 100) / 100 - 0.5) * 5;
-      const offsetY = (((hash >> 8) % 100) / 100 - 0.5) * 5;
-      const offsetZ = (((hash >> 16) % 100) / 100 - 0.5) * 5;
+      const [offsetX, offsetY, offsetZ] = computeChildOffset(nodeId);
 
       this.physicsLayout.setNodePosition(nodeId, pPos.x + offsetX, pPos.y + offsetY, (pPos.z || 0) + offsetZ);
       const parentMesh = this.nodeMeshes.get(parentId);
@@ -690,50 +954,89 @@ export class Visualizer {
     }
   }
 
-  private addPhysicsEdges(network: InteractionNetwork, visibleNodeIds: Set<string>): void {
-    for (const edge of network.edges) {
-      if (!visibleNodeIds.has(edge.source) || !visibleNodeIds.has(edge.target)) {
-        continue;
-      }
-      const edgeId = `${edge.source}\0${edge.target}`;
-      if (this.edgeLines.has(edgeId)) continue;
+  private indexNetworkEdges(network: InteractionNetwork): void {
+    if (this.indexedNetwork === network) return;
+    this.indexedNetwork = network;
+    this.edgesByNode.clear();
 
-      const sourceInPhysics = this.physicsGraph.getNode(edge.source);
-      const targetInPhysics = this.physicsGraph.getNode(edge.target);
-      if (sourceInPhysics && targetInPhysics) {
-        this.physicsGraph.addLink(edge.source, edge.target);
-        this.createEdgeLine(edgeId, edge.type, edge.source, edge.target);
-        this.edgeDiscoveryTimes.set(edgeId, Date.now());
+    for (const edge of network.edges) {
+      let srcList = this.edgesByNode.get(edge.source);
+      if (!srcList) {
+        srcList = [];
+        this.edgesByNode.set(edge.source, srcList);
+      }
+      srcList.push(edge);
+
+      let dstList = this.edgesByNode.get(edge.target);
+      if (!dstList) {
+        dstList = [];
+        this.edgesByNode.set(edge.target, dstList);
+      }
+      dstList.push(edge);
+    }
+  }
+
+  private addIncidentPhysicsEdges(newlyAddedNodeIds: string[], visibleNodeIds: ReadonlySet<string>): void {
+    const now = performance.now();
+    for (const nodeId of newlyAddedNodeIds) {
+      const incident = this.edgesByNode.get(nodeId);
+      if (!incident) continue;
+
+      for (const edge of incident) {
+        if (!visibleNodeIds.has(edge.source) || !visibleNodeIds.has(edge.target)) {
+          continue;
+        }
+        const edgeId = `${edge.source}\0${edge.target}`;
+        if (this.edgeRecords.has(edgeId)) continue;
+
+        if (this.physicsGraph.getNode(edge.source) && this.physicsGraph.getNode(edge.target)) {
+          this.physicsGraph.addLink(edge.source, edge.target);
+          this.addEdgeRecord(edgeId, edge.type, edge.source, edge.target);
+          this.edgeDiscoveryTimes.set(edgeId, now);
+        }
       }
     }
   }
 
-  update(network: InteractionNetwork, visibleNodeIds: Set<string>): void {
-    const oldSize = this.visibleNodes.size;
-    this.visibleNodes = visibleNodeIds;
-    if (visibleNodeIds.size !== oldSize) {
-      this.wakePhysics();
-    }
+  update(network: InteractionNetwork, visibleNodeIds: ReadonlySet<string>): void {
+    if (this.disposed) return;
+    this.indexNetworkEdges(network);
 
+    const prevCount = this.visibleNodes.size;
+    this.visibleNodes = visibleNodeIds;
+
+    const newlyAddedNodeIds: string[] = [];
     for (const nodeId of visibleNodeIds) {
       const node = network.nodes.get(nodeId);
       if (!node) continue;
 
-      const baseRadius = node.type === "root" ? 8.0 : 5.0;
-      const totalVolume = Math.pow(baseRadius, 3) + (node.metrics.likes + node.metrics.reposts) * 10.0;
-      const newScale = Math.pow(totalVolume, 1 / 3);
-      if (this.targetScales.get(nodeId) !== newScale) {
-        this.targetScales.set(nodeId, newScale);
-        this._geometryNeedsUpdate = true;
+      const metricTotal = node.metrics.likes + node.metrics.reposts;
+      if (this.lastMetricTotals.get(nodeId) !== metricTotal) {
+        this.lastMetricTotals.set(nodeId, metricTotal);
+        const baseRadius = node.type === "root" ? 8.0 : 5.0;
+        const totalVolume = baseRadius ** 3 + metricTotal * 10.0;
+        const newScale = Math.cbrt(totalVolume);
+        if (this.targetScales.get(nodeId) !== newScale) {
+          this.targetScales.set(nodeId, newScale);
+          this._geometryNeedsUpdate = true;
+        }
       }
 
       if (!this.nodeMeshes.has(nodeId)) {
         this.addPhysicsNode(nodeId, node, network);
+        newlyAddedNodeIds.push(nodeId);
       }
     }
 
-    this.addPhysicsEdges(network, visibleNodeIds);
+    if (newlyAddedNodeIds.length > 0) {
+      this.addIncidentPhysicsEdges(newlyAddedNodeIds, visibleNodeIds);
+      this.wakePhysics();
+    } else if (visibleNodeIds.size !== prevCount) {
+      this.wakePhysics();
+    }
+
     this.needsRender = true;
+    this.scheduleFrame();
   }
 
   private animateParticles(now: number): void {
@@ -785,8 +1088,8 @@ export class Visualizer {
 
   private updateNodeHalo(
     id: string,
-    halo: THREE.Sprite,
-    mesh: THREE.Sprite,
+    halo: Sprite,
+    mesh: Sprite,
     discPulse: number,
     intPulse: number,
     intType: InteractionType | null,
@@ -823,6 +1126,8 @@ export class Visualizer {
 
   private animateNodes(now: number, smooth: number, updateGeometry: boolean): boolean {
     let anyMoving = false;
+    this.dirtyNodeIds.clear();
+
     for (const [id, mesh] of this.nodeMeshes) {
       const isVisible = this.visibleNodes.has(id);
       const pos = this.physicsLayout.getNodePosition(id);
@@ -838,10 +1143,25 @@ export class Visualizer {
       const targetO = isVisible ? 1.0 : 0.0;
 
       if (updateGeometry || discPulse > 0 || intPulse > 0 || Math.abs(mesh.scale.x - targetS) > 0.01) {
+        const prevX = mesh.position.x;
+        const prevY = mesh.position.y;
+        const prevZ = mesh.position.z;
+        const prevScale = mesh.scale.x;
+
         this._scratchTargetPos.set(pos.x, pos.y, pos.z || 0);
         mesh.position.lerp(this._scratchTargetPos, smooth);
         this._scratchTargetScale.set(targetS, targetS, 1.0);
         mesh.scale.lerp(this._scratchTargetScale, smooth);
+
+        const moved =
+          Math.abs(mesh.position.x - prevX) > 1e-4 ||
+          Math.abs(mesh.position.y - prevY) > 1e-4 ||
+          Math.abs(mesh.position.z - prevZ) > 1e-4 ||
+          Math.abs(mesh.scale.x - prevScale) > 1e-4;
+        if (moved) {
+          this.dirtyNodeIds.add(id);
+        }
+
         if (
           Math.abs(mesh.scale.x - targetS) > 0.01 ||
           mesh.position.distanceToSquared(this._scratchTargetPos) > 0.001
@@ -851,7 +1171,7 @@ export class Visualizer {
       }
 
       if (Math.abs(mesh.material.opacity - targetO) > 0.005) {
-        mesh.material.opacity = THREE.MathUtils.lerp(mesh.material.opacity, targetO, smooth);
+        mesh.material.opacity = MathUtils.lerp(mesh.material.opacity, targetO, smooth);
         anyMoving = true;
       } else {
         mesh.material.opacity = targetO;
@@ -865,7 +1185,7 @@ export class Visualizer {
     return anyMoving;
   }
 
-  private updateEdgeGeometry(line: THREE.Line, sMesh: THREE.Sprite, tMesh: THREE.Sprite): void {
+  private writeEdgeCurve(slot: number, sMesh: Sprite, tMesh: Sprite): void {
     this._scratchStart.copy(sMesh.position);
     this._scratchEnd.copy(tMesh.position);
 
@@ -895,13 +1215,31 @@ export class Visualizer {
     this._scratchCurve.v1.copy(this._scratchControl);
     this._scratchCurve.v2.copy(this._scratchOffsetEnd);
 
-    const posAttr = line.geometry.getAttribute("position") as THREE.BufferAttribute;
-    for (let i = 0; i < CURVE_POINT_COUNT; i++) {
-      this._scratchCurve.getPoint(i / CURVE_SEGMENTS, this._scratchPoint);
-      posAttr.setXYZ(i, this._scratchPoint.x, this._scratchPoint.y, this._scratchPoint.z);
+    const positions = this.edgePositions;
+    let offset = slot * VERTS_PER_EDGE * 3;
+    this._scratchCurve.getPoint(0, this._scratchPrevPoint);
+    for (let i = 1; i <= CURVE_SEGMENTS; i++) {
+      this._scratchCurve.getPoint(i / CURVE_SEGMENTS, this._scratchCurrPoint);
+      positions[offset++] = this._scratchPrevPoint.x;
+      positions[offset++] = this._scratchPrevPoint.y;
+      positions[offset++] = this._scratchPrevPoint.z;
+      positions[offset++] = this._scratchCurrPoint.x;
+      positions[offset++] = this._scratchCurrPoint.y;
+      positions[offset++] = this._scratchCurrPoint.z;
+      this._scratchPrevPoint.copy(this._scratchCurrPoint);
     }
-    posAttr.needsUpdate = true;
-    line.geometry.computeBoundingSphere();
+  }
+
+  private writeEdgeColor(slot: number, r: number, g: number, b: number, a: number): void {
+    const colors = this.edgeColors;
+    let offset = slot * VERTS_PER_EDGE * 4;
+    const end = offset + VERTS_PER_EDGE * 4;
+    while (offset < end) {
+      colors[offset++] = r;
+      colors[offset++] = g;
+      colors[offset++] = b;
+      colors[offset++] = a;
+    }
   }
 
   private getEdgeDiscoveryPulse(id: string, isVisible: boolean, now: number): number {
@@ -915,69 +1253,125 @@ export class Visualizer {
     return 0;
   }
 
-  private animateEdgeLine(id: string, line: THREE.Line, now: number, smooth: number, updateGeometry: boolean): boolean {
-    const { type, sourceId, targetId } = line.userData as EdgeUserData;
-    const isVisible = this.visibleNodes.has(sourceId) && this.visibleNodes.has(targetId);
-    const pulse = this.getEdgeDiscoveryPulse(id, isVisible, now);
+  private animateEdgeRecord(
+    record: EdgeRecord,
+    now: number,
+    smooth: number,
+  ): {
+    animating: boolean;
+    wrotePosition: boolean;
+    wroteColor: boolean;
+  } {
+    const isVisible = this.visibleNodes.has(record.sourceId) && this.visibleNodes.has(record.targetId);
+    const pulse = this.getEdgeDiscoveryPulse(record.id, isVisible, now);
     let animating = pulse > 0;
+    let colorChanged = record.colorDirty;
 
-    const mat = line.material as THREE.LineBasicMaterial;
     if (pulse > 0) {
-      mat.color.copy(WHITE_COLOR);
+      if (record.r !== 1 || record.g !== 1 || record.b !== 1) {
+        record.r = 1;
+        record.g = 1;
+        record.b = 1;
+        colorChanged = true;
+      }
     } else {
-      const baseColor = BASE_EDGE_COLORS.get(type) ?? DEFAULT_EDGE_COLOR;
+      const baseColor = BASE_EDGE_COLORS.get(record.type) ?? DEFAULT_EDGE_COLOR;
       const colorDelta =
-        Math.abs(mat.color.r - baseColor.r) + Math.abs(mat.color.g - baseColor.g) + Math.abs(mat.color.b - baseColor.b);
+        Math.abs(record.r - baseColor.r) + Math.abs(record.g - baseColor.g) + Math.abs(record.b - baseColor.b);
       if (colorDelta > 0.015) {
-        mat.color.lerp(baseColor, smooth);
+        record.r = MathUtils.lerp(record.r, baseColor.r, smooth);
+        record.g = MathUtils.lerp(record.g, baseColor.g, smooth);
+        record.b = MathUtils.lerp(record.b, baseColor.b, smooth);
         animating = true;
-      } else {
-        mat.color.copy(baseColor);
+        colorChanged = true;
+      } else if (colorDelta > 0) {
+        record.r = baseColor.r;
+        record.g = baseColor.g;
+        record.b = baseColor.b;
+        colorChanged = true;
       }
     }
 
     const targetO = isVisible ? 0.3 + pulse * 0.7 : 0.0;
-    if (Math.abs(mat.opacity - targetO) > 0.005) {
-      mat.opacity = THREE.MathUtils.lerp(mat.opacity, targetO, smooth);
+    if (Math.abs(record.opacity - targetO) > 0.005) {
+      record.opacity = MathUtils.lerp(record.opacity, targetO, smooth);
       animating = true;
-    } else {
-      mat.opacity = targetO;
+      colorChanged = true;
+    } else if (record.opacity !== targetO) {
+      record.opacity = targetO;
+      colorChanged = true;
     }
-    line.visible = mat.opacity > 0.01;
 
-    if (line.visible && updateGeometry) {
-      const sMesh = this.nodeMeshes.get(sourceId);
-      const tMesh = this.nodeMeshes.get(targetId);
+    const nowVisible = record.opacity > 0.01;
+    const becameVisible = nowVisible && !record.visible;
+    let wroteColor = false;
+    if (colorChanged || nowVisible !== record.visible) {
+      this.writeEdgeColor(record.slot, record.r, record.g, record.b, nowVisible ? record.opacity : 0);
+      record.colorDirty = false;
+      wroteColor = true;
+    }
+    record.visible = nowVisible;
+
+    let wrotePosition = false;
+    if (
+      nowVisible &&
+      (becameVisible ||
+        record.geometryDirty ||
+        this.dirtyNodeIds.has(record.sourceId) ||
+        this.dirtyNodeIds.has(record.targetId))
+    ) {
+      const sMesh = this.nodeMeshes.get(record.sourceId);
+      const tMesh = this.nodeMeshes.get(record.targetId);
       if (sMesh && tMesh) {
-        this.updateEdgeGeometry(line, sMesh, tMesh);
+        this.writeEdgeCurve(record.slot, sMesh, tMesh);
+        record.geometryDirty = false;
+        wrotePosition = true;
       }
     }
-    return animating;
+
+    return { animating, wrotePosition, wroteColor };
   }
 
-  private animateEdges(now: number, smooth: number, updateGeometry: boolean): boolean {
+  private animateEdges(now: number, smooth: number): boolean {
+    if (this.edgeRecords.size === 0) return false;
+
     let anyAnimating = false;
-    for (const [id, line] of this.edgeLines) {
-      if (this.animateEdgeLine(id, line, now, smooth, updateGeometry)) {
-        anyAnimating = true;
-      }
+    let positionsDirty = false;
+    let colorsDirty = false;
+
+    for (const record of this.edgeRecords.values()) {
+      const res = this.animateEdgeRecord(record, now, smooth);
+      if (res.animating) anyAnimating = true;
+      if (res.wrotePosition) positionsDirty = true;
+      if (res.wroteColor) colorsDirty = true;
+    }
+
+    if (positionsDirty) {
+      (this.edgeBatchGeometry.getAttribute("position") as BufferAttribute).needsUpdate = true;
+    }
+    if (colorsDirty) {
+      (this.edgeBatchGeometry.getAttribute("color") as BufferAttribute).needsUpdate = true;
     }
     return anyAnimating;
   }
 
-  start(): void {
-    if (this.rafId !== null || this.disposed) return;
-    this.animate();
+  private processPendingHover(): void {
+    if (!this.pendingHoverPointer) return;
+    const { x, y } = this.pendingHoverPointer;
+    this.pendingHoverPointer = null;
+    const hovered = this.pickNodeAtPointer(x, y);
+    this.renderer.domElement.style.cursor = hovered ? "pointer" : "grab";
   }
 
-  private animate(): void {
-    if (this.disposed) return;
-    this.rafId = requestAnimationFrame(() => this.animate());
+  private animate(now: number): void {
+    this.rafId = null;
+    if (this.disposed || this.contextLost || document.hidden) return;
 
-    const now = Date.now();
     const rawDelta = this._lastFrameTime ? (now - this._lastFrameTime) / 1000 : 0.016;
     const delta = Math.min(Math.max(rawDelta, 0.001), 0.1);
     this._lastFrameTime = now;
+
+    this.processPendingHover();
 
     const smooth = 1 - Math.exp(-6 * delta);
     this.animateParticles(now);
@@ -1001,7 +1395,7 @@ export class Visualizer {
     this._geometryNeedsUpdate = false;
 
     const nodesMoving = this.animateNodes(now, smooth, updateGeometry);
-    const edgesAnimating = this.animateEdges(now, smooth, updateGeometry || nodesMoving);
+    const edgesAnimating = this.animateEdges(now, smooth);
 
     if (nodesMoving) {
       this._geometryNeedsUpdate = true;
@@ -1015,36 +1409,52 @@ export class Visualizer {
     }
     const controlsMoved = this.controls.update(delta);
 
-    if (
-      this.needsRender ||
+    const hasActiveWork =
       controlsMoved ||
       this.autoTour ||
       physicsActive ||
       nodesMoving ||
       edgesAnimating ||
-      this.activeParticles.length > 0
-    ) {
+      this.activeParticles.length > 0 ||
+      this.nodeDiscoveryTimes.size > 0 ||
+      this.nodeInteractionTimes.size > 0 ||
+      this.edgeDiscoveryTimes.size > 0;
+
+    if (this.needsRender || hasActiveWork) {
       this.renderer.render(this.scene, this.camera);
       this.needsRender = false;
+    }
+
+    if (hasActiveWork || this.pendingHoverPointer !== null) {
+      this.scheduleFrame();
+    } else {
+      this._lastFrameTime = 0;
     }
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    if (this.rafId !== null) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
+    this.cancelScheduledFrame();
 
-    window.removeEventListener("resize", this.boundResizeHandler);
-    this.renderer.domElement.removeEventListener("pointermove", this.boundPointerMoveHandler);
-    this.renderer.domElement.removeEventListener("pointerdown", this.boundPointerDownHandler);
-    this.renderer.domElement.removeEventListener("pointerup", this.boundPointerUpHandler);
-    this.renderer.domElement.removeEventListener("keydown", this.boundCanvasKeydownHandler);
+    this.resizeObserver?.disconnect();
+    window.removeEventListener("resize", this.boundResizeFallbackHandler);
+    document.removeEventListener("visibilitychange", this.boundVisibilityChangeHandler);
 
-    this.clear();
-    this.circleAlphaTexture.dispose();
+    const domEl = this.renderer.domElement;
+    domEl.removeEventListener("webglcontextlost", this.boundContextLostHandler);
+    domEl.removeEventListener("webglcontextrestored", this.boundContextRestoredHandler);
+    domEl.removeEventListener("pointermove", this.boundPointerMoveHandler);
+    domEl.removeEventListener("pointerdown", this.boundPointerDownHandler);
+    domEl.removeEventListener("pointerup", this.boundPointerUpHandler);
+    domEl.removeEventListener("wheel", this.boundWheelHandler);
+    domEl.removeEventListener("keydown", this.boundCanvasKeydownHandler);
+
+    this.clearSceneObjects();
+    this.scene.remove(this.edgeBatch);
+    this.edgeBatchGeometry.dispose();
+    this.edgeBatchMaterial.dispose();
+
     this.placeholderTextures.ROOT.dispose();
     this.placeholderTextures.REPLY.dispose();
     this.placeholderTextures.QUOTE.dispose();
@@ -1055,6 +1465,6 @@ export class Visualizer {
     this.controls.stopListenToKeyEvents();
     this.controls.dispose();
     this.renderer.dispose();
-    this.renderer.domElement.remove();
+    domEl.remove();
   }
 }
