@@ -3,10 +3,16 @@
 // Multiple buttons will not get multiple listeners.
 // https://docs.astro.build/en/guides/client-side-scripts/#handle-onclick-and-other-events
 import ShareIcon from "@/assets/icons/share.svg";
+
+interface Props {
+  title?: string;
+}
+
+const { title } = Astro.props;
 ---
 
 <span class="share-control">
-  <button type="button" class="button share-button">
+  <button type="button" class="button share-button" data-share-title={title}>
     <ShareIcon aria-hidden="true" />
     <span>Share</span>
   </button>
@@ -40,8 +46,11 @@ import ShareIcon from "@/assets/icons/share.svg";
     button.addEventListener("click", async () => {
       if (navigator.share) {
         try {
+          const rawTitle = (button.dataset.shareTitle || document.title).trim();
+          const stripped = rawTitle.toLowerCase().endsWith("| rowan.fyi") ? rawTitle.slice(0, -11).trim() : rawTitle;
+          const shareTitle = stripped.toLowerCase() === "rowan.fyi" ? "" : stripped;
           await navigator.share({
-            title: document.title,
+            ...(shareTitle ? { title: shareTitle } : {}),
             url: window.location.href,
           });
           return;

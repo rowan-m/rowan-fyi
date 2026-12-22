@@ -1,5 +1,6 @@
 ---
 title: "Building Atoll"
+location: https://rowan.fyi/made/atoll/
 image: preview.jpg
 imageAlt: "1990s Eyewitness-style white cover titled Building Atoll, featuring a brass nautical astrolabe framing a turquoise coral lagoon flanked by a nautilus shell, pearl clam, treasure chest, CD-ROM disc, beacon lantern, and timber raft"
 description: "Trying to build a daily browser game with Antigravity that's actually fun to play, with a '90s CD-ROM look to match."

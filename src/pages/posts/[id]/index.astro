@@ -118,7 +118,7 @@ const articleData = {
         {post.data.location && <a href={post.data.location} target="_blank" rel="noopener" class="button">
           <NewTabIcon aria-hidden="true" /> Launch
         </a>}
-        <ShareButton />
+        <ShareButton title={post.data.title} />
         <a href="#comments" class="button"> <Comments aria-hidden="true" /> Comments </a>
       </div>
       {embedLocation && <iframe
@@ -132,6 +132,7 @@ const articleData = {
       </article>
       <SocialComments
         canonicalUrl={canonicalUrl}
+        title={post.data.title}
         blueskyUrl={post.data.blueskyUrl}
         mastodonUrl={post.data.mastodonUrl}
         locationUrl={post.data.location}
