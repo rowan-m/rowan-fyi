@@ -93,19 +93,7 @@ const feedList = buildFeedItems(posts, projects);
       }
 
       .posts h2 {
-        display: flex;
-        align-items: center;
-        gap: 0.55rem;
         margin-block: 0 1rem;
-      }
-
-      .posts h2::before {
-        content: "";
-        inline-size: 0.45em;
-        block-size: 0.45em;
-        border: 2px solid var(--main-fg);
-        background: radial-gradient(circle, var(--main-accent) 0 36%, transparent 40%);
-        flex-shrink: 0;
       }
     </style>
     <main id="main-content" class="h-card">

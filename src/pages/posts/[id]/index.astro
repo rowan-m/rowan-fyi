@@ -91,9 +91,6 @@ const articleData = {
     <style>
       .demo-frame {
         position: relative;
-        background-color: var(--main-surface);
-        border: 1px solid var(--main-border);
-        padding: 0.45rem;
         margin-block: 1.25rem 1.75rem;
       }
 
@@ -101,8 +98,8 @@ const articleData = {
       .demo-frame::after {
         content: "";
         position: absolute;
-        width: 9px;
-        height: 9px;
+        width: 10px;
+        height: 10px;
         pointer-events: none;
       }
 
@@ -128,7 +125,7 @@ const articleData = {
         box-sizing: border-box;
         margin: 0;
         padding: 0;
-        border: 1px solid var(--main-border);
+        border: 0;
       }
 
       :global(.e-content iframe) {
@@ -137,10 +134,8 @@ const articleData = {
         height: 100%;
         aspect-ratio: 16 / 10;
         box-sizing: border-box;
-        padding: 0.25rem;
         margin-inline: 0;
         margin-block: 1rem;
-        background-color: var(--main-surface);
         border: 1px solid var(--main-border);
       }
 
