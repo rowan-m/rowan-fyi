@@ -385,10 +385,16 @@ footer {
   fill: var(--sec-accent);
 }
 
-.footer-mark:hover svg,
 .footer-mark:focus-visible svg {
   transform: rotate(45deg);
   opacity: 1;
+}
+
+@media (hover: hover) {
+  .footer-mark:hover svg {
+    transform: rotate(45deg);
+    opacity: 1;
+  }
 }
 
 header .logo,
@@ -398,10 +404,21 @@ header a {
   padding: 0;
 }
 
-.logo-link {
+.logo-wrap {
   position: relative;
   display: inline-block;
+  line-height: 0;
   contain: layout style;
+}
+
+.logo-link {
+  display: block;
+}
+
+.logo-link .sr-only {
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  margin: 0;
 }
 
 header .logo-link > svg {
@@ -411,7 +428,6 @@ header .logo-link > svg {
   opacity: 0.92;
 }
 
-header .logo-link:hover > svg,
 header .logo-link:focus-visible > svg {
   opacity: 1;
 }
@@ -420,7 +436,7 @@ header .logo .logo-dot {
   fill: var(--sec-accent);
 }
 
-/* Paint-contained drip layer so hover repaints stay strictly inside the 8x24 box */
+/* Paint-contained drip sibling (outside <a> so mobile tap highlights stay cleanly rectangular) */
 .logo-drip {
   position: absolute;
   inset-block-start: 62.5%;
@@ -451,9 +467,18 @@ header .logo .logo-dot {
   fill: var(--sec-accent);
 }
 
-.logo-link:hover .logo-drip svg,
-.logo-link:focus-visible .logo-drip svg {
+.logo-wrap:has(.logo-link:focus-visible) .logo-drip svg {
   opacity: 1;
+}
+
+@media (hover: hover) {
+  header .logo-link:hover > svg {
+    opacity: 1;
+  }
+
+  .logo-wrap:has(.logo-link:hover) .logo-drip svg {
+    opacity: 1;
+  }
 }
 
 footer a,
@@ -508,7 +533,6 @@ main a:not(.button):not(.card-link):is(:active, :hover, :focus-visible) {
   transition: opacity 150ms ease;
 }
 
-.socials a:hover svg,
 .socials a:focus-visible svg {
   opacity: 1;
 }
@@ -524,9 +548,18 @@ main a:not(.button):not(.card-link):is(:active, :hover, :focus-visible) {
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.socials a:hover::after,
 .socials a:focus-visible::after {
   transform: scaleX(1);
+}
+
+@media (hover: hover) {
+  .socials a:hover svg {
+    opacity: 1;
+  }
+
+  .socials a:hover::after {
+    transform: scaleX(1);
+  }
 }
 
 .mobile-socials-trigger {
