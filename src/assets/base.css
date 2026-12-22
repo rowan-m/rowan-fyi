@@ -372,7 +372,6 @@ footer {
   height: 1.5rem;
   transform-origin: 50% 50%;
   opacity: 0.84;
-  will-change: transform, opacity;
   transition:
     transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 180ms ease;
@@ -410,8 +409,6 @@ header .logo-link > svg {
   width: 10rem;
   height: auto;
   opacity: 0.92;
-  will-change: opacity;
-  transition: opacity 160ms ease;
 }
 
 header .logo-link:hover > svg,
@@ -423,7 +420,7 @@ header .logo .logo-dot {
   fill: var(--sec-accent);
 }
 
-/* Paint-contained HTML drip layer animated strictly via GPU compositor (zero paint events) */
+/* Paint-contained drip layer so hover repaints stay strictly inside the 8x24 box */
 .logo-drip {
   position: absolute;
   inset-block-start: 62.5%;
@@ -439,9 +436,8 @@ header .logo .logo-dot {
   display: block;
   width: 100%;
   height: 100%;
-  transform: translateY(-100%);
-  will-change: transform;
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 0;
+  transition: opacity 180ms ease;
 }
 
 .logo-drip path {
@@ -457,7 +453,7 @@ header .logo .logo-dot {
 
 .logo-link:hover .logo-drip svg,
 .logo-link:focus-visible .logo-drip svg {
-  transform: translateY(0);
+  opacity: 1;
 }
 
 footer a,
@@ -495,21 +491,20 @@ main a:not(.button):not(.card-link):is(:active, :hover, :focus-visible) {
   padding: 0.35rem 0;
 }
 
-/* Compositor-only social icon hover (opacity + scaleX underline = zero paint events) */
+/* Paint-contained social links so hover transitions never trigger cross-page layer overlap */
 .socials a {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0.25rem;
-  contain: layout style;
+  contain: layout paint;
 }
 
 .socials svg {
   width: 1.45rem;
   height: 1.45rem;
   opacity: 0.84;
-  will-change: opacity;
   transition: opacity 150ms ease;
 }
 
@@ -526,7 +521,6 @@ main a:not(.button):not(.card-link):is(:active, :hover, :focus-visible) {
   background-color: var(--sec-accent);
   transform: scaleX(0);
   transform-origin: left;
-  will-change: transform;
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -599,10 +593,17 @@ main a:not(.button):not(.card-link):is(:active, :hover, :focus-visible) {
   flex-flow: row wrap;
   justify-content: flex-start;
   align-items: center;
-  gap: 0.75rem 1rem;
+  gap: 0.65rem 1rem;
   margin-block: 0.65rem 1.25rem;
   padding-block-end: 0.9rem;
   border-block-end: 1px solid var(--main-border);
+}
+
+.post-actions {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 0.65rem 0.75rem;
 }
 
 .post-meta,
@@ -629,20 +630,9 @@ img {
 
 @media (prefers-reduced-motion: reduce) {
   .footer-mark svg,
-  header .logo-link > svg,
   .logo-drip svg,
   .socials svg,
   .socials a::after {
     transition: none;
-  }
-
-  .logo-drip svg {
-    transform: none;
-    opacity: 0;
-  }
-
-  .logo-link:hover .logo-drip svg,
-  .logo-link:focus-visible .logo-drip svg {
-    opacity: 1;
   }
 }

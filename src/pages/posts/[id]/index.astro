@@ -203,16 +203,18 @@ const articleData = {
           {post.data.description}
         </span>
         <a rel="author" class="p-author h-card" hidden href={baseSite}>Rowan Merewood</a>
-        {post.data.location && <a
-          href={post.data.location}
-          target="_blank"
-          rel="noopener"
-          class="button button--primary"
-        >
-          <NewTabIcon aria-hidden="true" /> Launch
-        </a>}
-        <ShareButton title={post.data.title} />
-        <a href="#comments" class="button"> <Comments aria-hidden="true" /> Comments </a>
+        <div class="post-actions">
+          {post.data.location && <a
+            href={post.data.location}
+            target="_blank"
+            rel="noopener"
+            class="button button--primary"
+          >
+            <NewTabIcon aria-hidden="true" /> Launch
+          </a>}
+          <ShareButton title={post.data.title} />
+          <a href="#comments" class="button"> <Comments aria-hidden="true" /> Comments </a>
+        </div>
       </div>
       {embedLocation && <div class="demo-frame">
         <iframe
