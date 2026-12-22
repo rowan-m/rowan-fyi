@@ -485,13 +485,34 @@
       filter: drop-shadow(0 0 7px rgba(77, 255, 181, 0.92));
     }
 
-    &:has(.reef-tile:focus-visible)::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      clip-path: var(--hex-poly);
-      background: #ffe64d;
-      z-index: 0;
+    &:has(.reef-tile:focus-visible) {
+      z-index: 5;
+
+      &::after {
+        --fw: 5%;
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: #ffe64d;
+        z-index: 6;
+        clip-path: polygon(
+          50% 0%,
+          100% 25%,
+          100% 75%,
+          50% 100%,
+          0% 75%,
+          0% 25%,
+          50% 0%,
+          50% var(--fw),
+          calc(var(--fw) * 0.866) calc(25% + var(--fw) / 2),
+          calc(var(--fw) * 0.866) calc(75% - var(--fw) / 2),
+          50% calc(100% - var(--fw)),
+          calc(100% - var(--fw) * 0.866) calc(75% - var(--fw) / 2),
+          calc(100% - var(--fw) * 0.866) calc(25% + var(--fw) / 2),
+          50% var(--fw)
+        );
+      }
     }
   }
 
@@ -712,11 +733,11 @@
 
   .hop-confirm-pill {
     position: absolute;
-    inset-block-start: -7%;
+    inset-block-start: -2%;
     inset-inline-start: 50%;
     translate: -50%;
     z-index: 7;
-    padding: 0.1rem 0.4rem;
+    padding: 0.14rem 0.45rem;
     background: #064e3b;
     border: 1.5px solid #6ee7b7;
     color: #fffdf5;
@@ -725,7 +746,9 @@
     font-weight: 800;
     line-height: 1.1;
     white-space: nowrap;
-    pointer-events: none;
+    pointer-events: auto;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
   }
 
   /* SVG route layers */
@@ -1457,6 +1480,7 @@
     }
   }
 
+  .retry-note,
   .next-reef-countdown {
     margin: 0;
     text-align: center;

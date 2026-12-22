@@ -163,7 +163,12 @@ export function initAtoll(): void {
   }));
   const tileRefAt = (index: number) => tileRefs.at(index) as (typeof tileRefs)[number];
   const tileIndexOf = (target: EventTarget | null): number | null => {
-    const tile = target instanceof Element ? target.closest<HTMLButtonElement>(".reef-tile") : null;
+    if (!(target instanceof Element)) return null;
+    const tile =
+      target.closest<HTMLButtonElement>(".reef-tile") ??
+      (target.closest(".hop-confirm-pill")
+        ? target.closest(".reef-cell")?.querySelector<HTMLButtonElement>(".reef-tile")
+        : null);
     return tile ? Number(tile.dataset.index) : null;
   };
 
@@ -295,6 +300,9 @@ export function initAtoll(): void {
     note = "";
     scout = armed = null;
     setFocus(state.currentIndex);
+    if (document.activeElement instanceof HTMLElement && grid.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
     render();
   }
 
@@ -332,7 +340,7 @@ export function initAtoll(): void {
     newBest = Boolean(latest && prevBest && latest.finalScore > 0 && game.compareRuns(latest, prevBest) > 0);
   }
 
-  function startNewTry(prefix = ""): void {
+  function startNewTry(prefix = "", fromKeyboard = false): void {
     window.clearTimeout(resultsTimer);
     clearScorePops();
     state = game.createGameState(state.board);
@@ -343,14 +351,19 @@ export function initAtoll(): void {
     note = "";
     scout = armed = null;
     setFocus(game.START_INDEX);
+    if (fromKeyboard) {
+      tileRefAt(game.START_INDEX).tile.focus();
+    } else if (document.activeElement instanceof HTMLElement && grid.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
     announce(`${prefix}Try #${shownTry} ready from the start buoy.`);
     render();
   }
 
-  function abandonTry(): void {
+  function abandonTry(fromKeyboard = false): void {
     if (!playing() || state.moves.length === 0) return;
     recordAttempt(true);
-    startNewTry(`Try #${attempts.length} ended early (50% salvaged). `);
+    startNewTry(`Try #${attempts.length} ended early (50% salvaged). `, fromKeyboard);
   }
 
   function commitMove(target: number): void {
@@ -468,7 +481,7 @@ export function initAtoll(): void {
     };
     applyTheme(document.documentElement.dataset.theme === "cdrom");
 
-    const clicks: [string, () => void][] = [
+    const clicks: [string, (e: MouseEvent) => void][] = [
       ["mode-toggle-btn", () => (state.board.mode === "daily" ? loadPractice() : loadDaily())],
       [
         "theme-toggle-btn",
@@ -480,16 +493,17 @@ export function initAtoll(): void {
       ],
       ["new-practice-btn", loadPractice],
       ["try-practice-btn", loadPractice],
-      ["reset-dive-btn", abandonTry],
-      ["next-dive-btn", () => startNewTry()],
+      ["reset-dive-btn", (e) => abandonTry(e.detail === 0)],
+      ["next-dive-btn", (e) => startNewTry("", e.detail === 0)],
       ["stats-btn", openResults],
       ["open-results-btn", openResults],
       [
         "results-next-btn",
-        () => {
+        (e) => {
+          const fromKeyboard = e.detail === 0;
           els.resultsDialog.close();
-          if (playing() && state.moves.length > 0) abandonTry();
-          else startNewTry();
+          if (playing() && state.moves.length > 0) abandonTry(fromKeyboard);
+          else startNewTry("", fromKeyboard);
         },
       ],
       [
@@ -750,7 +764,13 @@ export function initAtoll(): void {
     toggleAttr(els.playerBoat, "data-ready", true);
   });
   const initialStats = store.loadStats();
-  if (initialStats.played === 0 && Object.keys(initialStats.dailyRuns).length === 0) {
+  let isEmbedded: boolean;
+  try {
+    isEmbedded = window.self !== window.top;
+  } catch {
+    isEmbedded = true;
+  }
+  if (!isEmbedded && initialStats.played === 0 && Object.keys(initialStats.dailyRuns).length === 0) {
     els.rulesDialog.showModal();
   }
 }

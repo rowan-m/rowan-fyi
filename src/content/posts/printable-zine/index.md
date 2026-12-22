@@ -1,5 +1,6 @@
 ---
 title: Create a printable zine
+location: https://rowan.fyi/made/zine-machine/
 pubDate: 2020-04-20
 description: How to build a printable zine with the power of CSS grid and print stylesheets.
 image: v5ifu3hfawfoaw3bnz5j.jpg
@@ -7,12 +8,7 @@ imageAlt: "A printed and folded Zine Machine paper booklet standing on a laptop 
 tags: ["zine-machine"]
 ---
 
-I loved the ingenuity of zine templates, that origami or map-like magic of a single piece of paper folding into an entire little book. That made me think, surely we should be able to do this on the web - right? A web page that you can read on a screen, but when you press print it turns into that magical little book. The answer is: of course we can! If you want the short version, then jump right in and read about how to make a CSS zine... in the form of a CSS zine!
-
-Have a peek below ⤵️ or
-on ➡️ [**`rowan.fyi/made/zine-machine`**](https://rowan.fyi/made/zine-machine/)
-
-<iframe src="/made/zine-machine/" title="Zine Machine interactive demo" loading="lazy" class="glitch"></iframe>
+I loved the ingenuity of zine templates, that origami or map-like magic of a single piece of paper folding into an entire little book. That made me think, surely we should be able to do this on the web - right? A web page that you can read on a screen, but when you press print it turns into that magical little book. The answer is: of course we can! If you want the short version, have a peek at [Zine Machine](/made/zine-machine/) above and read about how to make a CSS zine... in the form of a CSS zine!
 
 We're going to need two key bits of functionality to make this happen:
 

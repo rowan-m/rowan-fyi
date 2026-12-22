@@ -72,7 +72,7 @@ const cdromVars = [
   `--sp-lagoon:url("${lagoonCdromImg.src}")`,
   ...SPRITE_NAMES.map((name) => `--sp-${name}:url("${cdromAsset(name).src}")`),
 ].join(";");
-const assetCss = `@layer components{:root{${hiVars}}@media(max-width:900px){:root{--sp-lagoon:url("${lagoon768.src}")}}@media(max-width:520px){:root{--sp-lagoon:url("${lagoon480.src}")}}:root[data-theme="cdrom"]{${cdromVars}}}`;
+const assetCss = `@layer base,components;@layer base{:root{${hiVars}}@media(max-width:900px){:root{--sp-lagoon:url("${lagoon768.src}")}}@media(max-width:520px){:root{--sp-lagoon:url("${lagoon480.src}")}}:root[data-theme="cdrom"]{${cdromVars}}}`;
 
 const modalInvoker = (id: string): HTMLAttributes<"button"> => ({ commandfor: id, command: "show-modal" });
 

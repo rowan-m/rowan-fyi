@@ -3,18 +3,19 @@ import ShareButton from "@/components/ShareButton.astro";
 
 interface Props {
   canonicalUrl: string;
+  title?: string;
   locationUrl?: string;
   blueskyUrl?: string;
   mastodonUrl?: string;
 }
 
-const { canonicalUrl, locationUrl, blueskyUrl, mastodonUrl } = Astro.props;
+const { canonicalUrl, title, locationUrl, blueskyUrl, mastodonUrl } = Astro.props;
 ---
 
 <section class="social-comments">
   <h2 id="comments">Comments</h2>
   <div class="comment-actions">
-    <ShareButton />
+    <ShareButton title={title} />
     <a
       href={blueskyUrl || "https://bsky.app/profile/rowan.fyi"}
       title="@rowan.fyi on Bluesky"
