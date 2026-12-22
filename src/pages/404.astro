@@ -9,7 +9,69 @@ import DefaultBodyLayout from "@/layouts/DefaultBodyLayout.astro";
     <DefaultHead title="404 Not found | rowan.fyi" description="There's no page on this URL." />
   </head>
   <DefaultBodyLayout>
-    <main id="main-content">
+    <style>
+      .not-found {
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        text-align: center;
+        gap: 0.75rem;
+        padding-block: 2.5rem 3.5rem;
+      }
+
+      .not-found-glyph {
+        width: min(290px, 76vw);
+        height: auto;
+        overflow: visible;
+      }
+
+      .not-found-digits {
+        fill: var(--main-fg);
+      }
+
+      .not-found-ink {
+        stroke: var(--main-accent);
+        fill: none;
+        stroke-linecap: round;
+      }
+    </style>
+    <main id="main-content" class="not-found">
+      <svg class="not-found-glyph" viewBox="0 0 260 175" aria-hidden="true">
+        <defs>
+          <filter id="slip-404-print" x="-4%" y="-4%" width="108%" height="108%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.65" numOctaves="2" seed="2" result="n"></feTurbulence>
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="n"
+              scale="1.1"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            ></feDisplacementMap>
+          </filter>
+          <filter id="slip-404-pen" x="-15%" y="-8%" width="130%" height="116%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.028" numOctaves="2" seed="4" result="n"></feTurbulence>
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="n"
+              scale="2.1"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            ></feDisplacementMap>
+          </filter>
+        </defs>
+        <g class="not-found-digits" filter="url(#slip-404-print)">
+          <path d="M10 10 h16 v48 h26 v-48 h16 v100 h-16 v-36 h-42 z"></path>
+          <path d="M92 10 h76 v100 h-76 z M108 26 v68 h44 v-68 z" fill-rule="evenodd"></path>
+          <path d="M192 10 h16 v48 h26 v-48 h16 v100 h-16 v-36 h-42 z"></path>
+        </g>
+        <g class="not-found-ink" filter="url(#slip-404-pen)">
+          <path
+            stroke-width="1.45"
+            d="M126 76 C122 68, 136 62, 132 75 C127 84, 121 71, 135 69 C139 76, 124 85, 129 66 C133 73, 128 84, 130 92 L129.6 130 L130.5 170"
+          ></path>
+          <path stroke-width="1" opacity="0.8" d="M128 70 C134 64, 123 80, 134 78 C126 83, 131 74, 129 90"></path>
+        </g>
+      </svg>
       <h1>404 Not found</h1>
       <p>There's no page on this URL. You can try exploring from the <a href="/">home page</a>.</p>
     </main>

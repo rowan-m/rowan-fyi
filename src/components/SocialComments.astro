@@ -96,12 +96,18 @@ const { canonicalUrl, title, locationUrl, blueskyUrl, mastodonUrl } = Astro.prop
     contain-intrinsic-size: auto 200px;
   }
 
+  .social-comments h2 {
+    margin-block: 2.25rem 0.75rem;
+    padding-block-start: 1rem;
+    border-block-start: 1px solid var(--main-border);
+  }
+
   .comment-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.75rem;
-    margin-block: 1.5rem;
+    margin-block: 1rem 1.5rem;
   }
 
   .comment-actions :global(.button) {

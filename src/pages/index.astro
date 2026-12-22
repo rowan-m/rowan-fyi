@@ -66,13 +66,34 @@ const feedList = buildFeedItems(posts, projects);
     <style>
       .posts-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(min(100%, 30ch), 1fr));
-        gap: 1rem;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1.25rem;
+      }
+
+      @media (min-width: 44rem) {
+        .posts-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
       }
 
       .posts-grid > :nth-child(n + 5) {
         content-visibility: auto;
         contain-intrinsic-size: auto none auto 22rem;
+      }
+
+      .intro {
+        padding-block-end: 1.25rem;
+        margin-block-end: 1.5rem;
+        border-block-end: 1px solid var(--main-border);
+      }
+
+      .intro .p-note {
+        display: block;
+        max-inline-size: 62ch;
+      }
+
+      .posts h2 {
+        margin-block: 0 1rem;
       }
     </style>
     <main id="main-content" class="h-card">
@@ -87,7 +108,7 @@ const feedList = buildFeedItems(posts, projects);
           class="u-photo"
         />
       </a>
-      <p>
+      <p class="intro">
         <span class="p-note">
           Hello there, I'm <span class="p-name">Rowan Merewood</span> and <a href="/">rowan.fyi</a> is where I share my
           various projects and posts ranging over graphics, mathematics, optical illusions, and arguably art. At work,
@@ -106,6 +127,8 @@ const feedList = buildFeedItems(posts, projects);
               imageAlt={item.imageAlt}
               pubDate={item.pubDate}
               priority={idx < 2}
+              featured={idx === 0}
+              transitionSlug={item.href.startsWith("/posts/") ? item.slug : undefined}
             />
           ))}
         </div>

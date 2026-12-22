@@ -30,6 +30,7 @@ const canonicalUrl = new URL(Astro.url.pathname, baseSite).toString();
 const embedLocation = post.data.location?.startsWith(baseSite.origin + "/")
   ? post.data.location.slice(baseSite.origin.length)
   : post.data.location;
+const titleTransitionName = `post-title-${post.id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
 const standardSiteDocumentUri = getStandardSiteDocumentUri(post.id, post.data.pubDate, post.data.standardSiteDoc);
 
 let socialImageUrl = new URL("img/og-preview.png", baseSite);
@@ -88,22 +89,109 @@ const articleData = {
   </head>
   <DefaultBodyLayout>
     <style>
-      iframe {
-        width: 100%;
-        height: 100%;
-        aspect-ratio: 16/10;
-        box-sizing: border-box;
-        padding: 0.25rem;
-        margin-inline: 0;
-        margin-block: 0.25rem;
-        border: 1px solid var(--main-accent);
+      .post-page {
+        padding-inline: 0;
+        display: grid;
+        grid-template-columns:
+          [full-start] var(--gutter)
+          [wide-start] minmax(0, 1fr)
+          [content-start] minmax(0, min(65ch, calc(100% - 2 * var(--gutter))))
+          [content-end] minmax(0, 1fr)
+          [wide-end] var(--gutter)
+          [full-end];
+        align-content: start;
       }
+
+      .post-page > :global(*) {
+        grid-column: content;
+      }
+
+      .post-page > .demo-frame {
+        grid-column: wide;
+      }
+
+      .post-page > .e-content {
+        grid-column: full;
+        display: grid;
+        grid-template-columns: subgrid;
+        max-inline-size: none;
+      }
+
+      .post-page > .e-content > :global(*) {
+        grid-column: content;
+      }
+
+      .post-page > .e-content > :global(iframe),
+      .post-page > .e-content > :global(.astro-code),
+      .post-page > .e-content > :global(p:has(> img:only-child)),
+      .post-page > .e-content > :global(p:has(> picture:only-child)) {
+        grid-column: wide;
+      }
+
+      .post-page > .e-content > :global(p:has(> img:only-child)),
+      .post-page > .e-content > :global(p:has(> picture:only-child)) {
+        display: flex;
+        justify-content: center;
+      }
+
+      .demo-frame {
+        position: relative;
+        margin-block: 1.25rem 1.75rem;
+      }
+
+      .demo-frame::before,
+      .demo-frame::after {
+        content: "";
+        position: absolute;
+        width: 10px;
+        height: 10px;
+        pointer-events: none;
+      }
+
+      .demo-frame::before {
+        inset-block-start: -4px;
+        inset-inline-start: -4px;
+        border-block-start: 2px solid var(--main-accent);
+        border-inline-start: 2px solid var(--main-accent);
+      }
+
+      .demo-frame::after {
+        inset-block-end: -4px;
+        inset-inline-end: -4px;
+        border-block-end: 2px solid var(--main-accent);
+        border-inline-end: 2px solid var(--main-accent);
+      }
+
+      .demo-frame iframe {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 16 / 10;
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        border: 0;
+      }
+
+      :global(.e-content iframe) {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 16 / 10;
+        box-sizing: border-box;
+        margin-inline: 0;
+        margin-block: 1rem;
+        border: 1px solid var(--main-border);
+      }
+
       :global(.astro-code) {
-        padding: 1rem;
+        padding: 1rem 1.15rem;
+        border-inline-start: 2px solid var(--main-accent);
+        margin-block: 1.25rem;
       }
     </style>
-    <main id="main-content" class="h-entry">
-      <h1 class="p-name">{post.data.title}</h1>
+    <main id="main-content" class="h-entry post-page">
+      <h1 class="p-name" style={`view-transition-name: ${titleTransitionName}`}>{post.data.title}</h1>
       <div class="post-meta">
         <time class="pubdate dt-published" datetime={post.data.pubDate.toISOString()}>
           Published: {new Intl.DateTimeFormat("en-GB").format(post.data.pubDate)}
@@ -115,18 +203,27 @@ const articleData = {
           {post.data.description}
         </span>
         <a rel="author" class="p-author h-card" hidden href={baseSite}>Rowan Merewood</a>
-        {post.data.location && <a href={post.data.location} target="_blank" rel="noopener" class="button">
-          <NewTabIcon aria-hidden="true" /> Launch
-        </a>}
-        <ShareButton title={post.data.title} />
-        <a href="#comments" class="button"> <Comments aria-hidden="true" /> Comments </a>
+        <div class="post-actions">
+          {post.data.location && <a
+            href={post.data.location}
+            target="_blank"
+            rel="noopener"
+            class="button button--primary"
+          >
+            <NewTabIcon aria-hidden="true" /> Launch
+          </a>}
+          <ShareButton title={post.data.title} />
+          <a href="#comments" class="button"> <Comments aria-hidden="true" /> Comments </a>
+        </div>
       </div>
-      {embedLocation && <iframe
-        src={embedLocation}
-        title={post.data.title}
-        loading="lazy"
-        referrerpolicy="strict-origin-when-cross-origin"
-      ></iframe>}
+      {embedLocation && <div class="demo-frame">
+        <iframe
+          src={embedLocation}
+          title={post.data.title}
+          loading="lazy"
+          referrerpolicy="strict-origin-when-cross-origin"
+        ></iframe>
+      </div>}
       <article class="e-content">
         <Content />
       </article>

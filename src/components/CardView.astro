@@ -10,50 +10,90 @@ interface Props {
   imageAlt?: string;
   pubDate?: Date;
   priority?: boolean;
+  featured?: boolean;
+  transitionSlug?: string;
 }
-const { href, title, description, image, imageAlt, pubDate, priority = false } = Astro.props;
+const {
+  href,
+  title,
+  description,
+  image,
+  imageAlt,
+  pubDate,
+  priority = false,
+  featured = false,
+  transitionSlug,
+} = Astro.props;
+
+const titleTransitionName = transitionSlug ? `post-title-${transitionSlug.replace(/[^a-zA-Z0-9_-]/g, "-")}` : undefined;
 ---
 
 <style>
   .card {
     position: relative;
     width: 100%;
-    border: 1px solid var(--sec-border);
-    padding: 0.5rem;
+    background-color: var(--main-elevated);
+    border: 1px solid var(--main-border);
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
+    contain: layout style;
   }
 
-  .card:has(.card-link:hover),
-  .card:has(.card-link:focus-visible) {
-    border-color: var(--main-accent);
+  /* Pre-wobbled hand-drawn red pen loop */
+  .card-trace {
+    position: absolute;
+    inset: -5px;
+    width: calc(100% + 10px);
+    height: calc(100% + 10px);
+    pointer-events: none;
+    overflow: visible;
+    z-index: 2;
+    opacity: 0;
+    transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .card-trace path {
+    fill: none;
+    stroke: var(--main-accent);
+    stroke-width: 1.35;
+    vector-effect: non-scaling-stroke;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .card-trace path.pass-2 {
+    stroke-width: 0.9;
+    opacity: 0.52;
+  }
+
+  .card:has(.card-link:hover) .card-trace,
+  .card:has(.card-link:focus-visible) .card-trace {
+    opacity: 1;
   }
 
   .card:has(.card-link:focus-visible) {
     outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
+    outline-offset: 4px;
   }
 
-  .card-link {
-    text-decoration: none;
+  .card-media {
+    position: relative;
+    overflow: hidden;
+    border-block-end: 1px solid var(--main-border);
+    contain: layout paint;
   }
 
-  .card-link:focus-visible {
-    outline: none;
-  }
-
-  .card-link::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-  }
-
-  .card img {
+  .card-media img {
     width: 100%;
     height: 14rem;
     object-fit: cover;
     display: block;
+    transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .card:has(.card-link:hover) .card-media img {
+    transform: scale(1.02);
   }
 
   .card-placeholder {
@@ -67,41 +107,145 @@ const { href, title, description, image, imageAlt, pubDate, priority = false } =
     overflow: hidden;
   }
 
-  .card:has(.card-link:hover) .card-placeholder {
-    fill: var(--sec-highlight);
-  }
-
   .card-placeholder svg {
     position: relative;
     z-index: 1;
-    width: 5rem;
-    height: 5rem;
+    width: 5.5rem;
+    height: 5.5rem;
+    overflow: visible;
+    opacity: 0.9;
+    transition: opacity 180ms ease;
+  }
+
+  .card:has(.card-link:hover) .card-placeholder svg {
+    opacity: 1;
+  }
+
+  .placeholder-drip {
+    stroke: var(--sec-accent);
+    stroke-width: 1.3;
+    fill: none;
+    stroke-linecap: round;
+  }
+
+  .card-body {
+    padding: 0.95rem 1.05rem 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    flex: 1;
+  }
+
+  .card-body h3 {
+    margin: 0;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+
+  .card-body .pubdate {
+    color: var(--main-muted-fg);
+  }
+
+  .card-body p {
+    margin: 0.25rem 0 0;
+    line-height: 1.55;
+  }
+
+  .card-link,
+  .card-link:visited {
+    color: var(--main-fg);
+    text-decoration: none;
+  }
+
+  .card-link:focus-visible {
+    outline: none;
+  }
+
+  .card-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  @media (min-width: 44rem) {
+    .card--featured {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    }
+
+    .card--featured .card-media {
+      border-block-end: 0;
+      border-inline-end: 1px solid var(--main-border);
+      min-height: 17.5rem;
+    }
+
+    .card--featured .card-media img,
+    .card--featured .card-placeholder {
+      height: 100%;
+    }
+
+    .card--featured .card-body {
+      padding: 1.35rem 1.45rem;
+      justify-content: center;
+      gap: 0.5rem;
+    }
+
+    .card--featured .card-body h3 {
+      font-size: var(--size-step-3);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card-trace,
+    .card-media img,
+    .card-placeholder svg {
+      transition: none;
+    }
+
+    .card:has(.card-link:hover) .card-media img {
+      transform: none;
+    }
   }
 </style>
-<article class="card">
-  {image ? (
-    <Image
-      src={image}
-      alt={imageAlt ?? ""}
-      widths={[360, 720]}
-      sizes="(min-width: 60rem) 32ch, 100vw"
-      loading={priority ? "eager" : "lazy"}
-      fetchpriority={priority ? "high" : undefined}
-    />
-  ) : (
-    <div class="card-placeholder grain-bg" aria-hidden="true">
-      <slot name="icon">
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" aria-hidden="true">
-          <path d="M5 5h30v7H12v23H5zM28 28h7v7h-7z" />
-        </svg>
-      </slot>
-    </div>
-  )}
-  <h3>
-    <a class="card-link" href={href}>{title}</a>
-  </h3>
-  {pubDate && <time class="pubdate" datetime={pubDate.toISOString()}>
-    Published: {new Intl.DateTimeFormat("en-GB").format(pubDate)}
-  </time>}
-  {description && <p>{description}</p>}
+<article class:list={["card", { "card--featured": featured }]}>
+  <svg class="card-trace" viewBox="0 0 400 300" preserveAspectRatio="none" aria-hidden="true">
+    <path
+      d="M4.5 5.4 C96 4.1 205 6.2 312 4.5 C348 4.0 377 5.3 395.5 4.4 C396.4 82 394.6 176 396.1 248 C396.5 274 395.0 288 395.8 295.4 C308 296.3 196 294.4 98 296.1 C56 296.6 24 295.1 4.2 295.8 C3.6 218 5.4 134 3.9 56 C3.6 32 5.0 16 4.5 5.4 Z"
+    ></path>
+    <path
+      class="pass-2"
+      d="M2.8 7.1 C112 5.8 238 3.1 397.2 3.3 C395.4 98 397.8 204 394.1 297.2 C282 294.8 144 297.5 5.8 293.4 C4.1 202 6.3 94 2.8 7.1 Z"
+    ></path>
+  </svg>
+  <div class="card-media">
+    {image ? (
+      <Image
+        src={image}
+        alt={imageAlt ?? ""}
+        widths={featured ? [480, 760] : [360, 520, 720]}
+        sizes={featured ? "(min-width: 44rem) 470px, 100vw" : "(min-width: 44rem) 422px, 100vw"}
+        loading={priority ? "eager" : "lazy"}
+        fetchpriority={priority ? "high" : undefined}
+      />
+    ) : (
+      <div class="card-placeholder grain-bg" aria-hidden="true">
+        <slot name="icon">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" aria-hidden="true">
+            <path d="M5 5h30v7H12v23H5zM28 28h7v7h-7z"></path>
+            <path class="placeholder-drip" d="M31.4 34 C31.9 42 30.8 50 31.5 58 L31.2 63"></path>
+          </svg>
+        </slot>
+      </div>
+    )}
+  </div>
+  <div class="card-body">
+    <h3 style={titleTransitionName ? `view-transition-name: ${titleTransitionName}` : undefined}>
+      <a class="card-link" href={href}>{title}</a>
+    </h3>
+    {pubDate && <time class="pubdate" datetime={pubDate.toISOString()}>
+      Published: {new Intl.DateTimeFormat("en-GB").format(pubDate)}
+    </time>}
+    {description && <p>{description}</p>}
+  </div>
 </article>
