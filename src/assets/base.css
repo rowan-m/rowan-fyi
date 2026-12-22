@@ -23,9 +23,9 @@
   --sec-accent: oklch(61% 0.178 24);
   --sec-focus-ring: oklch(84% 0.14 88);
 
-  /* Pure-SVG tileable paper & slate board grain (zero live full-page filter repaint on scroll) */
-  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.18 0 0 0 0 0.24 0 0 0 0 0.30 0 0 0 0.24 -0.04'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23g)'/%3E%3C/svg%3E");
-  --band-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='1.7' intercept='-0.35'/%3E%3CfeFuncG type='linear' slope='1.7' intercept='-0.35'/%3E%3CfeFuncB type='linear' slope='1.7' intercept='-0.35'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23b)' opacity='0.34'/%3E%3C/svg%3E");
+  /* Pure-SVG tileable alpha-composited paper & slate board grain (zero blend-mode or live-filter repaints) */
+  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.18 0 0 0 0 0.24 0 0 0 0 0.30 0 0 0 0.21 -0.04'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23g)'/%3E%3C/svg%3E");
+  --band-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.92 0 0 0 0 0.96 0 0 0 0 1 0 0 0 0.16 -0.04'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23b)'/%3E%3C/svg%3E");
 
   --size-step-0: 0.85rem;
   --size-step-1: clamp(1rem, calc(0.96rem + 0.22vw), 1.12rem);
@@ -33,7 +33,8 @@
   --size-step-3: clamp(1.56rem, calc(1.41rem + 0.76vw), 2rem);
   --size-step-4: clamp(1.95rem, calc(1.71rem + 1.24vw), 2.66rem);
 
-  --gutter: max(1.5rem, calc((100% - 75ch) / 2));
+  --wide-max: 54rem;
+  --gutter: max(1.5rem, calc((100% - var(--wide-max)) / 2));
 
   font-family:
     system-ui,
@@ -47,7 +48,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.82 0 0 0 0 0.87 0 0 0 0 0.92 0 0 0 0.18 -0.04'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23g)'/%3E%3C/svg%3E");
+    --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.72 0 0 0 0 0.79 0 0 0 0 0.86 0 0 0 0.068 -0.02'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23g)'/%3E%3C/svg%3E");
   }
 }
 
@@ -96,14 +97,6 @@ body {
 
 svg[hidden] {
   display: none;
-}
-
-.slip-filters {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-  pointer-events: none;
 }
 
 input,
@@ -239,10 +232,8 @@ li::marker {
 
 .grain-bg {
   position: relative;
-  isolation: isolate;
   background-color: var(--sec-bg);
   background-image: var(--band-grain), linear-gradient(130deg, var(--sec-bg), var(--sec-bg-end));
-  background-blend-mode: overlay, normal;
 }
 
 .button {
@@ -259,10 +250,6 @@ li::marker {
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    border-color 140ms ease;
 }
 
 .button--primary {
@@ -329,23 +316,22 @@ header {
   justify-content: space-between;
   align-items: center;
   border-block-end: 2px solid var(--sec-border);
-  overflow: visible;
+  contain: layout style;
 }
 
 .header-thread {
   position: absolute;
   inset-block-start: 0;
   inset-inline-start: max(0.5rem, calc(var(--gutter) - 1.25rem));
-  width: 14px;
+  width: 10px;
   height: calc(100% + 14px);
   pointer-events: none;
-  overflow: visible;
   z-index: 3;
 }
 
 .header-thread path {
   stroke: var(--sec-accent);
-  stroke-width: 1.6;
+  stroke-width: 1.5;
   fill: none;
 }
 
@@ -353,7 +339,7 @@ header {
   fill: var(--sec-accent);
 }
 
-@media (max-width: 48rem) {
+@media (max-width: 58rem) {
   .header-thread {
     display: none;
   }
@@ -366,45 +352,44 @@ footer {
   align-items: center;
   gap: 0.75rem;
   border-block-start: 2px solid var(--sec-border);
+  contain: layout style;
 }
 
+/* Back-to-top mark: 40x40 paint-contained box, integer 24x24 SVG, compositor-only rotation + opacity */
 .footer-mark {
-  display: inline-flex;
-  align-items: center;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  padding: 0;
   line-height: 0;
-  padding: 0.25rem;
+  contain: layout paint;
 }
 
 .footer-mark svg {
-  width: 1.55rem;
-  height: 1.55rem;
-  overflow: visible;
-  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+  transform-origin: 50% 50%;
+  opacity: 0.84;
+  will-change: transform, opacity;
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
 }
 
 .footer-mark-glyph {
-  fill: var(--sec-fg);
-  transition: fill 180ms ease;
+  fill: var(--sec-highlight);
 }
 
 .footer-mark-dot {
-  fill: var(--sec-fg);
-  transition: fill 180ms ease;
+  fill: var(--sec-accent);
 }
 
 .footer-mark:hover svg,
 .footer-mark:focus-visible svg {
   transform: rotate(45deg);
-}
-
-.footer-mark:hover .footer-mark-glyph,
-.footer-mark:focus-visible .footer-mark-glyph {
-  fill: var(--sec-highlight);
-}
-
-.footer-mark:hover .footer-mark-dot,
-.footer-mark:focus-visible .footer-mark-dot {
-  fill: var(--sec-accent);
+  opacity: 1;
 }
 
 header .logo,
@@ -414,45 +399,65 @@ header a {
   padding: 0;
 }
 
-header .logo svg {
+.logo-link {
+  position: relative;
+  display: inline-block;
+  contain: layout style;
+}
+
+header .logo-link > svg {
+  display: block;
   width: 10rem;
   height: auto;
-  overflow: visible;
+  opacity: 0.92;
+  will-change: opacity;
+  transition: opacity 160ms ease;
+}
+
+header .logo-link:hover > svg,
+header .logo-link:focus-visible > svg {
+  opacity: 1;
 }
 
 header .logo .logo-dot {
   fill: var(--sec-accent);
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-header .logo .logo-drip {
+/* Paint-contained HTML drip layer animated strictly via GPU compositor (zero paint events) */
+.logo-drip {
+  position: absolute;
+  inset-block-start: 62.5%;
+  inset-inline-start: calc(182.5 / 270 * 100% - 4px);
+  width: 8px;
+  height: 24px;
+  overflow: hidden;
+  contain: layout paint;
+  pointer-events: none;
+}
+
+.logo-drip svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: translateY(-100%);
+  will-change: transform;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.logo-drip path {
   stroke: var(--sec-accent);
-  stroke-width: 1.85;
+  stroke-width: 1.55;
   stroke-linecap: round;
   fill: none;
-  stroke-dasharray: 28;
-  stroke-dashoffset: 28;
-  opacity: 0;
-  transition:
-    stroke-dashoffset 380ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 150ms ease;
 }
 
-header .logo:hover .logo-dot,
-header .logo:focus-visible .logo-dot,
-header .logo a:hover .logo-dot,
-header .logo a:focus-visible .logo-dot {
-  transform: scale(1.18);
+.logo-drip circle {
+  fill: var(--sec-accent);
 }
 
-header .logo:hover .logo-drip,
-header .logo:focus-visible .logo-drip,
-header .logo a:hover .logo-drip,
-header .logo a:focus-visible .logo-drip {
-  stroke-dashoffset: 0;
-  opacity: 1;
+.logo-link:hover .logo-drip svg,
+.logo-link:focus-visible .logo-drip svg {
+  transform: translateY(0);
 }
 
 footer a,
@@ -461,18 +466,9 @@ header a,
 header a:visited,
 .mobile-socials-popover a,
 .mobile-socials-popover a:visited {
-  color: var(--sec-fg);
-  text-decoration: none;
-}
-
-footer a:active,
-footer a:hover,
-header a:active,
-header a:hover,
-.mobile-socials-popover a:active,
-.mobile-socials-popover a:hover {
   color: var(--sec-highlight);
   fill: var(--sec-highlight);
+  text-decoration: none;
 }
 
 main a:not(.button):not(.card-link),
@@ -480,9 +476,6 @@ main a:not(.button):not(.card-link):visited {
   color: var(--main-fg);
   text-decoration: underline solid var(--main-accent-soft) max(1px, 0.08em);
   text-underline-offset: 0.2em;
-  transition:
-    color 150ms ease,
-    text-decoration-color 150ms ease;
 }
 
 main a:not(.button):not(.card-link):is(:active, :hover, :focus-visible) {
@@ -502,33 +495,44 @@ main a:not(.button):not(.card-link):is(:active, :hover, :focus-visible) {
   padding: 0.35rem 0;
 }
 
+/* Compositor-only social icon hover (opacity + scaleX underline = zero paint events) */
 .socials a {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.2rem;
-}
-
-.socials a::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 -2px 0;
-  height: 2px;
-  background-color: var(--sec-accent);
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.socials a:hover::after,
-.socials a:focus-visible::after {
-  transform: scaleX(1);
+  padding: 0.25rem;
+  contain: layout style;
 }
 
 .socials svg {
   width: 1.45rem;
   height: 1.45rem;
+  opacity: 0.84;
+  will-change: opacity;
+  transition: opacity 150ms ease;
+}
+
+.socials a:hover svg,
+.socials a:focus-visible svg {
+  opacity: 1;
+}
+
+.socials a::after {
+  content: "";
+  position: absolute;
+  inset: auto 0.15rem 0 0.15rem;
+  height: 2px;
+  background-color: var(--sec-accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  will-change: transform;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.socials a:hover::after,
+.socials a:focus-visible::after {
+  transform: scaleX(1);
 }
 
 .mobile-socials-trigger {
@@ -538,19 +542,20 @@ main a:not(.button):not(.card-link):is(:active, :hover, :focus-visible) {
   cursor: pointer;
   line-height: 0;
   padding: 0.5rem;
-  color: var(--sec-fg);
-  fill: var(--sec-fg);
-}
-
-.mobile-socials-trigger:active {
   color: var(--sec-highlight);
   fill: var(--sec-highlight);
+  opacity: 0.86;
+  transition: opacity 150ms ease;
+}
+
+.mobile-socials-trigger:active,
+.mobile-socials-trigger:focus-visible {
+  opacity: 1;
 }
 
 @media (hover: hover) {
   .mobile-socials-trigger:hover {
-    color: var(--sec-highlight);
-    fill: var(--sec-highlight);
+    opacity: 1;
   }
 }
 
@@ -624,16 +629,20 @@ img {
 
 @media (prefers-reduced-motion: reduce) {
   .footer-mark svg,
-  header .logo .logo-dot,
-  header .logo .logo-drip,
+  header .logo-link > svg,
+  .logo-drip svg,
+  .socials svg,
   .socials a::after {
     transition: none;
   }
 
-  header .logo:hover .logo-drip,
-  header .logo:focus-visible .logo-drip,
-  header .logo a:hover .logo-drip,
-  header .logo a:focus-visible .logo-drip {
-    stroke-dashoffset: 0;
+  .logo-drip svg {
+    transform: none;
+    opacity: 0;
+  }
+
+  .logo-link:hover .logo-drip svg,
+  .logo-link:focus-visible .logo-drip svg {
+    opacity: 1;
   }
 }

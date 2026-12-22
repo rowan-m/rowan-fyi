@@ -37,9 +37,10 @@ const titleTransitionName = transitionSlug ? `post-title-${transitionSlug.replac
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    transition: border-color 160ms ease;
+    contain: layout style;
   }
 
+  /* Pre-wobbled hand-drawn red pen loop revealed purely on the GPU compositor (opacity) */
   .card-trace {
     position: absolute;
     inset: -5px;
@@ -48,6 +49,9 @@ const titleTransitionName = transitionSlug ? `post-title-${transitionSlug.replac
     pointer-events: none;
     overflow: visible;
     z-index: 2;
+    opacity: 0;
+    will-change: opacity;
+    transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .card-trace path {
@@ -57,42 +61,19 @@ const titleTransitionName = transitionSlug ? `post-title-${transitionSlug.replac
     vector-effect: non-scaling-stroke;
     stroke-linecap: round;
     stroke-linejoin: round;
-    stroke-dasharray: 1800;
-    stroke-dashoffset: 1800;
-    opacity: 0;
-    transition:
-      stroke-dashoffset 400ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 120ms ease;
   }
 
   .card-trace path.pass-2 {
-    stroke-width: 0.95;
-    transition-delay: 55ms;
-    transition-duration: 460ms;
+    stroke-width: 0.9;
+    opacity: 0.52;
   }
 
-  .card--featured .card-trace path {
-    stroke-dasharray: 2600;
-    stroke-dashoffset: 2600;
-  }
-
-  .card:has(.card-link:hover) .card-trace path,
-  .card:has(.card-link:focus-visible) .card-trace path {
-    stroke-dashoffset: 0;
-    opacity: 0.92;
-  }
-
-  .card:has(.card-link:hover) .card-trace path.pass-2,
-  .card:has(.card-link:focus-visible) .card-trace path.pass-2 {
-    opacity: 0.5;
-  }
-
-  .card:has(.card-link:hover) {
-    border-color: transparent;
+  .card:has(.card-link:hover) .card-trace,
+  .card:has(.card-link:focus-visible) .card-trace {
+    opacity: 1;
   }
 
   .card:has(.card-link:focus-visible) {
-    border-color: transparent;
     outline: 2px solid var(--focus-ring);
     outline-offset: 4px;
   }
@@ -101,6 +82,7 @@ const titleTransitionName = transitionSlug ? `post-title-${transitionSlug.replac
     position: relative;
     overflow: hidden;
     border-block-end: 1px solid var(--main-border);
+    contain: layout paint;
   }
 
   .card-media img {
@@ -108,7 +90,9 @@ const titleTransitionName = transitionSlug ? `post-title-${transitionSlug.replac
     height: 14rem;
     object-fit: cover;
     display: block;
-    transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform: scale(1);
+    will-change: transform;
+    transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .card:has(.card-link:hover) .card-media img {
@@ -126,16 +110,18 @@ const titleTransitionName = transitionSlug ? `post-title-${transitionSlug.replac
     overflow: hidden;
   }
 
-  .card:has(.card-link:hover) .card-placeholder {
-    fill: var(--sec-highlight);
-  }
-
   .card-placeholder svg {
     position: relative;
     z-index: 1;
     width: 5.5rem;
     height: 5.5rem;
     overflow: visible;
+    opacity: 0.9;
+    transition: opacity 180ms ease;
+  }
+
+  .card:has(.card-link:hover) .card-placeholder svg {
+    opacity: 1;
   }
 
   .placeholder-drip {
@@ -172,11 +158,6 @@ const titleTransitionName = transitionSlug ? `post-title-${transitionSlug.replac
   .card-link:visited {
     color: var(--main-fg);
     text-decoration: none;
-  }
-
-  .card-link:hover,
-  .card-link:focus-visible {
-    color: var(--main-highlight);
   }
 
   .card-link:focus-visible {
@@ -219,12 +200,9 @@ const titleTransitionName = transitionSlug ? `post-title-${transitionSlug.replac
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .card-trace path {
-      stroke-dashoffset: 0;
-      transition: opacity 0.01ms;
-    }
-
-    .card-media img {
+    .card-trace,
+    .card-media img,
+    .card-placeholder svg {
       transition: none;
     }
 
@@ -235,16 +213,21 @@ const titleTransitionName = transitionSlug ? `post-title-${transitionSlug.replac
 </style>
 <article class:list={["card", { "card--featured": featured }]}>
   <svg class="card-trace" viewBox="0 0 400 300" preserveAspectRatio="none" aria-hidden="true">
-    <path d="M5 5 L395 4 L396 295 L4 296 Z" filter="url(#slip-pen)"></path>
-    <path class="pass-2" d="M3 7 L397 3 L394 297 L6 293 Z" filter="url(#slip-pen)"></path>
+    <path
+      d="M4.5 5.4 C96 4.1 205 6.2 312 4.5 C348 4.0 377 5.3 395.5 4.4 C396.4 82 394.6 176 396.1 248 C396.5 274 395.0 288 395.8 295.4 C308 296.3 196 294.4 98 296.1 C56 296.6 24 295.1 4.2 295.8 C3.6 218 5.4 134 3.9 56 C3.6 32 5.0 16 4.5 5.4 Z"
+    ></path>
+    <path
+      class="pass-2"
+      d="M2.8 7.1 C112 5.8 238 3.1 397.2 3.3 C395.4 98 397.8 204 394.1 297.2 C282 294.8 144 297.5 5.8 293.4 C4.1 202 6.3 94 2.8 7.1 Z"
+    ></path>
   </svg>
   <div class="card-media">
     {image ? (
       <Image
         src={image}
         alt={imageAlt ?? ""}
-        widths={featured ? [480, 900] : [360, 720]}
-        sizes={featured ? "(min-width: 44rem) 44ch, 100vw" : "(min-width: 44rem) 34ch, 100vw"}
+        widths={featured ? [480, 760] : [360, 520, 720]}
+        sizes={featured ? "(min-width: 44rem) 470px, 100vw" : "(min-width: 44rem) 422px, 100vw"}
         loading={priority ? "eager" : "lazy"}
         fetchpriority={priority ? "high" : undefined}
       />
@@ -252,8 +235,8 @@ const titleTransitionName = transitionSlug ? `post-title-${transitionSlug.replac
       <div class="card-placeholder grain-bg" aria-hidden="true">
         <slot name="icon">
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" aria-hidden="true">
-            <path d="M5 5h30v7H12v23H5zM28 28h7v7h-7z" filter="url(#slip-print)"></path>
-            <path class="placeholder-drip" d="M31.3 33 L31.9 48 L31.1 62" filter="url(#slip-ink)"></path>
+            <path d="M5 5h30v7H12v23H5zM28 28h7v7h-7z"></path>
+            <path class="placeholder-drip" d="M31.4 34 C31.9 42 30.8 50 31.5 58 L31.2 63"></path>
           </svg>
         </slot>
       </div>

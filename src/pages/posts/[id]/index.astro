@@ -89,6 +89,51 @@ const articleData = {
   </head>
   <DefaultBodyLayout>
     <style>
+      .post-page {
+        padding-inline: 0;
+        display: grid;
+        grid-template-columns:
+          [full-start] var(--gutter)
+          [wide-start] minmax(0, 1fr)
+          [content-start] minmax(0, min(65ch, calc(100% - 2 * var(--gutter))))
+          [content-end] minmax(0, 1fr)
+          [wide-end] var(--gutter)
+          [full-end];
+        align-content: start;
+      }
+
+      .post-page > * {
+        grid-column: content;
+      }
+
+      .post-page > .demo-frame {
+        grid-column: wide;
+      }
+
+      .post-page > .e-content {
+        grid-column: full;
+        display: grid;
+        grid-template-columns: subgrid;
+        max-inline-size: none;
+      }
+
+      .post-page > .e-content > :global(*) {
+        grid-column: content;
+      }
+
+      .post-page > .e-content > :global(iframe),
+      .post-page > .e-content > :global(.astro-code),
+      .post-page > .e-content > :global(p:has(> img:only-child)),
+      .post-page > .e-content > :global(p:has(> picture:only-child)) {
+        grid-column: wide;
+      }
+
+      .post-page > .e-content > :global(p:has(> img:only-child)),
+      .post-page > .e-content > :global(p:has(> picture:only-child)) {
+        display: flex;
+        justify-content: center;
+      }
+
       .demo-frame {
         position: relative;
         margin-block: 1.25rem 1.75rem;
@@ -120,7 +165,7 @@ const articleData = {
       .demo-frame iframe {
         display: block;
         width: 100%;
-        height: 100%;
+        height: auto;
         aspect-ratio: 16 / 10;
         box-sizing: border-box;
         margin: 0;
@@ -131,7 +176,7 @@ const articleData = {
       :global(.e-content iframe) {
         display: block;
         width: 100%;
-        height: 100%;
+        height: auto;
         aspect-ratio: 16 / 10;
         box-sizing: border-box;
         margin-inline: 0;
@@ -145,7 +190,7 @@ const articleData = {
         margin-block: 1.25rem;
       }
     </style>
-    <main id="main-content" class="h-entry">
+    <main id="main-content" class="h-entry post-page">
       <h1 class="p-name" style={`view-transition-name: ${titleTransitionName}`}>{post.data.title}</h1>
       <div class="post-meta">
         <time class="pubdate dt-published" datetime={post.data.pubDate.toISOString()}>
