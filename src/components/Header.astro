@@ -10,6 +10,10 @@ const { useH1Header } = Astro.props;
 ---
 
 <header class="grain-bg">
+  <svg class="header-thread" viewBox="0 0 14 84" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M6.5 0 L7.6 24 L6.2 50 L7.2 70" filter="url(#slip-ink)"></path>
+    <circle cx="7" cy="71" r="2" filter="url(#slip-pen)"></circle>
+  </svg>
   {useH1Header ? (
     <h1 class="logo">
       <a href="/" title="rowan.fyi">
