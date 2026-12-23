@@ -25,6 +25,68 @@ h1 {
   margin: 0 0 1.25rem;
 }
 
+/* Variant Navigation Bar */
+.evp-variants {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.6rem;
+  margin-bottom: 1.1rem;
+  padding: 0.55rem 0.8rem;
+  background-color: #f8f9fa;
+  border: 1px solid #dee2e6;
+  border-radius: 6px;
+  font-size: 0.86em;
+}
+
+.evp-variants-label {
+  font-weight: bold;
+  color: #555;
+}
+
+.evp-variant-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.evp-variant-list a {
+  display: inline-block;
+  padding: 0.22rem 0.55rem;
+  border-radius: 4px;
+  border: 1px solid #c6d4e1;
+  background-color: #fff;
+  color: #0056b3;
+  text-decoration: none;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+
+.evp-variant-list a:hover {
+  background-color: #eef5ff;
+  border-color: #0056b3;
+}
+
+.evp-variant-list a[aria-current="page"] {
+  background-color: #0056b3;
+  border-color: #0056b3;
+  color: #fff;
+  font-weight: bold;
+}
+
+.evp-config-list {
+  margin: 0.35rem 0 0.5rem;
+  padding-left: 1.2rem;
+}
+
+.evp-config-list li {
+  margin-bottom: 0.2rem;
+}
+
 /* Info & Status Boxes */
 .evp-boxes {
   display: flex;

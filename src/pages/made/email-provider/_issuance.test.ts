@@ -4,7 +4,7 @@ import * as jose from "jose";
 import { GET as getDiscovery } from "../../.well-known/email-verification";
 import { GET as getWebIdentity } from "../../.well-known/web-identity";
 import { verifyEmailSubmission } from "../email-verification/_verifier";
-import { POST as postIssuance } from "./issuance";
+import { GET as getIssuance, POST as postIssuance } from "./issuance";
 import { GET as getJwks } from "./jwks";
 import {
   generateSigningKeysJson,
@@ -273,10 +273,11 @@ describe("EVP Well-Known & JWKS Endpoints", () => {
     expect(data.branding?.icons).toEqual([{ url: `${ISSUER_ORIGIN}/img/icon-128.png`, size: 128 }]);
   });
 
-  test("jwks endpoint returns all 5 public keys with public Cache-Control", async () => {
+  test("jwks endpoint returns all 5 public keys with public Cache-Control and Vary: Accept-Encoding", async () => {
     const response = await getJwks(createApiContext(JWKS_URL));
     expect(response.status).toBe(200);
     expect(response.headers.get(CACHE_CONTROL_HEADER)).toBe("public, max-age=3600");
+    expect(response.headers.get("vary")).toBe("Accept-Encoding");
     const data = (await response.json()) as {
       keys: Array<{ kid: string; kty: string; crv?: string; alg?: string }>;
     };
@@ -286,6 +287,49 @@ describe("EVP Well-Known & JWKS Endpoints", () => {
 });
 
 describe("EVP Issuance Endpoint (RFC 9421 Path A Only)", () => {
+  test("returns 405 Method Not Allowed with Allow: POST for GET requests", async () => {
+    const response = await getIssuance(createApiContext(ISSUANCE_URL));
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("POST");
+    expect(response.headers.get(CACHE_CONTROL_HEADER)).toBe("no-store");
+    expect(((await response.json()) as { error: string }).error).toBe("invalid_request");
+  });
+
+  test("verifies signatures covering additional safe headers (content-type, sec-fetch-dest)", async () => {
+    const keyPair = generateKeyPairForAlg("Ed25519");
+    const body = JSON.stringify({ email: DEMO_EMAIL });
+    const headers = await generateSignatureHeaders({
+      cookieValue: ACTIVE_SESSION_COOKIE,
+      publicKeyJwk: keyPair.publicKey.export({ format: "jwk" }) as CryptoJwk,
+      privateKeyJwk: keyPair.privateKey.export({ format: "jwk" }) as CryptoJwk,
+      body,
+      extraComponents: ["content-type", "sec-fetch-dest"],
+    });
+    const res = await invokeIssuance(headers, body);
+    expect(res.status).toBe(200);
+  });
+
+  test("returns Signature-Error: error=unsupported_algorithm when Signature-Input declares an unsupported alg", async () => {
+    const mlDsa44Pub = generateKeyPairForAlg("ML-DSA-44").publicKey.export({ format: "jwk" }) as CryptoJwk & {
+      pub: string;
+    };
+    const body = JSON.stringify({ email: DEMO_EMAIL });
+    const contentDigest = `sha-256=:${crypto.createHash("sha256").update(body, "utf8").digest("base64")}:`;
+    const res = await invokeIssuance(
+      {
+        "content-type": "application/json",
+        "content-digest": contentDigest,
+        "sec-fetch-dest": SEC_FETCH_DEST_EVP,
+        signature: "sig=:AAAA:",
+        "signature-input": `sig=("@method" "@authority" "@path" "content-digest" "signature-key");created=${Math.floor(Date.now() / 1000)};alg="ml-dsa-87"`,
+        "signature-key": `sig=hwk;kty="AKP";alg="ML-DSA-44";pub="${mlDsa44Pub.pub}"`,
+      },
+      body,
+    );
+    expect(res.status).toBe(400);
+    expect(res.headers.get("Signature-Error")).toBe("error=unsupported_algorithm");
+  });
+
   test.each([undefined, "empty", "document", "iframe"])(
     "rejects missing or disallowed Sec-Fetch-Dest=%j with 400",
     async (secFetchDest) => {

@@ -5,6 +5,7 @@ import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import EvpDemoShell from "../_EvpDemoShell.astro";
 import EvpTraceList from "../_EvpTraceList.astro";
 import { handleEvpVerifierRequest } from "../_request";
+import { EVP_NAV_LINKS } from "../_variants";
 import { ALLOWED_ASYMMETRIC_ALGS, EVP_ORIGIN_TRIAL_HEADER } from "../_verifier";
 import previewImage from "../preview.png";
 
@@ -77,6 +78,17 @@ const formValues = submitted ?? emptyContact;
     githubText="View the code for this form on"
     githubUrl="https://github.com/rowan-m/rowan-fyi/blob/main/src/pages/made/email-verification/address/index.astro"
   >
+    <nav class="evp-variants" aria-label="EVP demo variants">
+      <span class="evp-variants-label">Variants:</span>
+      <ul class="evp-variant-list">
+        {EVP_NAV_LINKS.map((item) => <li>
+          <a href={item.href} aria-current={item.slug === "address" ? "page" : undefined}>
+            {item.label}
+          </a>
+        </li>)}
+      </ul>
+    </nav>
+
     <div class="evp-boxes">
       {state.providerSignedIn ? (
         <div class="evp-box ok">
@@ -264,8 +276,9 @@ const formValues = submitted ?? emptyContact;
         <span class="evp-icon" aria-hidden="true">📧</span>
         <div>
           <strong>Single-field demos:</strong> Want to trigger the verification prompt directly? Use the{" "}
-          <a href="/made/email-verification/">classic relying party demo</a> or the{" "}
-          <a href="/made/email-verification/pqc/">post-quantum (ML-DSA) relying party demo</a>.
+          <a href="/made/email-verification/">classic relying party demo</a>,{" "}
+          <a href="/made/email-verification/pqc/">post-quantum (ML-DSA) relying party demo</a>, or{" "}
+          <a href="/made/email-verification/meta/"><code>&lt;meta&gt;</code> tag demo</a>.
         </div>
       </div>
 

@@ -476,7 +476,22 @@ export function createPinnedFetch(options?: { lookupFn?: DnsLookupAllFn; isProd?
       }
     }
 
-    return pinnedHttpsGet(parsed, addresses[0], init?.signal ?? undefined);
+    let lastError: unknown;
+    for (const entry of addresses) {
+      if (init?.signal?.aborted) {
+        throw init.signal.reason instanceof Error ? init.signal.reason : new Error("Request timed out or aborted.");
+      }
+      try {
+        return await pinnedHttpsGet(parsed, entry, init?.signal ?? undefined);
+      } catch (err) {
+        if (err instanceof Error && err.message.startsWith("Security Exception:")) {
+          throw err;
+        }
+        lastError = err;
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
   }) as typeof fetch;
 }
 

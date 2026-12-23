@@ -4,27 +4,20 @@ export const prerender = false;
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import EvpVerifierView from "../_EvpVerifierView.astro";
 import { handleEvpVerifierRequest } from "../_request";
-import {
-  EVP_ORIGIN_TRIAL_HEADER,
-  PQC_ACCEPTED_ALGS_HEADER_NAME,
-  PQC_ACCEPTED_ALGS_HEADER_VALUE,
-  PQC_ALLOWED_ALGS,
-} from "../_verifier";
+import { getEvpVariant } from "../_variants";
+import { EVP_ORIGIN_TRIAL_HEADER } from "../_verifier";
 import previewImage from "../preview.png";
+
+const variantConfig = getEvpVariant("pqc");
 
 // Dedicated nonce cookie so the classic and PQC demos can be tested side-by-side in separate tabs.
 const state = await handleEvpVerifierRequest(Astro, {
-  nonceCookieName: "evp_rp_pqc_nonce",
-  cookiePath: "/made/email-verification/pqc/",
-  allowedAlgs: PQC_ALLOWED_ALGS,
-  acceptedAlgsHeaderValue: PQC_ACCEPTED_ALGS_HEADER_VALUE,
-  errorLogPrefix: "PQC verification error",
-  missingTokenMessage:
-    "No verification token was sent by the browser. Check the DevTools Issues panel for more information. Likely " +
-    "causes: the email provider does not advertise a matching algorithm (for example, legacy EdDSA only on Chrome " +
-    "162+), you typed the address instead of selecting it via Autofill, you are not signed in to the email " +
-    "provider, or you submitted before issuance finished. A real site should fall back to alternatives here, e.g. " +
-    "magic link or OTP in email.",
+  nonceCookieName: variantConfig.nonceCookieName,
+  cookiePath: variantConfig.href,
+  allowedAlgs: variantConfig.allowedAlgs,
+  acceptedAlgsHeaderValue: variantConfig.acceptedAlgsHeaderValue,
+  errorLogPrefix: variantConfig.errorLogPrefix,
+  missingTokenMessage: variantConfig.missingTokenMessage,
 });
 
 if (state.badRequestResponse) {
@@ -33,9 +26,9 @@ if (state.badRequestResponse) {
 ---
 
 <MetaOnlyLayout
-  title="Post-quantum relying party (ML-DSA) - Email Verification Protocol (EVP) demo"
-  description="Demo of an Email Verification Protocol (EVP) Relying Party advertising ML-DSA-44, ML-DSA-65, RS256, ES256, and Ed25519 via Email-Verification-Accepted-Alg-Values"
-  pubDate="2026-12-17"
+  title={variantConfig.pageTitle}
+  description={variantConfig.pageDescription}
+  pubDate={variantConfig.pubDate}
   image={previewImage}
 >
   <Fragment slot="head">
@@ -47,15 +40,7 @@ if (state.badRequestResponse) {
   </Fragment>
 
   <EvpVerifierView
-    variant="pqc"
-    heading="Post-quantum relying party - Email Verification demo"
-    subtitle="Advertises ML-DSA and classical fallbacks via HTTP header."
-    acceptedAlgsHeader={`${PQC_ACCEPTED_ALGS_HEADER_NAME}: ${PQC_ACCEPTED_ALGS_HEADER_VALUE}`}
-    verifiesSummary="Verifies ML-DSA-44, ML-DSA-65, and classical fallbacks."
-    siblingHref="/made/email-verification/"
-    siblingLabel="Classic relying party demo"
-    siblingNote="no header"
-    githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification/pqc"
+    config={variantConfig}
     providerSignedIn={state.providerSignedIn}
     activeNonce={state.activeNonce}
     verificationResult={state.verificationResult}

@@ -1050,7 +1050,13 @@ describe("detectChromeEvpSupport (_evp-client.ts)", () => {
     });
     expect(detectChromeEvpSupport(chrome155, "", "pqc").supportClass).toBe("ua-partial");
     expect(detectChromeEvpSupport(chrome161, "", "pqc").supportClass).toBe("ua-partial");
+    expect(detectChromeEvpSupport(chrome161, "", "negotiation").supportClass).toBe("ua-partial");
     expect(detectChromeEvpSupport(chrome162, "", "pqc")).toEqual({
+      browserLabel: "Chrome 162",
+      supportLabel: "supported",
+      supportClass: "ua-supported",
+    });
+    expect(detectChromeEvpSupport(chrome162, "", "negotiation")).toEqual({
       browserLabel: "Chrome 162",
       supportLabel: "supported",
       supportClass: "ua-supported",
