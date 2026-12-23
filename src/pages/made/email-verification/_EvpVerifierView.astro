@@ -1,18 +1,11 @@
 ---
 import EvpDemoShell from "./_EvpDemoShell.astro";
 import EvpTraceList from "./_EvpTraceList.astro";
-import type { TraceStep, VerificationResult } from "./_verifier";
+import { EVP_NAV_LINKS, type EvpVerifierVariantConfig } from "./_variants";
+import { PQC_ACCEPTED_ALGS_HEADER_NAME, type TraceStep, type VerificationResult } from "./_verifier";
 
 interface Props {
-  variant: "classic" | "pqc";
-  heading: string;
-  subtitle: string;
-  acceptedAlgsHeader: string | null;
-  verifiesSummary: string;
-  siblingHref: string;
-  siblingLabel: string;
-  siblingNote?: string;
-  githubUrl: string;
+  config: EvpVerifierVariantConfig;
   providerSignedIn: boolean;
   activeNonce: string;
   verificationResult: VerificationResult | null;
@@ -20,25 +13,29 @@ interface Props {
   activeTrace: TraceStep[] | null;
 }
 
-const {
-  variant,
-  heading,
-  subtitle,
-  acceptedAlgsHeader,
-  verifiesSummary,
-  siblingHref,
-  siblingLabel,
-  siblingNote,
-  githubUrl,
-  providerSignedIn,
-  activeNonce,
-  verificationResult,
-  errorMsg,
-  activeTrace,
-} = Astro.props;
+const { config, providerSignedIn, activeNonce, verificationResult, errorMsg, activeTrace } = Astro.props;
+const acceptedAlgsHeader = config.acceptedAlgsHeaderValue
+  ? `${PQC_ACCEPTED_ALGS_HEADER_NAME}: ${config.acceptedAlgsHeaderValue}`
+  : null;
+const hasAcceptedAlgsMeta = config.acceptedAlgsMetaContent !== undefined;
+const acceptedAlgsMetaTag = hasAcceptedAlgsMeta
+  ? `<meta http-equiv="${PQC_ACCEPTED_ALGS_HEADER_NAME}" content="${config.acceptedAlgsMetaContent}">`
+  : null;
+const isFailClosed = config.slug === "fail-closed";
 ---
 
-<EvpDemoShell heading={heading} subtitle={subtitle} githubUrl={githubUrl}>
+<EvpDemoShell heading={config.heading} subtitle={config.subtitle} githubUrl={config.githubUrl}>
+  <nav class="evp-variants" aria-label="EVP demo variants">
+    <span class="evp-variants-label">Variants:</span>
+    <ul class="evp-variant-list">
+      {EVP_NAV_LINKS.map((item) => <li>
+        <a href={item.href} aria-current={item.slug === config.slug ? "page" : undefined}>
+          {item.label}
+        </a>
+      </li>)}
+    </ul>
+  </nav>
+
   <div class="evp-boxes">
     {providerSignedIn ? (
       <div class="evp-box ok">
@@ -66,10 +63,9 @@ const {
       <span class="evp-icon" aria-hidden="true">🌐</span>
       <div>
         <strong>Browser:</strong> Requires Chrome
-        150+{variant === "pqc" ? " (161+ for ML-DSA, 162+ for header negotiation)" : " (161+ for ML-DSA)"}.<span
-          id="ua-status"
-          data-evp-variant={variant}
-        ></span>
+        150+{config.browserMode === "negotiation"
+          ? " (161+ for ML-DSA, 162+ for algorithm negotiation)"
+          : " (161+ for ML-DSA)"}.<span id="ua-status" data-evp-variant={config.browserMode}></span>
       </div>
     </div>
 
@@ -77,8 +73,8 @@ const {
       <span class="evp-icon" aria-hidden="true">🧪</span>
       <div>
         <strong>Try it:</strong> Select a saved email address via Chrome Autofill (e.g.{" "} <code>demo@rowan.fyi</code
-        >) and press <strong>Sign up</strong>. Open DevTools <strong>Network</strong> to inspect background issuer
-        requests.
+        >) and press <strong>Sign up</strong>. Open DevTools <strong>Network</strong> and <strong>Issues</strong> to
+        inspect background issuer requests and diagnostics.
       </div>
     </div>
   </div>
@@ -100,7 +96,11 @@ const {
       />
     </div>
     <!-- EVP Hidden Input with Server-Side Dynamic Nonce -->
-    <input type="hidden" name="token" nonce={activeNonce} autocomplete="email-verification-token" />
+    {config.tokenInputMode === "hidden-attr" ? (
+      <input type="text" hidden name="token" nonce={activeNonce} autocomplete="email-verification-token" />
+    ) : (
+      <input type="hidden" name="token" nonce={activeNonce} autocomplete="email-verification-token" />
+    )}
     <button type="submit" id="submit-btn">Sign up</button>
   </form>
 
@@ -120,8 +120,14 @@ const {
     </p>
   </div>}
 
-  {errorMsg && <div class="msg-box error" role="alert">
-    <h3><span aria-hidden="true">⚠️</span> Verification failed.</h3>
+  {errorMsg && <div
+    class={`msg-box ${isFailClosed && !activeTrace ? "info" : "error"}`}
+    role={isFailClosed && !activeTrace ? "status" : "alert"}
+  >
+    <h3>
+      <span aria-hidden="true">{isFailClosed && !activeTrace ? "🛑" : "⚠️"}</span>{" "}
+      {isFailClosed && !activeTrace ? "No token attached (expected fail-closed behavior)." : "Verification failed."}
+    </h3>
     <p>{errorMsg}</p>
     <p>The browser only offers a token on a freshly loaded page, so <a href="./">start over</a> to try again.</p>
   </div>}
@@ -132,16 +138,26 @@ const {
     <div class="evp-box config">
       <span class="evp-icon" aria-hidden="true">🔐</span>
       <div class="evp-box-body">
-        <strong>Algorithms:</strong>{" "}
-        {acceptedAlgsHeader ? (
-          <span>Sends <code>{acceptedAlgsHeader}</code>. {verifiesSummary}</span>
-        ) : (
-          <span>No <code>Email-Verification-Accepted-Alg-Values</code> header. {verifiesSummary}</span>
-        )}
-        <p>
-          <strong>Compare:</strong> <a href={siblingHref}>{siblingLabel}</a>
-          {siblingNote ? ` (${siblingNote})` : ""}
-        </p>
+        <strong>Active configuration:</strong>
+        <ul class="evp-config-list">
+          <li>
+            <strong>HTTP header:</strong>{" "}
+            {acceptedAlgsHeader ? <code>{acceptedAlgsHeader}</code> : "None"}
+          </li>
+          <li>
+            <strong><code>&lt;head&gt;</code> meta tag:</strong>{" "}
+            {acceptedAlgsMetaTag ? <code>{acceptedAlgsMetaTag}</code> : "None"}
+          </li>
+          <li>
+            <strong>Token input:</strong>{" "}
+            {config.tokenInputMode === "hidden-attr" ? (
+              <code>&lt;input type="text" hidden autocomplete="email-verification-token"&gt;</code>
+            ) : (
+              <code>&lt;input type="hidden" autocomplete="email-verification-token"&gt;</code>
+            )}
+          </li>
+        </ul>
+        <p>{config.verifiesSummary} {config.expectedOutcome}</p>
       </div>
     </div>
 
@@ -153,7 +169,7 @@ const {
         <a href="https://developer.chrome.com/docs/identity/email-verification/verifier">Verifier guide</a> ·{" "}
         <a href="https://github.com/WICG/email-verification">WICG API</a> ·{" "}
         <a href="https://github.com/dickhardt/email-verification">IETF protocol</a> ·{" "}
-        <a href={siblingHref}>{siblingLabel}</a> ·{" "}
+        <a href="/made/email-provider/">Mock email provider</a> ·{" "}
         <a href="/made/email-verification/address/">Multi-field test form</a>
       </div>
     </div>

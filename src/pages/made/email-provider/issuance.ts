@@ -24,6 +24,34 @@ const HTTP_SIG_POLICY_ALGORITHMS = [
   ...RSA_HTTP_SIG_ALGS,
   ...AKP_HTTP_SIG_ALGS,
 ];
+const HTTP_SIG_POLICY_ALGORITHM_SET = new Set<string>(HTTP_SIG_POLICY_ALGORITHMS);
+const EXCLUDED_VERIFY_HEADERS = new Set([
+  "host",
+  "connection",
+  "keep-alive",
+  "proxy-connection",
+  "te",
+  "transfer-encoding",
+  "upgrade",
+]);
+
+function findUnsupportedSignatureInputAlg(signatureInputHeader: string): string | null {
+  try {
+    const dictionary = parseDictionary(signatureInputHeader);
+    for (const [, [, params]] of dictionary.entries()) {
+      if (!params.has("alg")) {
+        continue;
+      }
+      const alg = getStringParam(params, "alg");
+      if (!alg || !HTTP_SIG_POLICY_ALGORITHM_SET.has(alg)) {
+        return String(params.get("alg"));
+      }
+    }
+  } catch {
+    // Let verifySignature report malformed Signature-Input headers as invalid_signature.
+  }
+  return null;
+}
 
 function getStringParam(params: Map<string, unknown>, key: string): string | undefined {
   const value = params.get(key);
@@ -235,19 +263,27 @@ async function verifyRequestSignature(
     return returnError("Content-Digest verification failed.");
   }
 
-  const verifyHeaders: Record<string, string> = {
-    signature: signatureHeader,
-    "signature-input": signatureInputHeader,
-    "signature-key": signatureKeyHeader,
-    "content-digest": contentDigestHeader,
-  };
-  const cookie = request.headers.get("cookie");
-  if (cookie) {
-    verifyHeaders.cookie = cookie;
+  const unsupportedInputAlg = findUnsupportedSignatureInputAlg(signatureInputHeader);
+  if (unsupportedInputAlg !== null) {
+    return returnError(
+      `Unsupported algorithm '${unsupportedInputAlg}' in Signature-Input header.`,
+      undefined,
+      "unsupported_algorithm",
+    );
   }
 
-  // Use Astro's validated url.origin + url.pathname directly so Cloud Run previews work
-  // and spoofed X-Forwarded-Host headers can never manipulate @authority.
+  // Forward all safe incoming headers so clients covering additional components
+  // (e.g. content-type or sec-fetch-dest) verify cleanly, while stripping host and
+  // X-Forwarded-* so @authority strictly uses Astro's validated url.origin.
+  const verifyHeaders = new Headers();
+  for (const [name, value] of request.headers.entries()) {
+    const lower = name.toLowerCase();
+    if (EXCLUDED_VERIFY_HEADERS.has(lower) || lower.startsWith("x-forwarded-")) {
+      continue;
+    }
+    verifyHeaders.append(name, value);
+  }
+
   const requestLike = new Request(`${url.origin}${url.pathname}`, {
     method: request.method,
     headers: verifyHeaders,
@@ -302,6 +338,15 @@ async function verifyRequestSignature(
  * The browser makes a credentialed JSON POST signed with HTTP Message Signatures
  * (RFC 9421 + RFC 9530 Content-Digest + Signature-Key hwk) to obtain an EVT.
  */
+export const GET: APIRoute = () =>
+  jsonResponse(
+    {
+      error: "invalid_request",
+      error_description: "Use POST for token issuance requests.",
+    },
+    { status: 405, headers: { Allow: "POST" } },
+  );
+
 export const POST: APIRoute = async (context) => {
   const { request, cookies, url } = context;
   const logger = context.logger || console;

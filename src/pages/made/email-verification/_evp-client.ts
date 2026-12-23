@@ -7,7 +7,7 @@ export interface UserAgentDataLike {
   brands?: readonly UserAgentBrand[];
 }
 
-export type EvpDemoVariant = "classic" | "pqc";
+export type EvpDemoVariant = "classic" | "pqc" | "negotiation";
 
 export interface BrowserSupportResult {
   browserLabel: string;
@@ -64,21 +64,21 @@ export function detectChromeEvpSupport(
   }
 
   const browserLabel = `Chrome ${version}`;
-  if (variant === "pqc") {
+  if (variant === "pqc" || variant === "negotiation") {
     if (version >= 162) {
       return { browserLabel, supportLabel: "supported", supportClass: "ua-supported" };
     }
     if (version === 161) {
       return {
         browserLabel,
-        supportLabel: "partial (ML-DSA supported; Chrome 162+ needed for header negotiation)",
+        supportLabel: "partial (ML-DSA supported; Chrome 162+ needed for algorithm negotiation)",
         supportClass: "ua-partial",
       };
     }
     if (version >= 150) {
       return {
         browserLabel,
-        supportLabel: "partial (classic EVP only; Chrome 161+ needed for ML-DSA, 162+ for header negotiation)",
+        supportLabel: "partial (classic EVP only; Chrome 161+ needed for ML-DSA, 162+ for algorithm negotiation)",
         supportClass: "ua-partial",
       };
     }
@@ -108,7 +108,8 @@ export function initEvpDemoClient(): void {
     return;
   }
 
-  const variant: EvpDemoVariant = statusEl.dataset.evpVariant === "pqc" ? "pqc" : "classic";
+  const rawVariant = statusEl.dataset.evpVariant;
+  const variant: EvpDemoVariant = rawVariant === "pqc" || rawVariant === "negotiation" ? rawVariant : "classic";
   const nav = navigator as Navigator & { userAgentData?: UserAgentDataLike };
   const result = detectChromeEvpSupport(nav.userAgentData, navigator.userAgent, variant);
 
