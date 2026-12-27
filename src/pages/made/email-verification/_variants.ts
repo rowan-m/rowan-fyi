@@ -29,6 +29,7 @@ export interface EvpVerifierVariantConfig {
   githubUrl: string;
 }
 
+const DEFAULT_GITHUB_URL = "https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification";
 const MLDSA_ONLY_ALGS = ["ML-DSA-44", "ML-DSA-65"] as const;
 const CLASSICAL_NEGOTIATED_ALGS = ["RS256", "ES256", "Ed25519"] as const;
 const CLASSICAL_ALLOWED_ALGS = [...CLASSICAL_NEGOTIATED_ALGS, "EdDSA"] as const;
@@ -43,8 +44,21 @@ const NEGOTIATION_MISSING_TOKEN_MESSAGE =
   "provider, or you submitted before issuance finished. A real site should fall back to alternatives here, e.g. " +
   "magic link or OTP in email.";
 
+type EvpVerifierVariantInput = Omit<EvpVerifierVariantConfig, "tokenInputMode" | "githubUrl"> & {
+  tokenInputMode?: EvpVerifierVariantConfig["tokenInputMode"];
+  githubUrl?: string;
+};
+
+function defineVariant(input: EvpVerifierVariantInput): EvpVerifierVariantConfig {
+  return {
+    tokenInputMode: "type-hidden",
+    githubUrl: DEFAULT_GITHUB_URL,
+    ...input,
+  };
+}
+
 export const EVP_VERIFIER_VARIANTS: readonly EvpVerifierVariantConfig[] = [
-  {
+  defineVariant({
     slug: "classic",
     href: "/made/email-verification/",
     navLabel: "Classic (no header)",
@@ -57,7 +71,6 @@ export const EVP_VERIFIER_VARIANTS: readonly EvpVerifierVariantConfig[] = [
     browserMode: "classic",
     nonceCookieName: "evp_rp_nonce",
     allowedAlgs: ALLOWED_ASYMMETRIC_ALGS,
-    tokenInputMode: "type-hidden",
     verifiesSummary: "Verifies ML-DSA-44, ML-DSA-65, ML-DSA-87, and classical algorithms.",
     expectedOutcome:
       "Uses Chrome's default preference order (ML-DSA-44 first in Chrome 161+) and preserves legacy EdDSA fallback.",
@@ -67,9 +80,8 @@ export const EVP_VERIFIER_VARIANTS: readonly EvpVerifierVariantConfig[] = [
       "provider, you submitted before the browser finished asking it, or the API is not active on this page. A real " +
       "site should fall back to alternatives here, e.g. magic link or OTP in email.",
     errorLogPrefix: "Verification error",
-    githubUrl: "https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification",
-  },
-  {
+  }),
+  defineVariant({
     slug: "pqc",
     href: "/made/email-verification/pqc/",
     navLabel: "HTTP header",
@@ -83,15 +95,14 @@ export const EVP_VERIFIER_VARIANTS: readonly EvpVerifierVariantConfig[] = [
     nonceCookieName: "evp_rp_pqc_nonce",
     allowedAlgs: PQC_ALLOWED_ALGS,
     acceptedAlgsHeaderValue: PQC_ACCEPTED_ALGS_HEADER_VALUE,
-    tokenInputMode: "type-hidden",
     verifiesSummary: "Verifies ML-DSA-44, ML-DSA-65, and classical fallbacks.",
     expectedOutcome:
       "Negotiates ML-DSA-44 with demo@rowan.fyi in Chrome 162+ and drops Chrome's legacy EdDSA fallback.",
     missingTokenMessage: NEGOTIATION_MISSING_TOKEN_MESSAGE,
     errorLogPrefix: "PQC verification error",
-    githubUrl: "https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification/pqc",
-  },
-  {
+    githubUrl: `${DEFAULT_GITHUB_URL}/pqc`,
+  }),
+  defineVariant({
     slug: "meta",
     href: "/made/email-verification/meta/",
     navLabel: "<meta> tag",
@@ -105,15 +116,13 @@ export const EVP_VERIFIER_VARIANTS: readonly EvpVerifierVariantConfig[] = [
     nonceCookieName: "evp_rp_meta_nonce",
     allowedAlgs: PQC_ALLOWED_ALGS,
     acceptedAlgsMetaContent: PQC_ACCEPTED_ALGS_HEADER_VALUE,
-    tokenInputMode: "type-hidden",
     verifiesSummary: "Verifies ML-DSA-44, ML-DSA-65, and classical fallbacks.",
     expectedOutcome:
       "Tests Chrome 162+ <head> <meta http-equiv> negotiation without an HTTP header; negotiates ML-DSA-44 with demo@rowan.fyi.",
     missingTokenMessage: NEGOTIATION_MISSING_TOKEN_MESSAGE,
     errorLogPrefix: "PQC meta verification error",
-    githubUrl: "https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification",
-  },
-  {
+  }),
+  defineVariant({
     slug: "meta-override",
     href: "/made/email-verification/meta-override/",
     navLabel: "<meta> override",
@@ -128,15 +137,13 @@ export const EVP_VERIFIER_VARIANTS: readonly EvpVerifierVariantConfig[] = [
     allowedAlgs: MLDSA_ONLY_ALGS,
     acceptedAlgsHeaderValue: CLASSICAL_VALUE,
     acceptedAlgsMetaContent: MLDSA_ONLY_VALUE,
-    tokenInputMode: "type-hidden",
     verifiesSummary: "Server strictly enforces ML-DSA-44 or ML-DSA-65 only (rejects classical tokens).",
     expectedOutcome:
       "In Chrome 162+, the <meta> tag overrides the classical HTTP header and negotiates ML-DSA-44 with demo@rowan.fyi.",
     missingTokenMessage: NEGOTIATION_MISSING_TOKEN_MESSAGE,
     errorLogPrefix: "Meta override verification error",
-    githubUrl: "https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification",
-  },
-  {
+  }),
+  defineVariant({
     slug: "mldsa-only",
     href: "/made/email-verification/mldsa-only/",
     navLabel: "ML-DSA only",
@@ -150,15 +157,13 @@ export const EVP_VERIFIER_VARIANTS: readonly EvpVerifierVariantConfig[] = [
     nonceCookieName: "evp_rp_mldsa_only_nonce",
     allowedAlgs: MLDSA_ONLY_ALGS,
     acceptedAlgsHeaderValue: MLDSA_ONLY_VALUE,
-    tokenInputMode: "type-hidden",
     verifiesSummary: "Server strictly enforces ML-DSA-44 or ML-DSA-65 only.",
     expectedOutcome:
       "Succeeds with ML-DSA-44 against demo@rowan.fyi; classical-only providers return no token in Chrome 162+.",
     missingTokenMessage: NEGOTIATION_MISSING_TOKEN_MESSAGE,
     errorLogPrefix: "ML-DSA only verification error",
-    githubUrl: "https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification",
-  },
-  {
+  }),
+  defineVariant({
     slug: "classical",
     href: "/made/email-verification/classical/",
     navLabel: "Classical only",
@@ -172,15 +177,13 @@ export const EVP_VERIFIER_VARIANTS: readonly EvpVerifierVariantConfig[] = [
     nonceCookieName: "evp_rp_classical_nonce",
     allowedAlgs: CLASSICAL_ALLOWED_ALGS,
     acceptedAlgsHeaderValue: CLASSICAL_VALUE,
-    tokenInputMode: "type-hidden",
     verifiesSummary: "Server accepts RS256, ES256, Ed25519, and EdDSA only (rejects ML-DSA).",
     expectedOutcome:
       "In Chrome 162+, negotiates RS256 (highest-priority classical match) with demo@rowan.fyi despite ML-DSA support.",
     missingTokenMessage: NEGOTIATION_MISSING_TOKEN_MESSAGE,
     errorLogPrefix: "Classical verification error",
-    githubUrl: "https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification",
-  },
-  {
+  }),
+  defineVariant({
     slug: "hidden-attr",
     href: "/made/email-verification/hidden-attr/",
     navLabel: "hidden attribute",
@@ -199,9 +202,8 @@ export const EVP_VERIFIER_VARIANTS: readonly EvpVerifierVariantConfig[] = [
       "Verifies Chrome populates a hidden-attribute token field (WICG#57) and negotiates ML-DSA-44 with demo@rowan.fyi.",
     missingTokenMessage: NEGOTIATION_MISSING_TOKEN_MESSAGE,
     errorLogPrefix: "Hidden attribute verification error",
-    githubUrl: "https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification",
-  },
-  {
+  }),
+  defineVariant({
     slug: "fail-closed",
     href: "/made/email-verification/fail-closed/",
     navLabel: "Fail closed",
@@ -216,7 +218,6 @@ export const EVP_VERIFIER_VARIANTS: readonly EvpVerifierVariantConfig[] = [
     allowedAlgs: PQC_ALLOWED_ALGS,
     acceptedAlgsHeaderValue: PQC_ACCEPTED_ALGS_HEADER_VALUE,
     acceptedAlgsMetaContent: "",
-    tokenInputMode: "type-hidden",
     verifiesSummary: "Expected to receive no token in Chrome 162+.",
     expectedOutcome:
       "In Chrome 162+, the empty <meta> overrides the valid HTTP header, fails closed without contacting the issuer, and logs an unsupported signing algorithm issue in DevTools Issues.",
@@ -225,8 +226,7 @@ export const EVP_VERIFIER_VARIANTS: readonly EvpVerifierVariantConfig[] = [
       'because the empty <meta http-equiv="Email-Verification-Accepted-Alg-Values" content=""> tag overrides the ' +
       "HTTP header and disables verification. Check DevTools Issues for the logged warning.",
     errorLogPrefix: "Fail-closed verification error",
-    githubUrl: "https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification",
-  },
+  }),
 ];
 
 export const EVP_VARIANT_BY_SLUG: ReadonlyMap<string, EvpVerifierVariantConfig> = new Map(

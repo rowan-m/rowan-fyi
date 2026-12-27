@@ -58,4 +58,10 @@ export default [
       "security/detect-non-literal-fs-filename": "off",
     },
   },
+  {
+    files: ["**/*.test.ts"],
+    rules: {
+      "sonarjs/no-duplicate-string": "off",
+    },
+  },
 ];
