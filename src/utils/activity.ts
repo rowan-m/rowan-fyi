@@ -1,14 +1,53 @@
-import {
-  ACTIVITY_PROFILE_URLS,
-  isSafeHttpsUrl,
-  type ActivityPayload,
-  type BlueskyActivity,
-  type GitHubActivity,
-  type LastFmActivity,
-} from "./activity-types";
+export type ActivityKind = "lastfm" | "bluesky" | "github";
 
+export interface LastFmActivity {
+  track: string;
+  artist: string;
+  album?: string;
+  url: string;
+  imageUrl?: string;
+  nowPlaying: boolean;
+  playedAt?: string;
+}
+
+export interface BlueskyActivity {
+  text: string;
+  url: string;
+  createdAt: string;
+  handle: string;
+  imageUrl?: string;
+  imageAlt?: string;
+  embedTitle?: string;
+}
+
+export interface GitHubActivity {
+  action: string;
+  repo: string;
+  summary: string;
+  detail?: string;
+  url: string;
+  createdAt: string;
+}
+
+export type ActivityData = LastFmActivity | BlueskyActivity | GitHubActivity;
+
+export interface ActivityDataMap {
+  lastfm: LastFmActivity;
+  bluesky: BlueskyActivity;
+  github: GitHubActivity;
+}
+
+export const ACTIVITY_PROFILE_URLS: Readonly<Record<ActivityKind, string>> = {
+  lastfm: "https://www.last.fm/user/rowan_m",
+  bluesky: "https://bsky.app/profile/rowan.fyi",
+  github: "https://github.com/rowan-m",
+};
+
+export const ACTIVITY_CACHE_TTL_MS = 15 * 60 * 1000;
+
+const CACHE_KEY_PREFIX = "rowan-fyi-activity-v2:";
 const LASTFM_USER = "rowan_m";
-const DEFAULT_LASTFM_API_KEY = "edcf3d9e6ada6d0b9f565d83c92b6724";
+const LASTFM_API_KEY = "edcf3d9e6ada6d0b9f565d83c92b6724";
 const LASTFM_PLACEHOLDER_HASH = "2a96cbd8b46e442fc41c2b86b821562f";
 
 const BLUESKY_ACTOR = "rowan.fyi";
@@ -18,22 +57,18 @@ const RKEY_RE = /^[a-zA-Z0-9._-]+$/;
 const GITHUB_USER = "rowan-m";
 const GITHUB_WEB_BASE = "https://github.com";
 const GITHUB_API_BASE = "https://api.github.com";
-const USER_AGENT = "rowan.fyi";
 
-const FETCH_TIMEOUT_MS = 4500;
-const STALE_GRACE_MS = 15 * 60 * 1000;
-const MAX_ENRICHMENT_ENTRIES = 50;
-
-const TTL_MS = {
-  lastfm: 60 * 1000,
-  bluesky: 5 * 60 * 1000,
-  github: 5 * 60 * 1000,
-} as const;
-
+const FETCH_TIMEOUT_MS = 6000;
 const NOISE_GITHUB_EVENTS = new Set(["DeleteEvent", "MemberEvent", "GollumEvent"]);
 const PREFERRED_LASTFM_SIZES = ["extralarge", "large", "medium"] as const;
 
+const relativeTimeFormat = new Intl.RelativeTimeFormat("en-GB", {
+  style: "narrow",
+  numeric: "auto",
+});
+
 type UnknownRecord = Record<string, unknown>;
+type LowPriorityRequestInit = RequestInit & { priority?: "low" | "high" | "auto" };
 
 function asRecord(value: unknown): UnknownRecord | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as UnknownRecord) : null;
@@ -45,11 +80,48 @@ function asNonEmptyString(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function createTimeoutSignal(ms: number): AbortSignal | undefined {
-  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
-    return AbortSignal.timeout(ms);
+/**
+ * Validates that a value is a well-formed `https:` URL string.
+ */
+export function isSafeHttpsUrl(raw: unknown): raw is string {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    return new URL(trimmed).protocol === "https:";
+  } catch {
+    return false;
   }
-  return undefined;
+}
+
+/**
+ * Formats an ISO timestamp using `Intl.RelativeTimeFormat` for recent events
+ * and a concise en-GB calendar date for entries older than a week.
+ */
+export function formatRelativeTime(isoDate: string, nowMs = Date.now()): string {
+  const parsed = Date.parse(isoDate);
+  if (Number.isNaN(parsed)) return "";
+
+  const diffSeconds = Math.floor((nowMs - parsed) / 1000);
+  if (diffSeconds < 60) return "just now";
+
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) return relativeTimeFormat.format(-diffMinutes, "minute");
+
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return relativeTimeFormat.format(-diffHours, "hour");
+
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 7) return relativeTimeFormat.format(-diffDays, "day");
+
+  const date = new Date(parsed);
+  const sameYear = date.getUTCFullYear() === new Date(nowMs).getUTCFullYear();
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+    timeZone: "UTC",
+  }).format(date);
 }
 
 function normalizeLastFmImage(images: unknown): string | undefined {
@@ -60,8 +132,7 @@ function normalizeLastFmImage(images: unknown): string | undefined {
     const rec = asRecord(item);
     const size = asNonEmptyString(rec?.size);
     const rawUrl = asNonEmptyString(rec?.["#text"]);
-    if (!size || !rawUrl) continue;
-    if (rawUrl.includes(LASTFM_PLACEHOLDER_HASH)) continue;
+    if (!size || !rawUrl || rawUrl.includes(LASTFM_PLACEHOLDER_HASH)) continue;
     const httpsUrl = rawUrl.startsWith("http://") ? `https://${rawUrl.slice("http://".length)}` : rawUrl;
     if (isSafeHttpsUrl(httpsUrl)) {
       bySize.set(size, httpsUrl);
@@ -76,8 +147,7 @@ function normalizeLastFmImage(images: unknown): string | undefined {
 }
 
 export function parseLastFmResponse(data: unknown): LastFmActivity | null {
-  const root = asRecord(data);
-  const recent = asRecord(root?.recenttracks);
+  const recent = asRecord(asRecord(data)?.recenttracks);
   const rawTracks = recent?.track;
   const firstTrack = Array.isArray(rawTracks) ? asRecord(rawTracks[0]) : asRecord(rawTracks);
   if (!firstTrack) return null;
@@ -88,8 +158,7 @@ export function parseLastFmResponse(data: unknown): LastFmActivity | null {
 
   const rawAlbum = asNonEmptyString(asRecord(firstTrack.album)?.["#text"]);
   const album = rawAlbum && rawAlbum.toLowerCase() !== track.toLowerCase() ? rawAlbum : undefined;
-  const attr = asRecord(firstTrack["@attr"]);
-  const nowPlaying = attr?.nowplaying === "true";
+  const nowPlaying = asRecord(firstTrack["@attr"])?.nowplaying === "true";
 
   let playedAt: string | undefined;
   if (!nowPlaying) {
@@ -134,15 +203,12 @@ function extractBlueskyEmbed(embed: unknown): { imageUrl?: string; imageAlt?: st
   }
 
   if (type === "app.bsky.embed.external#view") {
-    const external = asRecord(rec.external);
-    const title = asNonEmptyString(external?.title);
+    const title = asNonEmptyString(asRecord(rec.external)?.title);
     return title ? { embedTitle: title } : {};
   }
 
   if (type === "app.bsky.embed.record#view") {
-    const quoted = asRecord(rec.record);
-    const author = asRecord(quoted?.author);
-    const handle = asNonEmptyString(author?.handle);
+    const handle = asNonEmptyString(asRecord(asRecord(rec.record)?.author)?.handle);
     return handle ? { embedTitle: `Quoted @${handle}` } : {};
   }
 
@@ -150,16 +216,12 @@ function extractBlueskyEmbed(embed: unknown): { imageUrl?: string; imageAlt?: st
 }
 
 function isOriginalAuthorPost(item: UnknownRecord): boolean {
-  // Exclude reposts and pinned posts (both populate `item.reason`).
-  if (item.reason) return false;
-  // Exclude replies at both feed-item and record levels.
-  if (item.reply) return false;
+  if (item.reason || item.reply) return false;
 
   const post = asRecord(item.post);
   const record = asRecord(post?.record);
   const author = asRecord(post?.author);
-  if (!post || !record || !author) return false;
-  if (record.reply) return false;
+  if (!post || !record || !author || record.reply) return false;
 
   const did = asNonEmptyString(author.did);
   const handle = asNonEmptyString(author.handle)?.toLowerCase();
@@ -167,10 +229,10 @@ function isOriginalAuthorPost(item: UnknownRecord): boolean {
 }
 
 export function parseBlueskyResponse(data: unknown): BlueskyActivity | null {
-  const root = asRecord(data);
-  if (!Array.isArray(root?.feed)) return null;
+  const feed = asRecord(data)?.feed;
+  if (!Array.isArray(feed)) return null;
 
-  for (const rawItem of root.feed) {
+  for (const rawItem of feed) {
     const item = asRecord(rawItem);
     if (!item || !isOriginalAuthorPost(item)) continue;
 
@@ -183,8 +245,7 @@ export function parseBlueskyResponse(data: unknown): BlueskyActivity | null {
     if (!rawText && !embedInfo.imageUrl && !embedInfo.embedTitle) continue;
 
     const handle = asNonEmptyString(author.handle) ?? BLUESKY_ACTOR;
-    const uri = asNonEmptyString(post.uri) ?? "";
-    const rkey = uri.split("/").pop() ?? "";
+    const rkey = (asNonEmptyString(post.uri) ?? "").split("/").pop() ?? "";
     const url =
       rkey && RKEY_RE.test(rkey)
         ? `https://bsky.app/profile/${encodeURIComponent(handle)}/post/${encodeURIComponent(rkey)}`
@@ -224,12 +285,12 @@ function normalizeGitHubEvents(events: unknown): RawGitHubEvent[] {
     const repoName = asNonEmptyString(asRecord(rec?.repo)?.name);
     const createdAt = asNonEmptyString(rec?.created_at);
     const payload = asRecord(rec?.payload);
-    if (!id || !type || !repoName || !createdAt || !payload) continue;
-    if (Number.isNaN(Date.parse(createdAt))) continue;
+    if (!id || !type || !repoName || !createdAt || !payload || Number.isNaN(Date.parse(createdAt))) {
+      continue;
+    }
     normalized.push({ id, type, repoName, createdAt, payload });
   }
 
-  // GitHub's public events endpoint can return events slightly out of timestamp order across pipelines.
   return normalized.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }
 
@@ -302,19 +363,15 @@ function buildPushActivity(event: RawGitHubEvent, enrichedCommitMessage?: string
 
   const commits = Array.isArray(event.payload.commits) ? event.payload.commits : [];
   const lastCommit = commits.length > 0 ? asRecord(commits[commits.length - 1]) : null;
-  const payloadMessage = asNonEmptyString(lastCommit?.message);
-  const commitTitle = firstLine(enrichedCommitMessage ?? payloadMessage ?? "");
+  const commitTitle = firstLine(enrichedCommitMessage ?? asNonEmptyString(lastCommit?.message) ?? "");
 
   const summary = commitTitle || (branch ? `Pushed updates to ${branch}` : "Pushed new commits");
-  const shortSha = headSha && /^[0-9a-f]{7,40}$/i.test(headSha) ? headSha.slice(0, 7) : undefined;
-  const url =
-    headSha && /^[0-9a-f]{7,40}$/i.test(headSha)
-      ? `${GITHUB_WEB_BASE}/${event.repoName}/commit/${headSha}`
-      : `${GITHUB_WEB_BASE}/${event.repoName}`;
+  const isSha = Boolean(headSha && /^[0-9a-f]{7,40}$/i.test(headSha));
+  const url = isSha ? `${GITHUB_WEB_BASE}/${event.repoName}/commit/${headSha}` : `${GITHUB_WEB_BASE}/${event.repoName}`;
 
   const detailParts: string[] = [];
   if (branch) detailParts.push(branch);
-  if (shortSha) detailParts.push(shortSha);
+  if (isSha && headSha) detailParts.push(headSha.slice(0, 7));
 
   return {
     action: "Pushed commit",
@@ -347,13 +404,11 @@ function buildIssueActivity(event: RawGitHubEvent, repoUrl: string): GitHubActiv
   const num = typeof issue?.number === "number" ? issue.number : undefined;
   const title = asNonEmptyString(issue?.title) ?? (num ? `Issue #${num}` : "Issue update");
   const rawUrl = asNonEmptyString(comment?.html_url) ?? asNonEmptyString(issue?.html_url);
-  const url = isSafeHttpsUrl(rawUrl) ? rawUrl : repoUrl;
-  const rawAction = asNonEmptyString(event.payload.action);
 
   let action = "Opened issue";
   if (event.type === "IssueCommentEvent") {
     action = "Commented";
-  } else if (rawAction === "closed") {
+  } else if (asNonEmptyString(event.payload.action) === "closed") {
     action = "Closed issue";
   }
 
@@ -362,7 +417,7 @@ function buildIssueActivity(event: RawGitHubEvent, repoUrl: string): GitHubActiv
     repo: event.repoName,
     summary: title,
     ...(num ? { detail: `#${num}` } : {}),
-    url,
+    url: isSafeHttpsUrl(rawUrl) ? rawUrl : repoUrl,
     createdAt: event.createdAt,
   };
 }
@@ -373,12 +428,11 @@ function buildReviewActivity(event: RawGitHubEvent, repoUrl: string, enrichedTit
   const num = typeof pr?.number === "number" ? pr.number : undefined;
   const fallbackSummary = num ? `Pull request #${num}` : "Pull request review";
   const title = enrichedTitle ?? asNonEmptyString(pr?.title);
-  const summary = title ?? fallbackSummary;
   const rawUrl = asNonEmptyString(review?.html_url) ?? asNonEmptyString(pr?.html_url);
   return {
     action: "Reviewed PR",
     repo: event.repoName,
-    summary,
+    summary: title ?? fallbackSummary,
     ...(num && title ? { detail: `#${num}` } : {}),
     url: isSafeHttpsUrl(rawUrl) ? rawUrl : repoUrl,
     createdAt: event.createdAt,
@@ -449,178 +503,41 @@ function buildOtherGitHubActivity(event: RawGitHubEvent, enrichedText?: string):
 }
 
 export function formatGitHubEvent(event: RawGitHubEvent, enrichedText?: string): GitHubActivity {
-  if (event.type === "PullRequestEvent") {
-    return buildPullRequestActivity(event, enrichedText);
-  }
-  if (event.type === "PushEvent") {
-    return buildPushActivity(event, enrichedText);
-  }
+  if (event.type === "PullRequestEvent") return buildPullRequestActivity(event, enrichedText);
+  if (event.type === "PushEvent") return buildPushActivity(event, enrichedText);
   return buildOtherGitHubActivity(event, enrichedText);
 }
 
-function decodeXmlEntities(text: string): string {
-  return text
-    .replaceAll("&amp;", "&")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&#39;", "'");
-}
-
-function extractTagContent(block: string, tagName: string): string | undefined {
-  const openTag = `<${tagName}`;
-  const startIdx = block.indexOf(openTag);
-  if (startIdx < 0) return undefined;
-  const contentStart = block.indexOf(">", startIdx + openTag.length);
-  if (contentStart < 0) return undefined;
-  const closeIdx = block.indexOf(`</${tagName}>`, contentStart + 1);
-  if (closeIdx < 0) return undefined;
-  return decodeXmlEntities(block.slice(contentStart + 1, closeIdx)).trim();
-}
-
-function extractLinkHref(block: string): string | undefined {
-  const linkIdx = block.indexOf("<link ");
-  if (linkIdx < 0) return undefined;
-  const tagEnd = block.indexOf(">", linkIdx);
-  if (tagEnd < 0) return undefined;
-  const tag = block.slice(linkIdx, tagEnd);
-  const hrefIdx = tag.indexOf('href="');
-  if (hrefIdx < 0) return undefined;
-  const valStart = hrefIdx + 'href="'.length;
-  const valEnd = tag.indexOf('"', valStart);
-  if (valEnd < 0) return undefined;
-  return decodeXmlEntities(tag.slice(valStart, valEnd)).trim();
-}
-
-function extractRepoFromGitHubUrl(rawUrl: string): string | undefined {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.hostname !== "github.com") return undefined;
-    const segments = parsed.pathname.split("/").filter(Boolean);
-    if (segments.length >= 2) {
-      return `${segments[0]}/${segments[1]}`;
-    }
-  } catch {
-    return undefined;
+function combineSignals(callerSignal?: AbortSignal): AbortSignal | undefined {
+  const hasTimeout = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function";
+  if (!hasTimeout) return callerSignal;
+  const timeoutSignal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  if (!callerSignal) return timeoutSignal;
+  if (typeof AbortSignal.any === "function") {
+    return AbortSignal.any([callerSignal, timeoutSignal]);
   }
-  return undefined;
+  return callerSignal;
 }
 
-export function parseGitHubAtomFeed(xml: string): GitHubActivity | null {
-  let cursor = 0;
-  while (cursor < xml.length) {
-    const entryStart = xml.indexOf("<entry>", cursor);
-    if (entryStart < 0) break;
-    const entryEnd = xml.indexOf("</entry>", entryStart + 7);
-    if (entryEnd < 0) break;
-
-    const entry = xml.slice(entryStart + 7, entryEnd);
-    cursor = entryEnd + 8;
-
-    const title = extractTagContent(entry, "title");
-    const link = extractLinkHref(entry);
-    const published = extractTagContent(entry, "published") ?? extractTagContent(entry, "updated");
-    if (!title || !link || !published) continue;
-    if (title.toLowerCase().includes(" deleted")) continue;
-
-    const parsedDate = Date.parse(published);
-    if (Number.isNaN(parsedDate)) continue;
-
-    const repo = extractRepoFromGitHubUrl(link) ?? GITHUB_USER;
-    const cleanTitle = title.startsWith(`${GITHUB_USER} `) ? title.slice(GITHUB_USER.length + 1) : title;
-    const summary = cleanTitle.charAt(0).toUpperCase() + cleanTitle.slice(1);
-
-    return {
-      action: "Recent activity",
-      repo,
-      summary,
-      url: isSafeHttpsUrl(link) ? link : ACTIVITY_PROFILE_URLS.github,
-      createdAt: new Date(parsedDate).toISOString(),
-    };
-  }
-
-  return null;
-}
-
-// Per-source in-memory cache with stale fallback and single-flight deduplication.
-interface CacheSlot<T> {
-  value: T | null;
-  expiresAt: number;
-  staleUntil: number;
-  inflight: Promise<T | null> | null;
-}
-
-function createSlot<T>(): CacheSlot<T> {
-  return { value: null, expiresAt: 0, staleUntil: 0, inflight: null };
-}
-
-const activityCache = {
-  lastfm: createSlot<LastFmActivity>(),
-  bluesky: createSlot<BlueskyActivity>(),
-  github: createSlot<GitHubActivity>(),
-};
-
-const githubEnrichmentCache = new Map<string, string | null>();
-
-export function clearActivityCache(): void {
-  activityCache.lastfm = createSlot();
-  activityCache.bluesky = createSlot();
-  activityCache.github = createSlot();
-  githubEnrichmentCache.clear();
-}
-
-function rememberGitHubEnrichment(eventId: string, value: string | null): void {
-  if (githubEnrichmentCache.size >= MAX_ENRICHMENT_ENTRIES) {
-    const oldestKey = githubEnrichmentCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      githubEnrichmentCache.delete(oldestKey);
-    }
-  }
-  githubEnrichmentCache.set(eventId, value);
-}
-
-async function fetchJson(
-  url: string,
-  fetchFn: typeof fetch,
-  headers: Record<string, string> = {},
-): Promise<{ status: number; data: unknown } | null> {
-  const response = await fetchFn(url, {
-    headers: { "User-Agent": USER_AGENT, ...headers },
-    signal: createTimeoutSignal(FETCH_TIMEOUT_MS),
-  });
-  if (!response.ok) {
-    return { status: response.status, data: null };
-  }
-  return { status: response.status, data: await response.json() };
-}
-
-async function fetchLastFmLive(
-  fetchFn: typeof fetch,
-  env: Record<string, string | undefined>,
-): Promise<LastFmActivity | null> {
-  const apiKey = asNonEmptyString(env.LASTFM_API_KEY) ?? DEFAULT_LASTFM_API_KEY;
-  const url = `https://ws.audioscrobbler.com/2.0/?method=user.getrecenttracks&user=${encodeURIComponent(LASTFM_USER)}&api_key=${encodeURIComponent(apiKey)}&format=json&limit=2`;
-  const res = await fetchJson(url, fetchFn);
-  return res?.data ? parseLastFmResponse(res.data) : null;
-}
-
-async function fetchBlueskyLive(fetchFn: typeof fetch): Promise<BlueskyActivity | null> {
-  const url = `https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=${encodeURIComponent(BLUESKY_ACTOR)}&filter=posts_no_replies&limit=20`;
-  const res = await fetchJson(url, fetchFn);
-  return res?.data ? parseBlueskyResponse(res.data) : null;
+async function fetchLowPriorityJson(url: string, fetchFn: typeof fetch, signal?: AbortSignal): Promise<unknown> {
+  // Omit custom headers so cross-origin GETs stay simple CORS requests without preflight.
+  const init: LowPriorityRequestInit = {
+    priority: "low",
+    signal: combineSignals(signal),
+  };
+  const response = await fetchFn(url, init);
+  if (!response.ok) return null;
+  return response.json();
 }
 
 async function enrichGitHubEvent(
   event: RawGitHubEvent,
   fetchFn: typeof fetch,
-  headers: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<string | undefined> {
-  if (githubEnrichmentCache.has(event.id)) {
-    return githubEnrichmentCache.get(event.id) ?? undefined;
-  }
-
-  let endpoint: string | null = null;
   const isPrEvent = event.type === "PullRequestEvent" || event.type === "PullRequestReviewEvent";
+  let endpoint: string | null = null;
+
   if (isPrEvent) {
     const pr = asRecord(event.payload.pull_request);
     if (asNonEmptyString(pr?.title)) return asNonEmptyString(pr?.title);
@@ -640,116 +557,73 @@ async function enrichGitHubEvent(
   if (!endpoint) return undefined;
 
   try {
-    const res = await fetchJson(endpoint, fetchFn, headers);
-    const rec = asRecord(res?.data);
+    const data = await fetchLowPriorityJson(endpoint, fetchFn, signal);
+    const rec = asRecord(data);
     const text = isPrEvent ? asNonEmptyString(rec?.title) : asNonEmptyString(asRecord(rec?.commit)?.message);
-    const resolved = text ? firstLine(text) : null;
-    rememberGitHubEnrichment(event.id, resolved);
-    return resolved ?? undefined;
+    return text ? firstLine(text) : undefined;
   } catch {
     return undefined;
   }
 }
 
-async function fetchGitHubLive(
-  fetchFn: typeof fetch,
-  env: Record<string, string | undefined>,
-): Promise<GitHubActivity | null> {
-  const headers: Record<string, string> = { Accept: "application/vnd.github+json" };
-  const token = asNonEmptyString(env.GITHUB_TOKEN);
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+export async function fetchActivity<K extends ActivityKind>(
+  kind: K,
+  fetchFn: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<ActivityDataMap[K] | null> {
+  if (kind === "lastfm") {
+    const url = `https://ws.audioscrobbler.com/2.0/?method=user.getrecenttracks&user=${encodeURIComponent(LASTFM_USER)}&api_key=${encodeURIComponent(LASTFM_API_KEY)}&format=json&limit=2`;
+    const data = await fetchLowPriorityJson(url, fetchFn, signal);
+    return (data ? parseLastFmResponse(data) : null) as ActivityDataMap[K] | null;
   }
 
-  const eventsUrl = `${GITHUB_API_BASE}/users/${encodeURIComponent(GITHUB_USER)}/events/public?per_page=20`;
-  const res = await fetchJson(eventsUrl, fetchFn, headers);
-  if (res?.data) {
-    const selected = selectGitHubEvent(res.data);
-    if (!selected) return null;
-    const enriched = await enrichGitHubEvent(selected, fetchFn, headers);
-    return formatGitHubEvent(selected, enriched);
+  if (kind === "bluesky") {
+    const url = `https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=${encodeURIComponent(BLUESKY_ACTOR)}&filter=posts_no_replies&limit=20`;
+    const data = await fetchLowPriorityJson(url, fetchFn, signal);
+    return (data ? parseBlueskyResponse(data) : null) as ActivityDataMap[K] | null;
   }
 
-  // Fallback to GitHub's unauthenticated Atom feed if the REST API is rate-limited.
-  if (res && (res.status === 403 || res.status === 429)) {
-    const atomRes = await fetchFn(`${GITHUB_WEB_BASE}/${encodeURIComponent(GITHUB_USER)}.atom`, {
-      headers: { "User-Agent": USER_AGENT },
-      signal: createTimeoutSignal(FETCH_TIMEOUT_MS),
-    });
-    if (atomRes.ok) {
-      return parseGitHubAtomFeed(await atomRes.text());
-    }
-  }
-
-  return null;
+  const url = `${GITHUB_API_BASE}/users/${encodeURIComponent(GITHUB_USER)}/events/public?per_page=20`;
+  const data = await fetchLowPriorityJson(url, fetchFn, signal);
+  const selected = data ? selectGitHubEvent(data) : null;
+  if (!selected) return null;
+  const enriched = await enrichGitHubEvent(selected, fetchFn, signal);
+  return formatGitHubEvent(selected, enriched) as ActivityDataMap[K];
 }
 
-async function resolveCachedSlot<T>(
-  slot: CacheSlot<T>,
-  ttlMs: number,
-  nowMs: number,
-  loader: () => Promise<T | null>,
-): Promise<T | null> {
-  if (nowMs < slot.expiresAt) {
-    return slot.value;
-  }
-
-  if (slot.inflight) {
-    return slot.inflight;
-  }
-
-  const pending = (async () => {
-    try {
-      const fresh = await loader();
-      if (fresh !== null) {
-        slot.value = fresh;
-        slot.expiresAt = nowMs + ttlMs;
-        slot.staleUntil = nowMs + ttlMs + STALE_GRACE_MS;
-        return fresh;
-      }
-      if (slot.value !== null && nowMs < slot.staleUntil) {
-        slot.expiresAt = nowMs + Math.min(ttlMs, 30_000);
-        return slot.value;
-      }
-      slot.value = null;
-      slot.expiresAt = nowMs + 30_000;
+export function readActivityCache<K extends ActivityKind>(
+  kind: K,
+  storage?: Pick<Storage, "getItem" | "removeItem">,
+  nowMs = Date.now(),
+): ActivityDataMap[K] | null {
+  try {
+    const store = storage ?? window.localStorage;
+    const raw = store.getItem(`${CACHE_KEY_PREFIX}${kind}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { savedAt?: unknown; data?: unknown };
+    if (typeof parsed.savedAt !== "number" || !parsed.data || typeof parsed.data !== "object") {
       return null;
-    } catch {
-      if (slot.value !== null && nowMs < slot.staleUntil) {
-        slot.expiresAt = nowMs + Math.min(ttlMs, 30_000);
-        return slot.value;
-      }
-      return null;
-    } finally {
-      slot.inflight = null;
     }
-  })();
-
-  slot.inflight = pending;
-  return pending;
+    if (nowMs - parsed.savedAt >= ACTIVITY_CACHE_TTL_MS) {
+      store.removeItem(`${CACHE_KEY_PREFIX}${kind}`);
+      return null;
+    }
+    return parsed.data as ActivityDataMap[K];
+  } catch {
+    return null;
+  }
 }
 
-export interface ActivityFetchOptions {
-  fetchFn?: typeof fetch;
-  now?: () => number;
-  env?: Record<string, string | undefined>;
-}
-
-export async function getCachedActivity(options: ActivityFetchOptions = {}): Promise<ActivityPayload> {
-  const fetchFn = options.fetchFn ?? fetch;
-  const nowMs = (options.now ?? Date.now)();
-  const env = options.env ?? process.env;
-
-  const [lastfm, bluesky, github] = await Promise.all([
-    resolveCachedSlot(activityCache.lastfm, TTL_MS.lastfm, nowMs, () => fetchLastFmLive(fetchFn, env)),
-    resolveCachedSlot(activityCache.bluesky, TTL_MS.bluesky, nowMs, () => fetchBlueskyLive(fetchFn)),
-    resolveCachedSlot(activityCache.github, TTL_MS.github, nowMs, () => fetchGitHubLive(fetchFn, env)),
-  ]);
-
-  return {
-    lastfm,
-    bluesky,
-    github,
-    fetchedAt: new Date(nowMs).toISOString(),
-  };
+export function writeActivityCache<K extends ActivityKind>(
+  kind: K,
+  data: ActivityDataMap[K],
+  storage?: Pick<Storage, "setItem">,
+  nowMs = Date.now(),
+): void {
+  try {
+    const store = storage ?? window.localStorage;
+    store.setItem(`${CACHE_KEY_PREFIX}${kind}`, JSON.stringify({ savedAt: nowMs, data }));
+  } catch {
+    // Ignore storage quota or private browsing errors.
+  }
 }

@@ -1,20 +1,31 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { formatRelativeTime, isSafeHttpsUrl } from "./activity-types";
+import { describe, expect, test, vi } from "vitest";
 import {
-  clearActivityCache,
-  formatGitHubEvent,
-  getCachedActivity,
+  ACTIVITY_CACHE_TTL_MS,
+  fetchActivity,
+  formatRelativeTime,
+  isSafeHttpsUrl,
   parseBlueskyResponse,
-  parseGitHubAtomFeed,
   parseLastFmResponse,
+  readActivityCache,
   selectGitHubEvent,
+  formatGitHubEvent,
+  writeActivityCache,
 } from "./activity";
 
-afterEach(() => {
-  clearActivityCache();
-});
+class MemoryStorage {
+  private readonly store = new Map<string, string>();
+  getItem(key: string): string | null {
+    return this.store.get(key) ?? null;
+  }
+  setItem(key: string, value: string): void {
+    this.store.set(key, value);
+  }
+  removeItem(key: string): void {
+    this.store.delete(key);
+  }
+}
 
-describe("activity-types helpers", () => {
+describe("activity helpers", () => {
   test("isSafeHttpsUrl accepts https URLs and rejects unsafe schemes", () => {
     expect(isSafeHttpsUrl("https://bsky.app/profile/rowan.fyi")).toBe(true);
     expect(isSafeHttpsUrl("  https://github.com/rowan-m  ")).toBe(true);
@@ -25,12 +36,13 @@ describe("activity-types helpers", () => {
     expect(isSafeHttpsUrl(null)).toBe(false);
   });
 
-  test("formatRelativeTime formats recent durations and calendar dates", () => {
+  test("formatRelativeTime uses Intl.RelativeTimeFormat for recent dates and en-GB calendar dates beyond a week", () => {
     const now = Date.parse("2026-12-27T18:00:00.000Z");
     expect(formatRelativeTime("2026-12-27T17:59:30.000Z", now)).toBe("just now");
-    expect(formatRelativeTime("2026-12-27T17:42:00.000Z", now)).toBe("18m ago");
-    expect(formatRelativeTime("2026-12-27T14:00:00.000Z", now)).toBe("4h ago");
-    expect(formatRelativeTime("2026-12-24T12:00:00.000Z", now)).toBe("3d ago");
+    expect(formatRelativeTime("2026-12-27T17:42:00.000Z", now)).toBe("18 min ago");
+    expect(formatRelativeTime("2026-12-27T14:00:00.000Z", now)).toBe("4 hr ago");
+    expect(formatRelativeTime("2026-12-26T12:00:00.000Z", now)).toBe("yesterday");
+    expect(formatRelativeTime("2026-12-24T12:00:00.000Z", now)).toBe("3 days ago");
     expect(formatRelativeTime("2026-12-10T12:00:00.000Z", now)).toBe("10 Dec");
     expect(formatRelativeTime("2025-11-05T12:00:00.000Z", now)).toBe("5 Nov 2025");
     expect(formatRelativeTime("not-a-date", now)).toBe("");
@@ -96,7 +108,7 @@ describe("parseLastFmResponse", () => {
     });
   });
 
-  test("omits album when identical to track name and handles invalid URLs", () => {
+  test("omits album when identical to track name and falls back on unsafe URLs", () => {
     const result = parseLastFmResponse({
       recenttracks: {
         track: [
@@ -235,8 +247,7 @@ describe("GitHub event selection and formatting", () => {
     ]);
 
     expect(selected?.id).toBe("3");
-    const formatted = formatGitHubEvent(selected!, "ci: add PHP 8.6 to test matrix");
-    expect(formatted).toEqual({
+    expect(formatGitHubEvent(selected!, "ci: add PHP 8.6 to test matrix")).toEqual({
       action: "Merged PR",
       repo: "google/recaptcha",
       summary: "ci: add PHP 8.6 to test matrix",
@@ -260,38 +271,13 @@ describe("GitHub event selection and formatting", () => {
       },
     ]);
 
-    const formatted = formatGitHubEvent(selected!, "feat: add activity widgets\n\nLonger body");
-    expect(formatted).toEqual({
+    expect(formatGitHubEvent(selected!, "feat: add activity widgets\n\nBody")).toEqual({
       action: "Pushed commit",
       repo: "rowan-m/rowan-fyi",
       summary: "feat: add activity widgets",
       detail: "main · 3a80209",
       url: "https://github.com/rowan-m/rowan-fyi/commit/3a802098cd9acf66178f938c434daeafddad6e3c",
       createdAt: "2026-12-27T13:00:17Z",
-    });
-  });
-
-  test("parseGitHubAtomFeed skips delete entries and parses the next entry", () => {
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom">
-  <entry>
-    <published>2026-12-27 13:06:06 UTC</published>
-    <link type="text/html" rel="alternate" href="https://github.com/google/recaptcha/compare/123...000"/>
-    <title type="html">rowan-m deleted</title>
-  </entry>
-  <entry>
-    <published>2026-12-27 06:30:28 -0800</published>
-    <link type="text/html" rel="alternate" href="https://github.com/google/recaptcha/pull/676"/>
-    <title type="html">rowan-m contributed to google/recaptcha</title>
-  </entry>
-</feed>`;
-
-    expect(parseGitHubAtomFeed(xml)).toEqual({
-      action: "Recent activity",
-      repo: "google/recaptcha",
-      summary: "Contributed to google/recaptcha",
-      url: "https://github.com/google/recaptcha/pull/676",
-      createdAt: "2026-12-27T14:30:28.000Z",
     });
   });
 
@@ -328,9 +314,11 @@ describe("GitHub event selection and formatting", () => {
   });
 });
 
-describe("getCachedActivity", () => {
-  test("fetches all three sources, enriches GitHub PR title, and serves cached results within TTL", async () => {
-    const mockFetch = vi.fn(async (input: string | URL | Request) => {
+describe("client-side fetchActivity and 15-minute cache", () => {
+  test("fetches upstream APIs with priority: low and enriches GitHub PR titles", async () => {
+    const seenInits: Array<RequestInit | undefined> = [];
+    const mockFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      seenInits.push(init);
       const url = String(input);
       if (url.includes("audioscrobbler.com")) {
         return new Response(
@@ -342,7 +330,7 @@ describe("getCachedActivity", () => {
                   artist: { "#text": "Nine Inch Nails" },
                   album: { "#text": "The Slip" },
                   url: "https://www.last.fm/music/Nine+Inch+Nails/_/Discipline",
-                  image: [],
+                  image: [{ size: "extralarge", "#text": "https://lastfm.freetls.fastly.net/i/u/300x300/slip.jpg" }],
                   "@attr": { nowplaying: "true" },
                 },
               ],
@@ -371,86 +359,55 @@ describe("getCachedActivity", () => {
         return new Response(
           JSON.stringify([
             {
-              id: "evt-676",
-              type: "PullRequestEvent",
+              id: "rev-670",
+              type: "PullRequestReviewEvent",
               repo: { name: "google/recaptcha" },
-              created_at: "2026-12-27T14:30:28Z",
+              created_at: "2026-12-27T17:32:21Z",
               payload: {
-                action: "merged",
-                number: 676,
-                pull_request: { base: { ref: "main" } },
+                review: { html_url: "https://github.com/google/recaptcha/pull/670#pullrequestreview-1" },
+                pull_request: { number: 670 },
               },
             },
           ]),
           { status: 200 },
         );
       }
-      if (url.includes("/repos/google/recaptcha/pulls/676")) {
-        return new Response(JSON.stringify({ title: "ci: add PHP 8.6 to test matrix" }), { status: 200 });
+      if (url.includes("/repos/google/recaptcha/pulls/670")) {
+        return new Response(JSON.stringify({ title: "fix: keep verify() from throwing on NUL byte" }), { status: 200 });
       }
       return new Response("Not found", { status: 404 });
     }) as unknown as typeof fetch;
 
-    let clock = Date.parse("2026-12-27T18:00:00.000Z");
-    const first = await getCachedActivity({ fetchFn: mockFetch, now: () => clock, env: {} });
+    const [lastfm, bluesky, github] = await Promise.all([
+      fetchActivity("lastfm", mockFetch),
+      fetchActivity("bluesky", mockFetch),
+      fetchActivity("github", mockFetch),
+    ]);
 
-    expect(first.lastfm?.track).toBe("Discipline");
-    expect(first.lastfm?.nowPlaying).toBe(true);
-    expect(first.bluesky?.text).toBe("Hello world");
-    expect(first.github?.summary).toBe("ci: add PHP 8.6 to test matrix");
-    expect(mockFetch).toHaveBeenCalledTimes(4);
-
-    // Within 60s TTL: zero new upstream calls.
-    clock += 30_000;
-    const second = await getCachedActivity({ fetchFn: mockFetch, now: () => clock, env: {} });
-    expect(second.github?.summary).toBe("ci: add PHP 8.6 to test matrix");
-    expect(mockFetch).toHaveBeenCalledTimes(4);
-
-    // After 70s: only Last.fm refreshes; Bluesky & GitHub stay cached.
-    clock += 40_000;
-    await getCachedActivity({ fetchFn: mockFetch, now: () => clock, env: {} });
-    expect(mockFetch).toHaveBeenCalledTimes(5);
+    expect(lastfm?.track).toBe("Discipline");
+    expect(lastfm?.imageUrl).toBe("https://lastfm.freetls.fastly.net/i/u/300x300/slip.jpg");
+    expect(bluesky?.text).toBe("Hello world");
+    expect(github?.summary).toBe("fix: keep verify() from throwing on NUL byte");
+    expect(seenInits.every((init) => (init as { priority?: string } | undefined)?.priority === "low")).toBe(true);
   });
 
-  test("falls back to GitHub Atom feed on 403 rate limit and retains stale cache on failure", async () => {
-    const atomXml = `<feed><entry><published>2026-12-27T14:30:28Z</published><link href="https://github.com/google/recaptcha/pull/676"/><title>rowan-m contributed to google/recaptcha</title></entry></feed>`;
-    let failAll = false;
+  test("persists entries in client storage for 15 minutes and expires afterward", () => {
+    const storage = new MemoryStorage();
+    const t0 = Date.parse("2026-12-27T18:00:00.000Z");
 
-    const mockFetch = vi.fn(async (input: string | URL | Request) => {
-      if (failAll) throw new Error("network down");
-      const url = String(input);
-      if (url.includes("audioscrobbler.com")) {
-        return new Response(
-          JSON.stringify({
-            recenttracks: {
-              track: [{ name: "Echoplex", artist: { "#text": "Nine Inch Nails" }, image: [] }],
-            },
-          }),
-          { status: 200 },
-        );
-      }
-      if (url.includes("public.api.bsky.app")) {
-        return new Response("upstream error", { status: 500 });
-      }
-      if (url.includes("/events/public")) {
-        return new Response("rate limited", { status: 403 });
-      }
-      if (url.endsWith("/rowan-m.atom")) {
-        return new Response(atomXml, { status: 200 });
-      }
-      return new Response("Not found", { status: 404 });
-    }) as unknown as typeof fetch;
+    writeActivityCache(
+      "lastfm",
+      {
+        track: "Discipline",
+        artist: "Nine Inch Nails",
+        url: "https://www.last.fm/music/Nine+Inch+Nails/_/Discipline",
+        nowPlaying: true,
+      },
+      storage,
+      t0,
+    );
 
-    let clock = Date.parse("2026-12-27T18:00:00.000Z");
-    const first = await getCachedActivity({ fetchFn: mockFetch, now: () => clock, env: {} });
-    expect(first.lastfm?.track).toBe("Echoplex");
-    expect(first.bluesky).toBeNull();
-    expect(first.github?.repo).toBe("google/recaptcha");
-
-    // Advance past Last.fm TTL and simulate outage: stale Last.fm track should be preserved.
-    clock += 120_000;
-    failAll = true;
-    const second = await getCachedActivity({ fetchFn: mockFetch, now: () => clock, env: {} });
-    expect(second.lastfm?.track).toBe("Echoplex");
+    expect(readActivityCache("lastfm", storage, t0 + ACTIVITY_CACHE_TTL_MS - 1000)?.track).toBe("Discipline");
+    expect(readActivityCache("lastfm", storage, t0 + ACTIVITY_CACHE_TTL_MS)).toBeNull();
   });
 });

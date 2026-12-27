@@ -83,8 +83,9 @@ const gridEntries = buildHomeGridEntries(feedList);
           grid-row: span 2;
         }
 
-        .posts-grid > :global(.activity-card) {
+        .posts-grid > :global(activity-card) {
           grid-row: span 1;
+          block-size: 100%;
         }
       }
 
@@ -150,10 +151,5 @@ const gridEntries = buildHomeGridEntries(feedList);
         </div>
       </section>
     </main>
-    <script>
-      import { hydrateActivityWidgets } from "@/components/activity/activity-widgets";
-
-      void hydrateActivityWidgets();
-    </script>
   </DefaultBodyLayout>
 </html>

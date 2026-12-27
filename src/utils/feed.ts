@@ -1,6 +1,6 @@
 import type { ImageMetadata } from "astro";
 import type { CollectionEntry } from "astro:content";
-import type { ActivityKind } from "./activity-types";
+import type { ActivityKind } from "./activity";
 
 export interface FeedItem {
   slug: string;
