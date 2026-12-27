@@ -1,12 +1,13 @@
 ---
 import { getImage } from "astro:assets";
 import { getCollection } from "astro:content";
+import ActivityCard from "@/components/ActivityCard.astro";
 import CardView from "@/components/CardView.astro";
 import DefaultHead from "@/components/DefaultHead.astro";
 import SocialMeta from "@/components/SocialMeta.astro";
 import DefaultBodyLayout from "@/layouts/DefaultBodyLayout.astro";
 import imgRowanMerewood from "@/assets/rowan-merewood.jpg";
-import { buildFeedItems, escapeJsonLd } from "@/utils/feed";
+import { buildFeedItems, buildHomeGridEntries, escapeJsonLd } from "@/utils/feed";
 import { STANDARD_SITE_PUBLICATION_URI } from "@/utils/standard-site";
 
 const title = "rowan.fyi";
@@ -44,6 +45,7 @@ const profileData = {
 
 const [posts, projects] = await Promise.all([getCollection("posts"), getCollection("projects")]);
 const feedList = buildFeedItems(posts, projects);
+const gridEntries = buildHomeGridEntries(feedList);
 ---
 
 <!doctype html>
@@ -73,12 +75,22 @@ const feedList = buildFeedItems(posts, projects);
       @media (min-width: 44rem) {
         .posts-grid {
           grid-template-columns: repeat(2, minmax(0, 1fr));
+          grid-template-rows: auto;
+          grid-auto-rows: minmax(13.5rem, auto);
+        }
+
+        .posts-grid > :global(.card:not(.card--featured)) {
+          grid-row: span 2;
+        }
+
+        .posts-grid > :global(.activity-card) {
+          grid-row: span 1;
         }
       }
 
-      .posts-grid > :nth-child(n + 5) {
+      .posts-grid > :nth-child(n + 8) {
         content-visibility: auto;
-        contain-intrinsic-size: auto none auto 22rem;
+        contain-intrinsic-size: auto none auto 28rem;
       }
 
       .intro {
@@ -118,21 +130,30 @@ const feedList = buildFeedItems(posts, projects);
       <section class="posts">
         <h2>Posts &amp; Projects</h2>
         <div class="posts-grid">
-          {feedList.map((item, idx) => (
-            <CardView
-              href={item.href}
-              title={item.title}
-              description={item.description}
-              image={item.image}
-              imageAlt={item.imageAlt}
-              pubDate={item.pubDate}
-              priority={idx < 2}
-              featured={idx === 0}
-              transitionSlug={item.href.startsWith("/posts/") ? item.slug : undefined}
-            />
-          ))}
+          {gridEntries.map((entry) =>
+            entry.type === "activity" ? (
+              <ActivityCard kind={entry.kind} />
+            ) : (
+              <CardView
+                href={entry.item.href}
+                title={entry.item.title}
+                description={entry.item.description}
+                image={entry.item.image}
+                imageAlt={entry.item.imageAlt}
+                pubDate={entry.item.pubDate}
+                priority={entry.feedIndex < 2}
+                featured={entry.feedIndex === 0}
+                transitionSlug={entry.item.href.startsWith("/posts/") ? entry.item.slug : undefined}
+              />
+            ),
+          )}
         </div>
       </section>
     </main>
+    <script>
+      import { hydrateActivityWidgets } from "@/components/activity/activity-widgets";
+
+      void hydrateActivityWidgets();
+    </script>
   </DefaultBodyLayout>
 </html>
