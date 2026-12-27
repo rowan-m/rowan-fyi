@@ -1,0 +1,697 @@
+---
+import { ACTIVITY_HANDLES, ACTIVITY_PROFILE_URLS, type ActivityKind } from "@/utils/activity-types";
+
+interface Props {
+  kind: ActivityKind;
+}
+
+const { kind } = Astro.props;
+
+const CARD_DEFAULTS: Record<
+  ActivityKind,
+  {
+    network: string;
+    status: string;
+    title: string;
+    subtitle: string;
+    profileUrl: string;
+  }
+> = {
+  lastfm: {
+    network: "Last.fm",
+    status: "Last played",
+    title: "Recent listening",
+    subtitle: `${ACTIVITY_HANDLES.lastfm} on Last.fm`,
+    profileUrl: ACTIVITY_PROFILE_URLS.lastfm,
+  },
+  bluesky: {
+    network: "Bluesky",
+    status: "Latest post",
+    title: `@${ACTIVITY_HANDLES.bluesky}`,
+    subtitle: `Latest posts from @${ACTIVITY_HANDLES.bluesky} on Bluesky`,
+    profileUrl: ACTIVITY_PROFILE_URLS.bluesky,
+  },
+  github: {
+    network: "GitHub",
+    status: "Recent activity",
+    title: ACTIVITY_HANDLES.github,
+    subtitle: "Public repositories and contributions on GitHub",
+    profileUrl: ACTIVITY_PROFILE_URLS.github,
+  },
+};
+
+const defaults = CARD_DEFAULTS[kind];
+---
+
+<style>
+  activity-card {
+    display: flex;
+    flex-direction: column;
+    inline-size: 100%;
+    min-block-size: 12.25rem;
+    container: activity-card / inline-size;
+  }
+
+  activity-card[hidden] {
+    display: none;
+  }
+
+  .activity-card {
+    position: relative;
+    flex: 1;
+    inline-size: 100%;
+    background-color: var(--main-surface);
+    border: 1px solid var(--main-border);
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    contain: layout style;
+  }
+
+  /* Pre-wobbled hand-drawn red pen loop matching CardView */
+  .card-trace {
+    position: absolute;
+    inset: -5px;
+    inline-size: calc(100% + 10px);
+    block-size: calc(100% + 10px);
+    pointer-events: none;
+    overflow: visible;
+    z-index: 2;
+    opacity: 0;
+    transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .card-trace path {
+    fill: none;
+    stroke: var(--main-accent);
+    stroke-width: 1.35;
+    vector-effect: non-scaling-stroke;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .card-trace path.pass-2 {
+    stroke-width: 0.9;
+    opacity: 0.52;
+  }
+
+  .activity-card:has(.card-link:focus-visible) .card-trace {
+    opacity: 1;
+  }
+
+  @media (hover: hover) {
+    .activity-card:has(.card-link:hover) .card-trace {
+      opacity: 1;
+    }
+
+    .activity-card:has(.card-link:hover) .activity-art :global(img) {
+      transform: scale(1.03);
+    }
+  }
+
+  .activity-card:has(.card-link:focus-visible) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 4px;
+  }
+
+  .activity-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-block: 0.55rem;
+    padding-inline: 1.05rem;
+    border-block-end: 1px solid var(--main-border);
+    font-size: var(--size-step-0);
+    line-height: 1.25;
+    color: var(--main-muted-fg);
+  }
+
+  .activity-source {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    min-inline-size: 0;
+  }
+
+  .activity-icon {
+    inline-size: 0.95rem;
+    block-size: 0.95rem;
+    flex-shrink: 0;
+    color: var(--main-fg);
+    opacity: 0.88;
+  }
+
+  .activity-network {
+    font-family: "Share Tech", sans-serif;
+    font-size: 0.98rem;
+    color: var(--main-fg);
+    white-space: nowrap;
+  }
+
+  .activity-sep {
+    opacity: 0.55;
+    flex-shrink: 0;
+  }
+
+  .activity-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-inline-size: 0;
+  }
+
+  .activity-status-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-inline-size: 0;
+  }
+
+  .activity-live-dot {
+    display: none;
+    inline-size: 0.45rem;
+    block-size: 0.45rem;
+    border-radius: 50%;
+    background-color: var(--main-accent);
+    flex-shrink: 0;
+    contain: layout paint;
+  }
+
+  activity-card:state(now-playing) .activity-live-dot {
+    display: inline-block;
+    animation: activity-pulse 2.2s ease-in-out infinite;
+  }
+
+  activity-card:state(now-playing) .activity-status {
+    color: var(--main-fg);
+  }
+
+  @keyframes activity-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
+
+  .activity-time {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .activity-time[hidden] {
+    display: none;
+  }
+
+  .activity-body {
+    padding-block: 0.85rem 0.95rem;
+    padding-inline: 1.05rem;
+    display: flex;
+    flex: 1;
+  }
+
+  .activity-body--media,
+  .activity-body--post {
+    flex-direction: row;
+    align-items: safe center;
+    gap: 0.9rem;
+  }
+
+  .activity-body--code {
+    flex-direction: column;
+    justify-content: safe center;
+    gap: 0.3rem;
+  }
+
+  .activity-art {
+    position: relative;
+    inline-size: 5.5rem;
+    block-size: 5.5rem;
+    aspect-ratio: 1;
+    flex-shrink: 0;
+    border: 1px solid var(--main-border);
+    overflow: clip;
+    contain: layout paint;
+  }
+
+  @container activity-card (inline-size < 20rem) {
+    .activity-art {
+      inline-size: 4.25rem;
+      block-size: 4.25rem;
+    }
+  }
+
+  @container activity-card (inline-size < 16rem) {
+    .activity-body--media,
+    .activity-body--post {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+
+  .activity-art[hidden] {
+    display: none;
+  }
+
+  .activity-art :global(img) {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .activity-art-placeholder {
+    inline-size: 100%;
+    block-size: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--sec-fg);
+  }
+
+  .activity-art-placeholder[hidden] {
+    display: none;
+  }
+
+  .activity-art-placeholder svg {
+    inline-size: 3rem;
+    block-size: 3rem;
+    opacity: 0.9;
+  }
+
+  .activity-art-ring {
+    fill: none;
+    stroke: var(--sec-fg);
+    stroke-width: 1.2;
+  }
+
+  .activity-art-groove {
+    fill: none;
+    stroke: var(--sec-fg);
+    stroke-width: 0.85;
+    opacity: 0.45;
+  }
+
+  .activity-art-dot {
+    fill: var(--sec-accent);
+  }
+
+  .activity-copy {
+    min-inline-size: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+  }
+
+  .activity-title {
+    margin: 0;
+    font-size: clamp(1.15rem, calc(1.02rem + 1cqi), 1.32rem);
+    line-height: 1.15;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+
+  .activity-title--handle {
+    font-size: clamp(1rem, calc(0.95rem + 0.5cqi), 1.12rem);
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+
+  .activity-subtitle,
+  .activity-summary,
+  .activity-quote {
+    margin: 0;
+    font-size: 0.94rem;
+    line-height: 1.44;
+    color: var(--main-fg);
+  }
+
+  .activity-subtitle {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .activity-summary {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+
+  .activity-quote {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    line-clamp: 3;
+    overflow: hidden;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+
+  activity-card:state(has-detail) .activity-quote {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .activity-detail {
+    margin-block: 0.12rem 0;
+    margin-inline: 0;
+    font-size: var(--size-step-0);
+    line-height: 1.3;
+    color: var(--main-muted-fg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .activity-detail[hidden] {
+    display: none;
+  }
+
+  .activity-mono {
+    font-family: ui-monospace, monospace;
+    font-size: 0.8rem;
+  }
+
+  .card-link,
+  .card-link:visited {
+    color: var(--main-fg);
+    text-decoration: none;
+  }
+
+  .card-link:focus-visible {
+    outline: none;
+  }
+
+  .card-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  /* In-place semantic skeleton while fetching (inert body, zero layout shift) */
+  .activity-body[aria-busy="true"] {
+    --skeleton-tone: light-dark(
+      color-mix(in oklab, var(--main-surface) 84%, var(--main-fg)),
+      color-mix(in oklab, var(--main-surface) 86%, var(--main-fg))
+    );
+    --skeleton-highlight: light-dark(
+      color-mix(in oklab, var(--main-surface) 94%, var(--main-fg)),
+      color-mix(in oklab, var(--main-surface) 74%, var(--main-fg))
+    );
+  }
+
+  .activity-body[aria-busy="true"] .activity-title,
+  .activity-body[aria-busy="true"] .activity-subtitle,
+  .activity-body[aria-busy="true"] .activity-summary,
+  .activity-body[aria-busy="true"] .activity-quote,
+  .activity-body[aria-busy="true"] .activity-detail {
+    --bar-height: 1.2cap;
+    --bar-gap: calc(1lh - var(--bar-height));
+    color: transparent;
+    background-color: var(--skeleton-tone);
+    user-select: none;
+  }
+
+  .activity-body[aria-busy="true"] .activity-title a {
+    color: transparent;
+  }
+
+  .activity-body[aria-busy="true"] .activity-title {
+    inline-size: 72%;
+    min-block-size: 1lh;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    --bars: shape(from 0 calc(var(--bar-gap) / 2), hline to 100%, vline by var(--bar-height), hline to 0, close);
+    clip-path: var(--bars);
+  }
+
+  .activity-body[aria-busy="true"] .activity-subtitle,
+  .activity-body[aria-busy="true"] .activity-detail {
+    inline-size: 54%;
+    min-block-size: 1lh;
+    --bars: shape(from 0 calc(var(--bar-gap) / 2), hline to 100%, vline by var(--bar-height), hline to 0, close);
+    clip-path: var(--bars);
+  }
+
+  .activity-body[aria-busy="true"] .activity-summary {
+    inline-size: 100%;
+    min-block-size: 2lh;
+    --bars: shape(
+      from 0 calc(var(--bar-gap) / 2),
+      hline to 96%,
+      vline by var(--bar-height),
+      hline to 0,
+      close,
+      move to 0 calc(1lh + var(--bar-gap) / 2),
+      hline to 70%,
+      vline by var(--bar-height),
+      hline to 0,
+      close
+    );
+    clip-path: var(--bars);
+  }
+
+  .activity-body[aria-busy="true"] .activity-quote {
+    inline-size: 100%;
+    min-block-size: 3lh;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    --bars: shape(
+      from 0 calc(var(--bar-gap) / 2),
+      hline to 100%,
+      vline by var(--bar-height),
+      hline to 0,
+      close,
+      move to 0 calc(1lh + var(--bar-gap) / 2),
+      hline to 92%,
+      vline by var(--bar-height),
+      hline to 0,
+      close,
+      move to 0 calc(2lh + var(--bar-gap) / 2),
+      hline to 66%,
+      vline by var(--bar-height),
+      hline to 0,
+      close
+    );
+    clip-path: var(--bars);
+  }
+
+  @supports not (clip-path: shape(from 0 0, close)) {
+    .activity-body[aria-busy="true"] .activity-title,
+    .activity-body[aria-busy="true"] .activity-subtitle,
+    .activity-body[aria-busy="true"] .activity-detail,
+    .activity-body[aria-busy="true"] .activity-summary,
+    .activity-body[aria-busy="true"] .activity-quote {
+      background-color: transparent;
+      background-image: repeating-linear-gradient(
+        to bottom,
+        transparent 0 calc(var(--bar-gap) / 2),
+        var(--skeleton-tone) calc(var(--bar-gap) / 2) calc(var(--bar-gap) / 2 + var(--bar-height)),
+        transparent calc(var(--bar-gap) / 2 + var(--bar-height)) 1lh
+      );
+    }
+  }
+
+  @supports not (line-clamp: 1) {
+    .activity-body[aria-busy="true"] .activity-title,
+    .activity-body[aria-busy="true"] .activity-subtitle,
+    .activity-body[aria-busy="true"] .activity-detail {
+      max-block-size: 1lh;
+    }
+
+    .activity-body[aria-busy="true"] .activity-summary {
+      max-block-size: 2lh;
+    }
+
+    .activity-body[aria-busy="true"] .activity-quote {
+      max-block-size: 3lh;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (clip-path: shape(from 0 0, close)) {
+      .activity-body[aria-busy="true"] .activity-title,
+      .activity-body[aria-busy="true"] .activity-subtitle,
+      .activity-body[aria-busy="true"] .activity-summary,
+      .activity-body[aria-busy="true"] .activity-quote,
+      .activity-body[aria-busy="true"] .activity-detail {
+        background-image: linear-gradient(110deg, transparent 25%, var(--skeleton-highlight) 50%, transparent 75%);
+        background-size: 200% 100%;
+        animation: activity-shimmer 1.6s linear infinite;
+      }
+
+      @keyframes activity-shimmer {
+        from {
+          background-position: 100% 0;
+        }
+        to {
+          background-position: -100% 0;
+        }
+      }
+    }
+  }
+
+  @media (forced-colors: active) {
+    .activity-body[aria-busy="true"] {
+      --skeleton-tone: GrayText;
+      --skeleton-highlight: GrayText;
+    }
+
+    .activity-body[aria-busy="true"] .activity-title,
+    .activity-body[aria-busy="true"] .activity-subtitle,
+    .activity-body[aria-busy="true"] .activity-summary,
+    .activity-body[aria-busy="true"] .activity-quote,
+    .activity-body[aria-busy="true"] .activity-detail {
+      forced-color-adjust: none;
+      animation: none;
+    }
+
+    @supports (clip-path: shape(from 0 0, close)) {
+      .activity-body[aria-busy="true"] .activity-title,
+      .activity-body[aria-busy="true"] .activity-subtitle,
+      .activity-body[aria-busy="true"] .activity-summary,
+      .activity-body[aria-busy="true"] .activity-quote,
+      .activity-body[aria-busy="true"] .activity-detail {
+        background-image: none;
+      }
+    }
+
+    .activity-live-dot {
+      forced-color-adjust: none;
+      background-color: Highlight;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card-trace,
+    .activity-art :global(img) {
+      transition: none;
+    }
+
+    .activity-card:has(.card-link:hover) .activity-art :global(img) {
+      transform: none;
+    }
+
+    activity-card:state(now-playing) .activity-live-dot {
+      animation: none;
+    }
+  }
+
+  @media print {
+    activity-card {
+      break-inside: avoid;
+    }
+
+    .activity-art-placeholder {
+      background: transparent;
+      color: var(--main-fg);
+    }
+
+    .activity-art-ring,
+    .activity-art-groove {
+      stroke: currentColor;
+    }
+  }
+</style>
+
+<activity-card kind={kind}>
+  <article class:list={["activity-card", `activity-card--${kind}`]}>
+    <svg class="card-trace" viewBox="0 0 400 180" preserveAspectRatio="none" aria-hidden="true">
+      <path
+        d="M4.5 4.8 C98 3.6 206 5.8 314 4.2 C350 3.8 378 5.0 395.5 4.1 C396.3 54 394.7 112 396.0 154 C396.4 166 395.1 172 395.7 175.6 C308 176.4 196 174.6 98 176.2 C56 176.7 24 175.2 4.2 175.9 C3.6 126 5.4 76 3.9 36 C3.6 20 5.0 11 4.5 4.8 Z"
+      ></path>
+      <path
+        class="pass-2"
+        d="M2.8 6.4 C112 5.2 238 2.8 397.2 3.1 C395.5 60 397.7 124 394.2 177.1 C282 175.0 144 177.5 5.8 173.8 C4.1 118 6.3 56 2.8 6.4 Z"
+      ></path>
+    </svg>
+
+    <div class="activity-header">
+      <span class="activity-source">
+        {kind === "lastfm" && <svg class="activity-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path
+            d="M10.584 17.21l-.88-2.392s-1.43 1.594-3.573 1.594c-1.897 0-3.244-1.649-3.244-4.288 0-3.381 1.704-4.591 3.381-4.591 2.42 0 3.189 1.567 3.849 3.574l.88 2.749c.88 2.666 2.529 4.81 7.285 4.81 3.409 0 5.718-1.044 5.718-3.793 0-2.227-1.265-3.381-3.63-3.931l-1.758-.385c-1.21-.275-1.567-.77-1.567-1.595 0-.934.742-1.484 1.952-1.484 1.32 0 2.034.495 2.144 1.677l2.749-.33c-.22-2.474-1.924-3.492-4.729-3.492-2.474 0-4.893.935-4.893 3.932 0 1.87.907 3.051 3.189 3.601l1.87.44c1.402.33 1.869.907 1.869 1.704 0 1.017-.99 1.43-2.86 1.43-2.776 0-3.93-1.457-4.59-3.464l-.907-2.75c-1.155-3.573-2.997-4.893-6.653-4.893C2.144 5.333 0 7.89 0 12.233c0 4.18 2.144 6.434 5.993 6.434 3.106 0 4.591-1.457 4.591-1.457z"
+          ></path>
+        </svg>}
+        {kind === "bluesky" && <svg class="activity-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <use href="#icon-bluesky" />
+        </svg>}
+        {kind === "github" && <svg class="activity-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <use href="#icon-github" />
+        </svg>}
+        <span class="activity-network">{defaults.network}</span>
+        <span class="activity-sep" aria-hidden="true">·</span>
+        <span class="activity-status">
+          {kind === "lastfm" && <span class="activity-live-dot" aria-hidden="true"></span>}
+          <span class="activity-status-text" data-activity-status>{defaults.status}</span>
+        </span>
+      </span>
+      <time class="activity-time" data-activity-time hidden></time>
+    </div>
+
+    {kind === "lastfm" && <div class="activity-body activity-body--media" data-activity-body>
+      <div class="activity-art" data-activity-media>
+        <div class="activity-art-placeholder grain-bg" aria-hidden="true" data-activity-placeholder>
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <circle class="activity-art-ring" cx="24" cy="24" r="19"></circle>
+            <circle class="activity-art-groove" cx="24" cy="24" r="14"></circle>
+            <circle class="activity-art-groove" cx="24" cy="24" r="9.5"></circle>
+            <circle class="activity-art-dot" cx="24" cy="24" r="3"></circle>
+          </svg>
+        </div>
+      </div>
+      <div class="activity-copy">
+        <h3 class="activity-title">
+          <a class="card-link" data-activity-link href={defaults.profileUrl}>
+            <span data-activity-title>{defaults.title}</span>
+          </a>
+        </h3>
+        <p class="activity-subtitle" data-activity-subtitle>{defaults.subtitle}</p>
+        <p class="activity-detail" data-activity-detail hidden></p>
+      </div>
+    </div>}
+
+    {kind === "bluesky" && <div class="activity-body activity-body--post" data-activity-body>
+      <div class="activity-art" data-activity-media hidden></div>
+      <div class="activity-copy">
+        <h3 class="activity-title activity-title--handle">
+          <a class="card-link" data-activity-link href={defaults.profileUrl}>
+            <span data-activity-title>{defaults.title}</span>
+          </a>
+        </h3>
+        <p class="activity-quote" data-activity-quote>{defaults.subtitle}</p>
+        <p class="activity-detail" data-activity-detail hidden></p>
+      </div>
+    </div>}
+
+    {kind === "github" && <div class="activity-body activity-body--code" data-activity-body>
+      <h3 class="activity-title">
+        <a class="card-link" data-activity-link href={defaults.profileUrl}>
+          <span data-activity-title>{defaults.title}</span>
+        </a>
+      </h3>
+      <p class="activity-summary" data-activity-summary>{defaults.subtitle}</p>
+      <p class="activity-detail activity-mono" data-activity-detail hidden></p>
+    </div>}
+  </article>
+</activity-card>
+
+<script>
+  import { registerActivityCard } from "./activity/activity-card";
+
+  registerActivityCard();
+</script>
