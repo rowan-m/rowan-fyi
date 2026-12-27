@@ -1,6 +1,6 @@
 import type { ImageMetadata } from "astro";
 import type { CollectionEntry } from "astro:content";
-import type { ActivityKind } from "./activity";
+import { ACTIVITY_KINDS, type ActivityKind } from "./activity-types";
 
 export interface FeedItem {
   slug: string;
@@ -28,28 +28,22 @@ export type HomeGridEntry =
  */
 export function buildHomeGridEntries(
   feedItems: ReadonlyArray<FeedItem>,
-  activityKinds: ReadonlyArray<ActivityKind> = ["lastfm", "bluesky", "github"],
+  activityKinds: ReadonlyArray<ActivityKind> = ACTIVITY_KINDS,
 ): HomeGridEntry[] {
   const entries: HomeGridEntry[] = [];
-  const slots = new Map<number, ActivityKind>();
-  activityKinds.forEach((kind, index) => {
-    slots.set(index + 1, kind);
-  });
+  let activityIndex = 0;
 
-  const placed = new Set<ActivityKind>();
   feedItems.forEach((item, feedIndex) => {
     entries.push({ type: "feed", item, feedIndex });
-    const widgetKind = slots.get(feedIndex);
-    if (widgetKind) {
-      entries.push({ type: "activity", kind: widgetKind });
-      placed.add(widgetKind);
+    if (feedIndex >= 1 && activityIndex < activityKinds.length) {
+      entries.push({ type: "activity", kind: activityKinds[activityIndex] });
+      activityIndex += 1;
     }
   });
 
-  for (const kind of activityKinds) {
-    if (!placed.has(kind)) {
-      entries.push({ type: "activity", kind });
-    }
+  while (activityIndex < activityKinds.length) {
+    entries.push({ type: "activity", kind: activityKinds[activityIndex] });
+    activityIndex += 1;
   }
 
   return entries;

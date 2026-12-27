@@ -76,7 +76,7 @@ const gridEntries = buildHomeGridEntries(feedList);
         .posts-grid {
           grid-template-columns: repeat(2, minmax(0, 1fr));
           grid-template-rows: auto;
-          grid-auto-rows: minmax(13.5rem, auto);
+          grid-auto-rows: minmax(12rem, auto);
         }
 
         .posts-grid > :global(.card:not(.card--featured)) {
@@ -85,13 +85,8 @@ const gridEntries = buildHomeGridEntries(feedList);
 
         .posts-grid > :global(activity-card) {
           grid-row: span 1;
-          block-size: 100%;
+          min-block-size: 100%;
         }
-      }
-
-      .posts-grid > :nth-child(n + 8) {
-        content-visibility: auto;
-        contain-intrinsic-size: auto none auto 28rem;
       }
 
       .intro {

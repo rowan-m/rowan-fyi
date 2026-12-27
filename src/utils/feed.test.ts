@@ -39,4 +39,24 @@ describe("buildHomeGridEntries", () => {
       entries.map((entry) => (entry.type === "activity" ? `activity:${entry.kind}` : `feed:${entry.feedIndex}`)),
     ).toEqual(["feed:0", "feed:1", "activity:lastfm", "activity:bluesky", "activity:github"]);
   });
+
+  test("handles empty feed, featured-only feed, and empty activityKinds", () => {
+    expect(buildHomeGridEntries([]).map((e) => (e.type === "activity" ? e.kind : e.feedIndex))).toEqual([
+      "lastfm",
+      "bluesky",
+      "github",
+    ]);
+
+    expect(
+      buildHomeGridEntries([makeFeedItem(0)]).map((e) =>
+        e.type === "activity" ? `activity:${e.kind}` : `feed:${e.feedIndex}`,
+      ),
+    ).toEqual(["feed:0", "activity:lastfm", "activity:bluesky", "activity:github"]);
+
+    expect(
+      buildHomeGridEntries([makeFeedItem(0), makeFeedItem(1)], []).map((e) =>
+        e.type === "activity" ? e.kind : `feed:${e.feedIndex}`,
+      ),
+    ).toEqual(["feed:0", "feed:1"]);
+  });
 });

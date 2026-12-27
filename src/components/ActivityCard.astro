@@ -1,5 +1,5 @@
 ---
-import { ACTIVITY_PROFILE_URLS, type ActivityKind } from "@/utils/activity";
+import { ACTIVITY_HANDLES, ACTIVITY_PROFILE_URLS, type ActivityKind } from "@/utils/activity-types";
 
 interface Props {
   kind: ActivityKind;
@@ -15,32 +15,28 @@ const CARD_DEFAULTS: Record<
     title: string;
     subtitle: string;
     profileUrl: string;
-    srHeading: string;
   }
 > = {
   lastfm: {
     network: "Last.fm",
     status: "Last played",
     title: "Recent listening",
-    subtitle: "rowan_m on Last.fm",
+    subtitle: `${ACTIVITY_HANDLES.lastfm} on Last.fm`,
     profileUrl: ACTIVITY_PROFILE_URLS.lastfm,
-    srHeading: "Last.fm activity",
   },
   bluesky: {
     network: "Bluesky",
-    status: "@rowan.fyi",
-    title: "Latest posts from @rowan.fyi on Bluesky",
-    subtitle: "",
+    status: "Latest post",
+    title: `@${ACTIVITY_HANDLES.bluesky}`,
+    subtitle: `Latest posts from @${ACTIVITY_HANDLES.bluesky} on Bluesky`,
     profileUrl: ACTIVITY_PROFILE_URLS.bluesky,
-    srHeading: "Latest Bluesky post",
   },
   github: {
     network: "GitHub",
     status: "Recent activity",
-    title: "rowan-m",
+    title: ACTIVITY_HANDLES.github,
     subtitle: "Public repositories and contributions on GitHub",
     profileUrl: ACTIVITY_PROFILE_URLS.github,
-    srHeading: "Latest GitHub activity",
   },
 };
 
@@ -49,9 +45,10 @@ const defaults = CARD_DEFAULTS[kind];
 
 <style>
   activity-card {
-    display: block;
+    display: flex;
+    flex-direction: column;
     inline-size: 100%;
-    block-size: 12.25rem;
+    min-block-size: 12.25rem;
     container: activity-card / inline-size;
   }
 
@@ -61,8 +58,8 @@ const defaults = CARD_DEFAULTS[kind];
 
   .activity-card {
     position: relative;
+    flex: 1;
     inline-size: 100%;
-    block-size: 100%;
     background-color: var(--main-surface);
     border: 1px solid var(--main-border);
     box-sizing: border-box;
@@ -161,9 +158,14 @@ const defaults = CARD_DEFAULTS[kind];
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
+    min-inline-size: 0;
+  }
+
+  .activity-status-text {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    min-inline-size: 0;
   }
 
   .activity-live-dot {
@@ -201,25 +203,27 @@ const defaults = CARD_DEFAULTS[kind];
     flex-shrink: 0;
   }
 
+  .activity-time[hidden] {
+    display: none;
+  }
+
   .activity-body {
     padding-block: 0.85rem 0.95rem;
     padding-inline: 1.05rem;
     display: flex;
     flex: 1;
-    min-block-size: 0;
-    overflow: clip;
   }
 
   .activity-body--media,
   .activity-body--post {
     flex-direction: row;
-    align-items: center;
+    align-items: safe center;
     gap: 0.9rem;
   }
 
   .activity-body--code {
     flex-direction: column;
-    justify-content: center;
+    justify-content: safe center;
     gap: 0.3rem;
   }
 
@@ -238,6 +242,14 @@ const defaults = CARD_DEFAULTS[kind];
     .activity-art {
       inline-size: 4.25rem;
       block-size: 4.25rem;
+    }
+  }
+
+  @container activity-card (inline-size < 16rem) {
+    .activity-body--media,
+    .activity-body--post {
+      flex-direction: column;
+      align-items: flex-start;
     }
   }
 
@@ -260,6 +272,10 @@ const defaults = CARD_DEFAULTS[kind];
     align-items: center;
     justify-content: center;
     color: var(--sec-fg);
+  }
+
+  .activity-art-placeholder[hidden] {
+    display: none;
   }
 
   .activity-art-placeholder svg {
@@ -295,7 +311,7 @@ const defaults = CARD_DEFAULTS[kind];
 
   .activity-title {
     margin: 0;
-    font-size: clamp(1.15rem, calc(1.08rem + 0.3vw), 1.32rem);
+    font-size: clamp(1.15rem, calc(1.02rem + 1cqi), 1.32rem);
     line-height: 1.15;
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -305,11 +321,18 @@ const defaults = CARD_DEFAULTS[kind];
     overflow-wrap: anywhere;
   }
 
+  .activity-title--handle {
+    font-size: clamp(1rem, calc(0.95rem + 0.5cqi), 1.12rem);
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+
   .activity-subtitle,
-  .activity-summary {
+  .activity-summary,
+  .activity-quote {
     margin: 0;
     font-size: 0.94rem;
-    line-height: 1.42;
+    line-height: 1.44;
     color: var(--main-fg);
   }
 
@@ -328,25 +351,19 @@ const defaults = CARD_DEFAULTS[kind];
     overflow-wrap: anywhere;
   }
 
-  .activity-quote-link {
-    display: block;
-  }
-
   .activity-quote {
     display: -webkit-box;
-    -webkit-line-clamp: 4;
+    -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
-    line-clamp: 4;
+    line-clamp: 3;
     overflow: hidden;
-    font-size: 0.96rem;
-    line-height: 1.48;
     white-space: pre-line;
     overflow-wrap: anywhere;
   }
 
   activity-card:state(has-detail) .activity-quote {
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   .activity-detail {
@@ -385,17 +402,23 @@ const defaults = CARD_DEFAULTS[kind];
     inset: 0;
   }
 
-  /* In-place semantic skeleton while fetching (no layout shift) */
-  .activity-card[aria-busy="true"] {
-    --skeleton-tone: color-mix(in oklab, var(--main-surface) 84%, var(--main-fg));
-    --skeleton-highlight: color-mix(in oklab, var(--main-surface) 93%, var(--main-fg));
+  /* In-place semantic skeleton while fetching (inert body, zero layout shift) */
+  .activity-body[aria-busy="true"] {
+    --skeleton-tone: light-dark(
+      color-mix(in oklab, var(--main-surface) 84%, var(--main-fg)),
+      color-mix(in oklab, var(--main-surface) 86%, var(--main-fg))
+    );
+    --skeleton-highlight: light-dark(
+      color-mix(in oklab, var(--main-surface) 94%, var(--main-fg)),
+      color-mix(in oklab, var(--main-surface) 74%, var(--main-fg))
+    );
   }
 
-  .activity-card[aria-busy="true"] .activity-title,
-  .activity-card[aria-busy="true"] .activity-subtitle,
-  .activity-card[aria-busy="true"] .activity-summary,
-  .activity-card[aria-busy="true"] .activity-quote,
-  .activity-card[aria-busy="true"] .activity-detail {
+  .activity-body[aria-busy="true"] .activity-title,
+  .activity-body[aria-busy="true"] .activity-subtitle,
+  .activity-body[aria-busy="true"] .activity-summary,
+  .activity-body[aria-busy="true"] .activity-quote,
+  .activity-body[aria-busy="true"] .activity-detail {
     --bar-height: 1.2cap;
     --bar-gap: calc(1lh - var(--bar-height));
     color: transparent;
@@ -403,24 +426,28 @@ const defaults = CARD_DEFAULTS[kind];
     user-select: none;
   }
 
-  .activity-card[aria-busy="true"] .activity-title a {
+  .activity-body[aria-busy="true"] .activity-title a {
     color: transparent;
   }
 
-  .activity-card[aria-busy="true"] .activity-title {
+  .activity-body[aria-busy="true"] .activity-title {
     inline-size: 72%;
     min-block-size: 1lh;
     -webkit-line-clamp: 1;
     line-clamp: 1;
+    --bars: shape(from 0 calc(var(--bar-gap) / 2), hline to 100%, vline by var(--bar-height), hline to 0, close);
+    clip-path: var(--bars);
   }
 
-  .activity-card[aria-busy="true"] .activity-subtitle,
-  .activity-card[aria-busy="true"] .activity-detail {
+  .activity-body[aria-busy="true"] .activity-subtitle,
+  .activity-body[aria-busy="true"] .activity-detail {
     inline-size: 54%;
     min-block-size: 1lh;
+    --bars: shape(from 0 calc(var(--bar-gap) / 2), hline to 100%, vline by var(--bar-height), hline to 0, close);
+    clip-path: var(--bars);
   }
 
-  .activity-card[aria-busy="true"] .activity-summary {
+  .activity-body[aria-busy="true"] .activity-summary {
     inline-size: 100%;
     min-block-size: 2lh;
     --bars: shape(
@@ -438,9 +465,11 @@ const defaults = CARD_DEFAULTS[kind];
     clip-path: var(--bars);
   }
 
-  .activity-card[aria-busy="true"] .activity-quote {
+  .activity-body[aria-busy="true"] .activity-quote {
     inline-size: 100%;
     min-block-size: 3lh;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
     --bars: shape(
       from 0 calc(var(--bar-gap) / 2),
       hline to 100%,
@@ -461,39 +490,89 @@ const defaults = CARD_DEFAULTS[kind];
     clip-path: var(--bars);
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    .activity-card[aria-busy="true"] .activity-title,
-    .activity-card[aria-busy="true"] .activity-subtitle,
-    .activity-card[aria-busy="true"] .activity-summary,
-    .activity-card[aria-busy="true"] .activity-quote,
-    .activity-card[aria-busy="true"] .activity-detail {
-      background-image: linear-gradient(110deg, transparent 25%, var(--skeleton-highlight) 50%, transparent 75%);
-      background-size: 200% 100%;
-      animation: activity-shimmer 1.6s linear infinite;
+  @supports not (clip-path: shape(from 0 0, close)) {
+    .activity-body[aria-busy="true"] .activity-title,
+    .activity-body[aria-busy="true"] .activity-subtitle,
+    .activity-body[aria-busy="true"] .activity-detail,
+    .activity-body[aria-busy="true"] .activity-summary,
+    .activity-body[aria-busy="true"] .activity-quote {
+      background-color: transparent;
+      background-image: repeating-linear-gradient(
+        to bottom,
+        transparent 0 calc(var(--bar-gap) / 2),
+        var(--skeleton-tone) calc(var(--bar-gap) / 2) calc(var(--bar-gap) / 2 + var(--bar-height)),
+        transparent calc(var(--bar-gap) / 2 + var(--bar-height)) 1lh
+      );
+    }
+  }
+
+  @supports not (line-clamp: 1) {
+    .activity-body[aria-busy="true"] .activity-title,
+    .activity-body[aria-busy="true"] .activity-subtitle,
+    .activity-body[aria-busy="true"] .activity-detail {
+      max-block-size: 1lh;
     }
 
-    @keyframes activity-shimmer {
-      from {
-        background-position: 100% 0;
+    .activity-body[aria-busy="true"] .activity-summary {
+      max-block-size: 2lh;
+    }
+
+    .activity-body[aria-busy="true"] .activity-quote {
+      max-block-size: 3lh;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (clip-path: shape(from 0 0, close)) {
+      .activity-body[aria-busy="true"] .activity-title,
+      .activity-body[aria-busy="true"] .activity-subtitle,
+      .activity-body[aria-busy="true"] .activity-summary,
+      .activity-body[aria-busy="true"] .activity-quote,
+      .activity-body[aria-busy="true"] .activity-detail {
+        background-image: linear-gradient(110deg, transparent 25%, var(--skeleton-highlight) 50%, transparent 75%);
+        background-size: 200% 100%;
+        animation: activity-shimmer 1.6s linear infinite;
       }
-      to {
-        background-position: -100% 0;
+
+      @keyframes activity-shimmer {
+        from {
+          background-position: 100% 0;
+        }
+        to {
+          background-position: -100% 0;
+        }
       }
     }
   }
 
   @media (forced-colors: active) {
-    .activity-card[aria-busy="true"] {
+    .activity-body[aria-busy="true"] {
       --skeleton-tone: GrayText;
       --skeleton-highlight: GrayText;
     }
 
-    .activity-card[aria-busy="true"] .activity-title,
-    .activity-card[aria-busy="true"] .activity-subtitle,
-    .activity-card[aria-busy="true"] .activity-summary,
-    .activity-card[aria-busy="true"] .activity-quote,
-    .activity-card[aria-busy="true"] .activity-detail {
+    .activity-body[aria-busy="true"] .activity-title,
+    .activity-body[aria-busy="true"] .activity-subtitle,
+    .activity-body[aria-busy="true"] .activity-summary,
+    .activity-body[aria-busy="true"] .activity-quote,
+    .activity-body[aria-busy="true"] .activity-detail {
       forced-color-adjust: none;
+      animation: none;
+    }
+
+    @supports (clip-path: shape(from 0 0, close)) {
+      .activity-body[aria-busy="true"] .activity-title,
+      .activity-body[aria-busy="true"] .activity-subtitle,
+      .activity-body[aria-busy="true"] .activity-summary,
+      .activity-body[aria-busy="true"] .activity-quote,
+      .activity-body[aria-busy="true"] .activity-detail {
+        background-image: none;
+      }
+    }
+
+    .activity-live-dot {
+      forced-color-adjust: none;
+      background-color: Highlight;
     }
   }
 
@@ -509,6 +588,22 @@ const defaults = CARD_DEFAULTS[kind];
 
     activity-card:state(now-playing) .activity-live-dot {
       animation: none;
+    }
+  }
+
+  @media print {
+    activity-card {
+      break-inside: avoid;
+    }
+
+    .activity-art-placeholder {
+      background: transparent;
+      color: var(--main-fg);
+    }
+
+    .activity-art-ring,
+    .activity-art-groove {
+      stroke: currentColor;
     }
   }
 </style>
@@ -542,13 +637,13 @@ const defaults = CARD_DEFAULTS[kind];
         <span class="activity-sep" aria-hidden="true">·</span>
         <span class="activity-status">
           {kind === "lastfm" && <span class="activity-live-dot" aria-hidden="true"></span>}
-          <span data-activity-status>{defaults.status}</span>
+          <span class="activity-status-text" data-activity-status>{defaults.status}</span>
         </span>
       </span>
-      <time class="activity-time" data-activity-time></time>
+      <time class="activity-time" data-activity-time hidden></time>
     </div>
 
-    {kind === "lastfm" && <div class="activity-body activity-body--media">
+    {kind === "lastfm" && <div class="activity-body activity-body--media" data-activity-body>
       <div class="activity-art" data-activity-media>
         <div class="activity-art-placeholder grain-bg" aria-hidden="true" data-activity-placeholder>
           <svg viewBox="0 0 48 48" aria-hidden="true">
@@ -561,7 +656,7 @@ const defaults = CARD_DEFAULTS[kind];
       </div>
       <div class="activity-copy">
         <h3 class="activity-title">
-          <a class="card-link" data-activity-link href={defaults.profileUrl} target="_blank" rel="noopener noreferrer">
+          <a class="card-link" data-activity-link href={defaults.profileUrl}>
             <span data-activity-title>{defaults.title}</span>
           </a>
         </h3>
@@ -570,26 +665,22 @@ const defaults = CARD_DEFAULTS[kind];
       </div>
     </div>}
 
-    {kind === "bluesky" && <div class="activity-body activity-body--post">
+    {kind === "bluesky" && <div class="activity-body activity-body--post" data-activity-body>
       <div class="activity-art" data-activity-media hidden></div>
       <div class="activity-copy">
-        <h3 class="sr-only">{defaults.srHeading}</h3>
-        <a
-          class="card-link activity-quote-link"
-          data-activity-link
-          href={defaults.profileUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <span class="activity-quote" data-activity-quote>{defaults.title}</span>
-        </a>
+        <h3 class="activity-title activity-title--handle">
+          <a class="card-link" data-activity-link href={defaults.profileUrl}>
+            <span data-activity-title>{defaults.title}</span>
+          </a>
+        </h3>
+        <p class="activity-quote" data-activity-quote>{defaults.subtitle}</p>
         <p class="activity-detail" data-activity-detail hidden></p>
       </div>
     </div>}
 
-    {kind === "github" && <div class="activity-body activity-body--code">
+    {kind === "github" && <div class="activity-body activity-body--code" data-activity-body>
       <h3 class="activity-title">
-        <a class="card-link" data-activity-link href={defaults.profileUrl} target="_blank" rel="noopener noreferrer">
+        <a class="card-link" data-activity-link href={defaults.profileUrl}>
           <span data-activity-title>{defaults.title}</span>
         </a>
       </h3>
