@@ -6,9 +6,16 @@ interface Props {
   subtitle?: string;
   githubText?: string;
   githubUrl: string;
+  includeClientScript?: boolean;
 }
 
-const { heading, subtitle, githubText = "View the code for the demo on", githubUrl } = Astro.props;
+const {
+  heading,
+  subtitle,
+  githubText = "View the code for the demo on",
+  githubUrl,
+  includeClientScript = true,
+} = Astro.props;
 ---
 
 <main>
@@ -26,7 +33,7 @@ const { heading, subtitle, githubText = "View the code for the demo on", githubU
 </main>
 
 <slot name="scripts" />
-<script>
+{includeClientScript && <script>
   import { initEvpDemoClient } from "./_evp-client";
   initEvpDemoClient();
-</script>
+</script>}

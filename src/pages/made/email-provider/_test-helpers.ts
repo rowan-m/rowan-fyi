@@ -155,6 +155,7 @@ export interface GenerateSignatureHeadersOptions {
   signatureKeyLabel?: string;
   secFetchDest?: string;
   signatureKeyHeaderOverride?: string;
+  extraComponents?: readonly string[];
 }
 
 /**
@@ -174,6 +175,7 @@ export async function generateSignatureHeaders({
   signatureKeyLabel = label,
   secFetchDest = "email-verification",
   signatureKeyHeaderOverride,
+  extraComponents = [],
 }: GenerateSignatureHeadersOptions): Promise<Record<string, string>> {
   const created = createdTimestamp ?? Math.floor(Date.now() / 1000);
   const contentDigest = `sha-256=:${crypto.createHash("sha256").update(body, "utf8").digest("base64")}:`;
@@ -195,7 +197,9 @@ export async function generateSignatureHeaders({
   }
 
   const reqHeaders: Record<string, string> = {
+    "content-type": "application/json",
     "content-digest": contentDigest,
+    "sec-fetch-dest": secFetchDest,
     "signature-key": signatureKeyHeader,
   };
   if (cookieValue) {
@@ -207,7 +211,7 @@ export async function generateSignatureHeaders({
     headers: reqHeaders,
   });
 
-  const components = ["@method", "@authority", "@path", "content-digest", "signature-key"];
+  const components = ["@method", "@authority", "@path", "content-digest", "signature-key", ...extraComponents];
   if (cookieValue) {
     components.push("cookie");
   }

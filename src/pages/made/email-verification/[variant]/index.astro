@@ -1,0 +1,60 @@
+---
+export const prerender = false;
+
+import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import EvpVerifierView from "../_EvpVerifierView.astro";
+import { handleEvpVerifierRequest } from "../_request";
+import { getDynamicEvpVariant } from "../_variants";
+import { EVP_ORIGIN_TRIAL_HEADER, PQC_ACCEPTED_ALGS_HEADER_NAME } from "../_verifier";
+import previewImage from "../preview.png";
+
+const variantConfig = getDynamicEvpVariant(Astro.params.variant);
+if (!variantConfig) {
+  return new Response("Not Found", {
+    status: 404,
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+  });
+}
+
+const state = await handleEvpVerifierRequest(Astro, {
+  nonceCookieName: variantConfig.nonceCookieName,
+  cookiePath: variantConfig.href,
+  allowedAlgs: variantConfig.allowedAlgs,
+  acceptedAlgsHeaderValue: variantConfig.acceptedAlgsHeaderValue,
+  errorLogPrefix: variantConfig.errorLogPrefix,
+  missingTokenMessage: variantConfig.missingTokenMessage,
+});
+
+if (state.badRequestResponse) {
+  return state.badRequestResponse;
+}
+
+const hasAcceptedAlgsMeta = variantConfig.acceptedAlgsMetaContent !== undefined;
+---
+
+<MetaOnlyLayout
+  title={variantConfig.pageTitle}
+  description={variantConfig.pageDescription}
+  pubDate={variantConfig.pubDate}
+  image={previewImage}
+>
+  <Fragment slot="head">
+    <meta http-equiv="origin-trial" content={EVP_ORIGIN_TRIAL_HEADER} />
+    {hasAcceptedAlgsMeta && (
+      <meta http-equiv={PQC_ACCEPTED_ALGS_HEADER_NAME} content={variantConfig.acceptedAlgsMetaContent} />
+    )}
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📧</text></svg>"
+    />
+  </Fragment>
+
+  <EvpVerifierView
+    config={variantConfig}
+    providerSignedIn={state.providerSignedIn}
+    activeNonce={state.activeNonce}
+    verificationResult={state.verificationResult}
+    errorMsg={state.errorMsg}
+    activeTrace={state.activeTrace}
+  />
+</MetaOnlyLayout>

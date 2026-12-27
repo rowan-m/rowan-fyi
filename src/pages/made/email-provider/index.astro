@@ -84,6 +84,7 @@ if (Astro.request.method === "POST") {
   <EvpDemoShell
     heading="Email provider - Email Verification demo"
     githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-provider"
+    includeClientScript={false}
   >
     <Fragment slot="subtitle">
       Mock email issuer for <code>demo@rowan.fyi</code>. Signs verification tokens when Chrome asks on your behalf.
@@ -94,7 +95,8 @@ if (Astro.request.method === "POST") {
         <p><span aria-hidden="true">✅</span> <strong>Signed in</strong> as <code>demo@rowan.fyi</code></p>
         <div class="panel-actions">
           <a href="/made/email-verification/" class="btn btn-primary">Classic relying party →</a>
-          <a href="/made/email-verification/pqc/" class="btn btn-secondary">Post-quantum (ML-DSA) relying party →</a>
+          <a href="/made/email-verification/pqc/" class="btn btn-secondary">HTTP header (ML-DSA) →</a>
+          <a href="/made/email-verification/meta/" class="btn btn-secondary">&lt;meta&gt; tag (ML-DSA) →</a>
           <form method="POST">
             <input type="hidden" name="action" value="logout" />
             <button type="submit" class="btn btn-danger">Log out</button>
@@ -136,8 +138,9 @@ if (Astro.request.method === "POST") {
         <span class="evp-icon" aria-hidden="true">🧪</span>
         <div>
           <strong>Relying party demos:</strong> <a href="/made/email-verification/">Classic demo (no header)</a> ·{" "}
-          <a href="/made/email-verification/pqc/">Post-quantum demo</a> (sends{" "}
-          <code>Email-Verification-Accepted-Alg-Values</code> header)
+          <a href="/made/email-verification/pqc/">Post-quantum demo</a> (HTTP header) ·{" "}
+          <a href="/made/email-verification/meta/"><code>&lt;meta&gt;</code> tag demo</a> ·{" "}
+          <a href="/made/email-verification/meta-override/">Precedence &amp; edge-case variants</a>
         </div>
       </div>
 

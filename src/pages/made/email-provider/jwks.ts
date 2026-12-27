@@ -10,6 +10,7 @@ export const GET: APIRoute = () => {
       "Content-Type": "application/json",
       "Access-Control-Allow-Origin": "*",
       "Cache-Control": "public, max-age=3600",
+      Vary: "Accept-Encoding",
     },
   });
 };

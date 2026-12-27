@@ -4,19 +4,18 @@ export const prerender = false;
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
 import EvpVerifierView from "./_EvpVerifierView.astro";
 import { handleEvpVerifierRequest } from "./_request";
-import { ALLOWED_ASYMMETRIC_ALGS, EVP_ORIGIN_TRIAL_HEADER } from "./_verifier";
+import { getEvpVariant } from "./_variants";
+import { EVP_ORIGIN_TRIAL_HEADER } from "./_verifier";
 import previewImage from "./preview.png";
 
+const variantConfig = getEvpVariant("classic");
+
 const state = await handleEvpVerifierRequest(Astro, {
-  nonceCookieName: "evp_rp_nonce",
-  cookiePath: "/made/email-verification/",
-  allowedAlgs: ALLOWED_ASYMMETRIC_ALGS,
-  errorLogPrefix: "Verification error",
-  missingTokenMessage:
-    "No verification token was sent by the browser. Check the DevTools Issues panel for more information. Likely " +
-    "causes: you typed the address instead of selecting it via Autofill, you are not signed in to the email " +
-    "provider, you submitted before the browser finished asking it, or the API is not active on this page. A real " +
-    "site should fall back to alternatives here, e.g. magic link or OTP in email.",
+  nonceCookieName: variantConfig.nonceCookieName,
+  cookiePath: variantConfig.href,
+  allowedAlgs: variantConfig.allowedAlgs,
+  errorLogPrefix: variantConfig.errorLogPrefix,
+  missingTokenMessage: variantConfig.missingTokenMessage,
 });
 
 if (state.badRequestResponse) {
@@ -25,9 +24,9 @@ if (state.badRequestResponse) {
 ---
 
 <MetaOnlyLayout
-  title="Relying party - Email Verification Protocol (EVP) demo"
-  description="Demo of an Email Verification Protocol (EVP) Relying Party omitting the algorithm negotiation header"
-  pubDate="2026-06-18"
+  title={variantConfig.pageTitle}
+  description={variantConfig.pageDescription}
+  pubDate={variantConfig.pubDate}
   image={previewImage}
 >
   <Fragment slot="head">
@@ -39,15 +38,7 @@ if (state.badRequestResponse) {
   </Fragment>
 
   <EvpVerifierView
-    variant="classic"
-    heading="Relying party - Email Verification demo"
-    subtitle="Omits the algorithm negotiation header; verifies ML-DSA and classical tokens."
-    acceptedAlgsHeader={null}
-    verifiesSummary="Verifies ML-DSA-44, ML-DSA-65, and classical algorithms."
-    siblingHref="/made/email-verification/pqc/"
-    siblingLabel="Post-quantum (ML-DSA) demo"
-    siblingNote="with header"
-    githubUrl="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/email-verification"
+    config={variantConfig}
     providerSignedIn={state.providerSignedIn}
     activeNonce={state.activeNonce}
     verificationResult={state.verificationResult}

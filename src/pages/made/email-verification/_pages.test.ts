@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import EmailVerificationPage from "./index.astro";
 import PqcEmailVerificationPage from "./pqc/index.astro";
+import VariantEmailVerificationPage from "./[variant]/index.astro";
 import AddressVerificationPage from "./address/index.astro";
 import EmailProviderPage from "../email-provider/index.astro";
 
@@ -160,11 +161,16 @@ describe("EVP relying party & provider SSR pages", () => {
     const classicHtml = await classicRes.text();
     expect(classicRes.headers.get("cache-control")).toBe("no-store");
     expect(classicRes.headers.get("Email-Verification-Accepted-Alg-Values")).toBeNull();
+    expect(classicHtml).not.toContain('http-equiv="Email-Verification-Accepted-Alg-Values"');
     expect(classicHtml.match(/property="og:title"/g)).toHaveLength(1);
     expect(classicHtml).not.toContain("[...]");
-    expect(classicHtml).toContain('<a href="/made/email-verification/pqc/">Post-quantum (ML-DSA) demo</a>');
+    expect(classicHtml).toContain("Verifies ML-DSA-44, ML-DSA-65, ML-DSA-87, and classical algorithms.");
+    expect(classicHtml).toContain('<a href="/made/email-verification/pqc/">HTTP header</a>');
+    expect(classicHtml).toContain('<a href="/made/email-verification/meta/">&lt;meta&gt; tag</a>');
     expect(classicHtml).toContain('<a href="/made/email-provider/"');
-    expect(classicHtml.indexOf("<strong>Algorithms:</strong>")).toBeGreaterThan(classicHtml.indexOf("</form>"));
+    expect(classicHtml.indexOf("<strong>Active configuration:</strong>")).toBeGreaterThan(
+      classicHtml.indexOf("</form>"),
+    );
     const docsStart = classicHtml.indexOf("<strong>Docs &amp; specs:</strong>");
     expect(docsStart).toBeGreaterThan(-1);
     expect(classicHtml.slice(docsStart, classicHtml.indexOf("</div>", docsStart))).toContain(
@@ -186,9 +192,10 @@ describe("EVP relying party & provider SSR pages", () => {
     expect(pqcRes.headers.get("Email-Verification-Accepted-Alg-Values")).toBe(
       "ML-DSA-44, ML-DSA-65, RS256, ES256, Ed25519",
     );
+    expect(pqcHtml).not.toContain('http-equiv="Email-Verification-Accepted-Alg-Values"');
     expect(pqcHtml.match(/property="og:title"/g)).toHaveLength(1);
     expect(pqcHtml).toContain("Email-Verification-Accepted-Alg-Values: ML-DSA-44, ML-DSA-65, RS256, ES256, Ed25519");
-    expect(pqcHtml).toContain('<a href="/made/email-verification/">Classic relying party demo</a>');
+    expect(pqcHtml).toContain('<a href="/made/email-verification/">Classic (no header)</a>');
     expect(pqcHtml).toContain('<a href="/made/email-verification/address/">Multi-field test form</a>');
 
     const missingPqcNonceHtml = await container.renderToString(PqcEmailVerificationPage, {
@@ -226,8 +233,113 @@ describe("EVP relying party & provider SSR pages", () => {
     expect(providerHtml).toContain("Ed25519");
     expect(providerHtml).toContain('<a href="/made/email-verification/">Classic demo (no header)</a>');
     expect(providerHtml).toContain('<a href="/made/email-verification/pqc/">');
+    expect(providerHtml).toContain('<a href="/made/email-verification/meta/">');
     expect(providerHtml).not.toContain("/made/email-verification/address/");
     expect(providerHtml).toContain('rel="noopener noreferrer"');
+  });
+
+  it("renders all dynamic EVP test variants with exact header, <head> <meta>, input markup, and nonce cookies", async () => {
+    const container = await AstroContainer.create({ astroConfig: { site: TEST_SITE } });
+
+    const cases = [
+      {
+        slug: "meta",
+        expectedHeader: null,
+        expectedMeta:
+          '<meta http-equiv="Email-Verification-Accepted-Alg-Values" content="ML-DSA-44, ML-DSA-65, RS256, ES256, Ed25519">',
+        expectedCookie: "evp_rp_meta_nonce=",
+        expectBooleanHidden: false,
+      },
+      {
+        slug: "meta-override",
+        expectedHeader: "RS256, ES256, Ed25519",
+        expectedMeta: '<meta http-equiv="Email-Verification-Accepted-Alg-Values" content="ML-DSA-44, ML-DSA-65">',
+        expectedCookie: "evp_rp_meta_override_nonce=",
+        expectBooleanHidden: false,
+      },
+      {
+        slug: "mldsa-only",
+        expectedHeader: "ML-DSA-44, ML-DSA-65",
+        expectedMeta: null,
+        expectedCookie: "evp_rp_mldsa_only_nonce=",
+        expectBooleanHidden: false,
+      },
+      {
+        slug: "classical",
+        expectedHeader: "RS256, ES256, Ed25519",
+        expectedMeta: null,
+        expectedCookie: "evp_rp_classical_nonce=",
+        expectBooleanHidden: false,
+      },
+      {
+        slug: "hidden-attr",
+        expectedHeader: "ML-DSA-44, ML-DSA-65, RS256, ES256, Ed25519",
+        expectedMeta: null,
+        expectedCookie: "evp_rp_hidden_attr_nonce=",
+        expectBooleanHidden: true,
+      },
+      {
+        slug: "fail-closed",
+        expectedHeader: "ML-DSA-44, ML-DSA-65, RS256, ES256, Ed25519",
+        expectedMeta: '<meta http-equiv="Email-Verification-Accepted-Alg-Values" content>',
+        expectedCookie: "evp_rp_fail_closed_nonce=",
+        expectBooleanHidden: false,
+      },
+    ] as const;
+
+    for (const tc of cases) {
+      const url = `${TEST_SITE}/made/email-verification/${tc.slug}/`;
+      const res = await container.renderToResponse(VariantEmailVerificationPage, {
+        request: new Request(url),
+        params: { variant: tc.slug },
+        partial: false,
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("Email-Verification-Accepted-Alg-Values")).toBe(tc.expectedHeader);
+
+      const cookies = getAstroSetCookies(res).join("; ");
+      expect(cookies).toContain(tc.expectedCookie);
+      expect(cookies).toContain(`Path=/made/email-verification/${tc.slug}/`);
+
+      const html = await res.text();
+      const headEnd = html.indexOf("</head>");
+      expect(headEnd).toBeGreaterThan(-1);
+      const headHtml = html.slice(0, headEnd);
+
+      if (tc.expectedMeta === null) {
+        expect(headHtml).not.toContain('http-equiv="Email-Verification-Accepted-Alg-Values"');
+      } else {
+        expect(headHtml).toContain(tc.expectedMeta);
+      }
+
+      if (tc.expectBooleanHidden) {
+        expect(html).toContain('type="text" hidden name="token"');
+        expect(html).not.toContain('type="hidden" name="token"');
+      } else {
+        expect(html).toContain('type="hidden" name="token"');
+      }
+
+      expect(html).toContain(`href="/made/email-verification/${tc.slug}/" aria-current="page"`);
+    }
+
+    // Fail-closed POST with no token shows informational expected-behavior banner
+    const failClosedPost = await container.renderToString(VariantEmailVerificationPage, {
+      request: buildPostRequest(`${TEST_SITE}/made/email-verification/fail-closed/`, { email: SUBMITTED_EMAIL }),
+      params: { variant: "fail-closed" },
+      partial: false,
+    });
+    expect(failClosedPost).toContain("No token attached (expected fail-closed behavior).");
+
+    // Unknown or non-dynamic slugs return 404 cleanly
+    for (const unknownSlug of ["nonexistent", "classic", "pqc"]) {
+      const notFoundRes = await container.renderToResponse(VariantEmailVerificationPage, {
+        request: new Request(`${TEST_SITE}/made/email-verification/${unknownSlug}/`),
+        params: { variant: unknownSlug },
+        partial: false,
+      });
+      expect(notFoundRes.status).toBe(404);
+    }
   });
 
   it("returns 400 cleanly on non-form POSTs and enforces Origin fallback CSRF + matching cookie delete on email-provider", async () => {
