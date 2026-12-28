@@ -331,17 +331,17 @@ const ACTIVE_TRAILS_FRAG = /* glsl */ `
   void main() {
     if (vAlpha <= 0.015) discard;
 
-    // Authentic 16-bit SNES / Mega Drive pixel-stitched trail:
-    // Crisp dark edge outline + stepped pixel dashes so lines feel retro 16-bit, never glossy vector!
-    float stitch = mod(floor(vDist * 1.45), 3.0);
-    if (vIsTrans < 0.5 && stitch > 1.5) discard;
+    // Clean 16-bit SNES pixel-stitched active trail:
+    // Stage-tinted deep rim (never muddy black overlap!) + crisp stepped rhythm so crossovers read vividly!
+    float stitch = mod(floor(vDist * 1.15), 4.0);
+    if (vIsTrans < 0.5 && stitch > 2.4) discard;
 
     float edge = abs(vAcross);
-    bool isBorder = edge > 0.58;
-    // Slight 16-bit two-tone pixel shimmer along crossovers
-    float boost = (vIsTrans > 0.5 && stitch < 0.5) ? 1.18 : 1.0;
-    vec3 col = isBorder ? uBorderColor : min(vec3(1.0), vColor * boost);
-    float a = isBorder ? vAlpha * 0.72 : vAlpha;
+    bool isBorder = edge > 0.64;
+    vec3 rimCol = mix(vColor * 0.45, uBorderColor, 0.35);
+    float boost = (vIsTrans > 0.5 && stitch < 0.8) ? 1.16 : 1.0;
+    vec3 col = isBorder ? rimCol : min(vec3(1.0), vColor * boost);
+    float a = isBorder ? vAlpha * 0.78 : vAlpha;
 
     gl_FragColor = vec4(col, a);
     #include <colorspace_fragment>

@@ -169,28 +169,28 @@ function makePlateSprite(
     const cw = canvas.width - 3;
     const ch = canvas.height - 3;
 
-    // 16-bit pixel drop shadow
+    // Crisp 2-px offset pixel drop shadow
     ctx.fillStyle = shadowColor;
-    ctx.fillRect(4, 4, cw - 2, ch - 2);
+    ctx.fillRect(3, 3, cw - 1, ch - 1);
 
-    // Notched 16-bit dialog box body
+    // Clean notched 16-bit dialog box body
     ctx.fillStyle = bgColor;
     ctx.fillRect(2, 0, cw - 4, ch);
     ctx.fillRect(0, 2, cw, ch - 4);
 
-    // Outer 2-px pixel frame with notched corners
+    // Crisp 2-px pixel frame with notched corners
     ctx.fillStyle = borderColor;
-    ctx.fillRect(2, 0, cw - 4, 3);
-    ctx.fillRect(2, ch - 3, cw - 4, 3);
-    ctx.fillRect(0, 2, 3, ch - 4);
-    ctx.fillRect(cw - 3, 2, 3, ch - 4);
+    ctx.fillRect(2, 0, cw - 4, 2);
+    ctx.fillRect(2, ch - 2, cw - 4, 2);
+    ctx.fillRect(0, 2, 2, ch - 4);
+    ctx.fillRect(cw - 2, 2, 2, ch - 4);
 
-    // Inner 16-bit bevel rim
+    // Subtle 1-px inner bevel rim
     ctx.fillStyle = innerColor;
-    ctx.fillRect(4, 3, cw - 8, 2);
-    ctx.fillRect(4, ch - 5, cw - 8, 2);
-    ctx.fillRect(3, 4, 2, ch - 8);
-    ctx.fillRect(cw - 5, 4, 2, ch - 8);
+    ctx.fillRect(3, 2, cw - 6, 1);
+    ctx.fillRect(3, ch - 3, cw - 6, 1);
+    ctx.fillRect(2, 3, 1, ch - 6);
+    ctx.fillRect(cw - 3, 3, 1, ch - 6);
 
     if (leftSwatchColor) {
       ctx.fillStyle = leftSwatchColor;
@@ -606,6 +606,21 @@ export class VoxelTransitScene {
     }
   }
 
+  private findMilestonePlatePos(
+    anchor: { x: number; z: number },
+    placed: readonly { x: number; z: number }[],
+  ): { x: number; z: number; tier: number } {
+    const liftTiers = [5.8, 14.6, 23.4, 32.2, 41.0];
+    for (let t = 0; t < liftTiers.length; t++) {
+      const candZ = anchor.z - liftTiers[t];
+      const collides = placed.some((p) => Math.abs(anchor.x - p.x) < 13.6 && Math.abs(candZ - p.z) < 6.8);
+      if (!collides || t === liftTiers.length - 1) {
+        return { x: anchor.x, z: candZ, tier: t };
+      }
+    }
+    return { x: anchor.x, z: anchor.z - liftTiers[0], tier: 0 };
+  }
+
   private rebuildLabels(): void {
     disposeGroup(this.labelGroup);
     if (!this.layout) return;
@@ -635,12 +650,10 @@ export class VoxelTransitScene {
     // 2. Milestone plates lifted cleanly along -Z (strictly left-to-right chronological, zero radial spoke convergence!)
     let expressMarked = false;
     const placedPlates: { x: number; z: number }[] = [];
-    const liftTiers = [5.8, 14.6, 23.4, 32.2, 41.0];
 
     for (let i = 0; i < this.layout.stations.length; i++) {
       const st = this.layout.stations[i];
-      const isExpressZone = st.milestone.cadenceDays <= 16 && i > 0;
-      const isExpressStart = !expressMarked && isExpressZone;
+      const isExpressStart = !expressMarked && st.milestone.cadenceDays <= 16 && i > 0;
       if (isExpressStart) expressMarked = true;
 
       const border = isExpressStart ? pal.expressAccent : pal.ink;
@@ -659,28 +672,15 @@ export class VoxelTransitScene {
       );
 
       const anchor = coursePoint(st.u, STAGE_Z.incubating - 2.2);
-      let px = anchor.x;
-      let pz = anchor.z - liftTiers[0];
-      let chosenTier = 0;
-      for (let t = 0; t < liftTiers.length; t++) {
-        const candZ = anchor.z - liftTiers[t];
-        const collides = placedPlates.some((p) => Math.abs(anchor.x - p.x) < 13.6 && Math.abs(candZ - p.z) < 6.8);
-        if (!collides || t === liftTiers.length - 1) {
-          px = anchor.x;
-          pz = candZ;
-          chosenTier = t;
-          break;
-        }
-      }
-      placedPlates.push({ x: px, z: pz });
-      plate.position.set(px, 1.5, pz);
+      const pos = this.findMilestonePlatePos(anchor, placedPlates);
+      placedPlates.push({ x: pos.x, z: pos.z });
+      plate.position.set(pos.x, 1.5, pos.z);
       this.labelGroup.add(plate);
 
-      // Clean parallel vertical stem when a milestone steps up to tier 1 or 2
-      if (chosenTier > 0) {
+      if (pos.tier > 0) {
         const lineGeom = new THREE.BufferGeometry().setFromPoints([
           new THREE.Vector3(anchor.x, 0.25, anchor.z),
-          new THREE.Vector3(px, 0.25, pz + 2.2),
+          new THREE.Vector3(pos.x, 0.25, pos.z + 2.2),
         ]);
         const lineMat = new THREE.LineBasicMaterial({
           color: isExpressStart ? 0xdc2626 : pal.inkHex,
@@ -690,7 +690,6 @@ export class VoxelTransitScene {
         this.labelGroup.add(new THREE.Line(lineGeom, lineMat));
       }
 
-      // Compact shipped feature stack count tag neatly along the foreground normal of each Milestone pile
       const countPlate = makePlateSprite(
         String(st.shippedFeatures.length),
         null,

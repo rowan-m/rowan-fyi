@@ -776,53 +776,95 @@ export function createSpotlightCursorTexture(): THREE.CanvasTexture {
 
 /* ==================== AUTHENTIC 16-BIT STEPPED SNES HORIZON SKY & PIXEL CLOUDS ==================== */
 
-interface HorizonPeak {
-  cx: number;
-  baseY: number;
-  halfW: number;
-  h: number;
+interface HorizonBandPalette {
+  rim: string;
   light: string;
   shade: string;
   cap?: string;
   capShade?: string;
-  mesa?: boolean;
 }
 
-function drawPixelMountain(ctx: CanvasRenderingContext2D, p: HorizonPeak, ink: string): void {
-  const topY = p.baseY - p.h;
-  const flatHalf = p.mesa ? Math.floor(p.halfW * 0.42) : 1;
-  const capRows = p.cap ? Math.floor(p.h * 0.34) : 0;
-
-  for (let row = 0; row <= p.h; row++) {
-    const frac = row / Math.max(1, p.h);
-    const hw = Math.max(flatHalf, Math.round(flatHalf + (p.halfW - flatHalf) * frac));
-    const y = topY + row;
-    const xL = p.cx - hw;
-    const xR = p.cx + hw;
-    // Slight ridge line splitting sunlit left face from shaded right face
-    const ridgeX = p.cx + Math.round(Math.sin(frac * 5.2) * 2 - hw * 0.12);
-
-    const isCap = Boolean(p.cap && row < capRows + ((xL + row * 3) & 3) - 1);
-    const colL = isCap && p.cap ? p.cap : p.light;
-    const colR = isCap && p.capShade ? p.capShade : p.shade;
-
-    if (row === 0) {
-      ctx.fillStyle = ink;
-      ctx.fillRect(xL, y, xR - xL + 1, 1);
-      continue;
+function getSeasonalHorizonPalette(x: number, isNight: boolean): HorizonBandPalette {
+  if (isNight) {
+    if (x < 128 || x > 428) {
+      return { rim: "#5b77a3", light: "#384a6e", shade: "#25324d", cap: "#7d9bc7", capShade: "#4f688f" };
     }
-    ctx.fillStyle = colL;
-    ctx.fillRect(xL + 1, y, Math.max(0, ridgeX - xL), 1);
-    ctx.fillStyle = colR;
-    ctx.fillRect(Math.max(xL + 1, ridgeX), y, Math.max(0, xR - Math.max(xL + 1, ridgeX)), 1);
-    // 1-px crisp SNES pixel silhouette outline on left & right slopes
-    ctx.fillStyle = ink;
-    ctx.fillRect(xL, y, 1, 1);
-    ctx.fillRect(xR, y, 1, 1);
+    if (x < 236) return { rim: "#3d6b5e", light: "#284740", shade: "#1b332f" };
+    if (x < 330) return { rim: "#634c5d", light: "#443445", shade: "#2f2333" };
+    return { rim: "#6e4750", light: "#4a2e39", shade: "#331e28" };
+  }
+  if (x < 128 || x > 428) {
+    return { rim: "#6f89a6", light: "#a8c1d8", shade: "#829eb8", cap: "#f6faff", capShade: "#d6e5f2" };
+  }
+  if (x < 236) return { rim: "#548a46", light: "#82bd66", shade: "#649e4f" };
+  if (x < 330) return { rim: "#a87f47", light: "#e0be78", shade: "#c29b57" };
+  return { rim: "#965e39", light: "#d4965b", shade: "#b37442" };
+}
+
+/** Organic rolling foreground height profile across x in [0..511]: alpine peaks -> SMW hills -> desert mesa -> autumn ridges -> frost peak. */
+function foregroundRidgeHeight(x: number): { h: number; slope: number; snowable: boolean } {
+  const evalAt = (px: number): number => {
+    const p = (cx: number, w: number, amp: number, mesa = false): number => {
+      const t = Math.abs(px - cx) / w;
+      if (t >= 1) return 0;
+      const sm = (1 + Math.cos(t * Math.PI)) * 0.5;
+      return mesa ? Math.min(amp * 0.82, sm * amp * 1.45) : sm * amp;
+    };
+    return Math.max(
+      10,
+      p(44, 64, 34),
+      p(102, 54, 26),
+      p(178, 72, 24),
+      p(268, 62, 23, true),
+      p(354, 68, 28),
+      p(424, 56, 22),
+      p(474, 58, 36),
+    );
+  };
+  const h = evalAt(x);
+  const slope = evalAt(x + 2) - evalAt(x - 2);
+  const snowable = (x < 126 || x > 426) && h > 22;
+  return { h: Math.round(h), slope, snowable };
+}
+
+function paintParallaxMountainRange(ctx: CanvasRenderingContext2D, w: number, h: number, isNight: boolean): void {
+  // 1. Soft distant atmospheric SNES mountain silhouette (zero harsh outline!)
+  const farCol = isNight ? "#1e273e" : "#b8d6eb";
+  const farHi = isNight ? "#26324f" : "#cde3f2";
+  for (let x = 0; x < w; x++) {
+    const fh = Math.round(24 + Math.sin(x * 0.028 + 0.6) * 11 + Math.cos(x * 0.067) * 6 + Math.sin(x * 0.013) * 5);
+    const topY = h - fh;
+    ctx.fillStyle = farHi;
+    ctx.fillRect(x, topY, 1, 2);
+    ctx.fillStyle = farCol;
+    ctx.fillRect(x, topY + 2, 1, fh - 2);
+  }
+
+  // 2. Sculpted seasonal foreground hills/peaks/mesas with clean colored rims (no harsh black jagged lines!)
+  for (let x = 0; x < w; x++) {
+    const { h: rh, slope, snowable } = foregroundRidgeHeight(x);
+    const topY = h - rh;
+    const pal = getSeasonalHorizonPalette(x, isNight);
+    const sunlit = slope >= -0.2;
+    const capH = snowable ? Math.max(4, Math.round((rh - 18) * 0.65) + ((x >> 2) & 1)) : 0;
+
+    // Clean 1-px soft colored ridge outline
+    ctx.fillStyle = pal.rim;
+    ctx.fillRect(x, topY, 1, 1);
+
+    if (capH > 0 && pal.cap && pal.capShade) {
+      ctx.fillStyle = sunlit ? pal.cap : pal.capShade;
+      ctx.fillRect(x, topY + 1, 1, capH);
+      ctx.fillStyle = sunlit ? pal.light : pal.shade;
+      ctx.fillRect(x, topY + 1 + capH, 1, Math.max(0, rh - 1 - capH));
+    } else {
+      ctx.fillStyle = sunlit ? pal.light : pal.shade;
+      ctx.fillRect(x, topY + 1, 1, Math.max(0, rh - 1));
+    }
   }
 }
 
-/** Stepped 16-bit SNES sky bands + authentic pixel-art seasonal Mode 7 horizon mountain range (NearestFilter). */
+/** Stepped 16-bit SNES sky bands + layered seasonal Mode 7 parallax horizon range (NearestFilter). */
 export function createSnesSkyTexture(isNight: boolean): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
@@ -832,8 +874,8 @@ export function createSnesSkyTexture(isNight: boolean): THREE.CanvasTexture {
   if (ctx) {
     ctx.imageSmoothingEnabled = false;
     const bands = isNight
-      ? ["#0d111c", "#111626", "#161d31", "#1c253d", "#232e4a", "#2b3856"]
-      : ["#7fb8e8", "#94c6ee", "#abd4f4", "#c4e2f8", "#dceef9", "#eef5f2"];
+      ? ["#0d111c", "#111728", "#161e33", "#1c2640", "#222e4d", "#293758"]
+      : ["#88bee8", "#9bccef", "#b0daf5", "#c7e6f9", "#ddf0fa", "#ebf4f5"];
     const bandH = Math.ceil(canvas.height / bands.length);
     for (let i = 0; i < bands.length; i++) {
       ctx.fillStyle = bands[i];
@@ -864,32 +906,7 @@ export function createSnesSkyTexture(isNight: boolean): THREE.CanvasTexture {
       ctx.fillRect(427, 12, 6, 12);
     }
 
-    // Authentic 16-bit SNES seasonal Mode 7 horizon mountain panorama!
-    const ink = isNight ? "#0d1220" : "#3a4c63";
-    const baseY = 127;
-    const peaks: readonly HorizonPeak[] = isNight
-      ? [
-          { cx: 52, baseY, halfW: 54, h: 42, light: "#3b4c6e", shade: "#27344f", cap: "#7e9ac2", capShade: "#526a8f" },
-          { cx: 118, baseY, halfW: 48, h: 36, light: "#354961", shade: "#233347", cap: "#6f8db5", capShade: "#4a6180" },
-          { cx: 192, baseY, halfW: 60, h: 34, light: "#2c4c45", shade: "#1d3531" },
-          { cx: 266, baseY, halfW: 52, h: 30, light: "#4a3d4c", shade: "#332938", mesa: true },
-          { cx: 342, baseY, halfW: 58, h: 38, light: "#543642", shade: "#39232d" },
-          { cx: 416, baseY, halfW: 50, h: 34, light: "#453954", shade: "#2e263b" },
-          { cx: 472, baseY, halfW: 54, h: 44, light: "#3c4e70", shade: "#283552", cap: "#84a0c9", capShade: "#577096" },
-        ]
-      : [
-          { cx: 52, baseY, halfW: 54, h: 42, light: "#9eb8cf", shade: "#7590ab", cap: "#f8fbff", capShade: "#d4e3f2" },
-          { cx: 118, baseY, halfW: 48, h: 36, light: "#8eb0c7", shade: "#6889a3", cap: "#f0f7ff", capShade: "#c8dced" },
-          { cx: 192, baseY, halfW: 60, h: 34, light: "#7cb565", shade: "#589146" },
-          { cx: 266, baseY, halfW: 52, h: 30, light: "#deb972", shade: "#b88e4b", mesa: true },
-          { cx: 342, baseY, halfW: 58, h: 38, light: "#cf8b53", shade: "#a36336" },
-          { cx: 416, baseY, halfW: 50, h: 34, light: "#bf885a", shade: "#94643f" },
-          { cx: 472, baseY, halfW: 54, h: 44, light: "#9cb6ce", shade: "#728da8", cap: "#f8fbff", capShade: "#d4e3f2" },
-        ];
-
-    for (const pk of peaks) {
-      drawPixelMountain(ctx, pk, ink);
-    }
+    paintParallaxMountainRange(ctx, canvas.width, canvas.height, isNight);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
