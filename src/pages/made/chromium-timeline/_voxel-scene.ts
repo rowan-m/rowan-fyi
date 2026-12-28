@@ -12,6 +12,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { STAGE_LINES, formatShortMon3, parseMs } from "./_data";
 import {
+  CASTLE_FINISH_U,
   MODE7_ORIGIN_X,
   MODE7_ORIGIN_Z,
   MODE7_PLANE_D,
@@ -23,7 +24,7 @@ import {
   createEventAtlasTexture,
   createFeatureAtlasTexture,
   createOverworldPropsAtlasTexture,
-  createPixelCloudTextures,
+  createPixelCloudRingTexture,
   createSailboatTexture,
   createSnesSkyTexture,
   createSpotlightCursorTexture,
@@ -77,6 +78,7 @@ const PICK_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.0);
 
 interface ThemePalette {
   bg: number;
+  skyTop: number;
   ink: string;
   inkHex: number;
   muted: string;
@@ -91,6 +93,7 @@ function getTheme(isNight: boolean): ThemePalette {
   if (isNight) {
     return {
       bg: 0x0f1f38,
+      skyTop: 0x0b101d,
       ink: "#f3eedc",
       inkHex: 0x7e96c4,
       muted: "#9db0d4",
@@ -103,6 +106,7 @@ function getTheme(isNight: boolean): ThemePalette {
   }
   return {
     bg: 0x2a66ad,
+    skyTop: 0x6baee2,
     ink: "#2a2118",
     inkHex: 0x5c4b37,
     muted: "#6b5a45",
@@ -348,13 +352,6 @@ export interface PickResult {
   feature: Feature | null;
 }
 
-interface DriftingCloud {
-  sprite: THREE.Sprite;
-  speed: number;
-  minX: number;
-  maxX: number;
-}
-
 interface DynamicCountBadge {
   station: MilestoneStation;
   sprite: THREE.Sprite;
@@ -382,7 +379,7 @@ export class VoxelTransitScene {
   private readonly cursorTex: THREE.CanvasTexture;
   private readonly dinoAtlas: THREE.Texture;
   private skyTex: THREE.CanvasTexture;
-  private cloudTextures: THREE.CanvasTexture[];
+  private cloudRingTex: THREE.CanvasTexture;
   private sailboatTex: THREE.CanvasTexture;
   private mode7Tex: THREE.CanvasTexture | null = null;
   private floorHandle: Mode7FloorHandle | null = null;
@@ -399,7 +396,7 @@ export class VoxelTransitScene {
   private spotlightCursor: THREE.Sprite | null = null;
   private readonly dinoHandle: GpuDinoBillboardHandle;
 
-  private clouds: DriftingCloud[] = [];
+  private cloudRingMesh: THREE.Mesh | null = null;
   private sailboatSprite: THREE.Sprite | null = null;
   private countBadges: DynamicCountBadge[] = [];
 
@@ -508,7 +505,7 @@ export class VoxelTransitScene {
       this.dirty = true;
     });
     this.skyTex = createSnesSkyTexture(false);
-    this.cloudTextures = createPixelCloudTextures(false);
+    this.cloudRingTex = createPixelCloudRingTexture(false);
     this.sailboatTex = createSailboatTexture(false);
 
     this.weatherHandle = createGpuWeatherMesh(false);
@@ -599,7 +596,7 @@ export class VoxelTransitScene {
   private rebuildCircuitFloor(): void {
     disposeGroup(this.mode7Group);
     disposeGroup(this.horizonGroup);
-    this.clouds = [];
+    this.cloudRingMesh = null;
     this.mode7Tex?.dispose();
     this.mode7Tex = null;
     this.floorHandle = null;
@@ -617,46 +614,65 @@ export class VoxelTransitScene {
     floor.renderOrder = 0;
     this.mode7Group.add(floor);
 
-    // Wide seamless SNES parallax sky & seasonal mountain range sized cleanly to the top horizon band!
-    const skyGeom = new THREE.PlaneGeometry(680, 46);
-    const skyMat = new THREE.MeshBasicMaterial({ map: this.skyTex, fog: false });
-    const skyWall = new THREE.Mesh(skyGeom, skyMat);
-    skyWall.position.set(MODE7_ORIGIN_X, 20, MODE7_ORIGIN_Z - MODE7_PLANE_D * 0.5 + 4);
-    skyWall.renderOrder = 0;
-    this.horizonGroup.add(skyWall);
+    // Wide outer deep-ocean apron below y=0 so panning or orbiting never exposes empty gaps!
+    const apronGeom = new THREE.CircleGeometry(720, 64);
+    apronGeom.rotateX(-Math.PI * 0.5);
+    const apronMat = new THREE.MeshBasicMaterial({ color: pal.bg, fog: false });
+    const apron = new THREE.Mesh(apronGeom, apronMat);
+    apron.position.set(MODE7_ORIGIN_X, -0.35, MODE7_ORIGIN_Z);
+    apron.renderOrder = -1;
+    this.mode7Group.add(apron);
+
+    // Wide 360-degree seamless SNES parallax sky & gentle seasonal mountain panorama wrapping ALL around!
+    const skyRx = 278;
+    const skyRz = 162;
+    const skyGeom = new THREE.CylinderGeometry(skyRx, skyRx, 72, 72, 1, true);
+    const skyMat = new THREE.MeshBasicMaterial({ map: this.skyTex, side: THREE.BackSide, fog: false });
+    const skyRing = new THREE.Mesh(skyGeom, skyMat);
+    skyRing.scale.set(1, 1, skyRz / skyRx);
+    skyRing.position.set(MODE7_ORIGIN_X, 31, MODE7_ORIGIN_Z);
+    skyRing.renderOrder = 0;
+    this.horizonGroup.add(skyRing);
+
+    // Inner BackSide 360-degree drifting pixel-cloud cylinder (automatically culls camera-side hemisphere!)
+    const cloudRx = skyRx - 8;
+    const cloudRz = skyRz - 6;
+    const cloudGeom = new THREE.CylinderGeometry(cloudRx, cloudRx, 42, 72, 1, true);
+    const cloudMat = new THREE.MeshBasicMaterial({
+      map: this.cloudRingTex,
+      side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+    });
+    const cloudRing = new THREE.Mesh(cloudGeom, cloudMat);
+    cloudRing.scale.set(1, 1, cloudRz / cloudRx);
+    cloudRing.position.set(MODE7_ORIGIN_X, 33, MODE7_ORIGIN_Z);
+    cloudRing.renderOrder = 1;
+    this.cloudRingMesh = cloudRing;
+    this.horizonGroup.add(cloudRing);
+
+    // Matching upper sky zenith dome so tilting upward or rotating 360 degrees stays continuous sky!
+    const domeGeom = new THREE.SphereGeometry(620, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.52);
+    const domeMat = new THREE.MeshBasicMaterial({ color: pal.skyTop, side: THREE.BackSide, fog: false });
+    const skyDome = new THREE.Mesh(domeGeom, domeMat);
+    skyDome.position.set(MODE7_ORIGIN_X, -4, MODE7_ORIGIN_Z);
+    skyDome.renderOrder = -2;
+    this.horizonGroup.add(skyDome);
+
     this.horizonGroup.visible = !this.flatMode || this.dinoGameActive;
   }
 
   private rebuildScenery(): void {
     disposeGroup(this.sceneryGroup);
     this.sailboatSprite = null;
-    this.clouds = [];
     if (!this.layout) return;
 
-    // 1. Six gently drifting 16-bit SNES clouds positioned right inside the visible sky band!
-    const cloudSpecs: readonly [number, number, number, number, number, number][] = [
-      [-148, 22, -114, 18, 0, 1.3],
-      [-82, 26, -116, 20, 1, 1.0],
-      [-18, 21, -115, 17, 2, 1.45],
-      [48, 25, -116, 19, 0, 1.1],
-      [112, 22, -114, 18, 1, 1.35],
-      [172, 26, -117, 19, 2, 0.95],
-    ];
-    for (const [cx, cy, cz, cw, variant, speed] of cloudSpecs) {
-      const tex = this.cloudTextures[variant % this.cloudTextures.length];
-      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
-      const spr = new THREE.Sprite(mat);
-      spr.scale.set(cw, cw * 0.5, 1);
-      spr.position.set(cx, cy, cz);
-      this.horizonGroup.add(spr);
-      this.clouds.push({ sprite: spr, speed, minX: -225, maxX: 225 });
-    }
-
-    // 2. Tiny bobbing 16-bit sailboat in the Eastern Sapphire Bay
+    // Tiny bobbing 16-bit sailboat in the Eastern Sapphire Bay
     const boatMat = new THREE.SpriteMaterial({ map: this.sailboatTex, transparent: true });
     const boat = new THREE.Sprite(boatMat);
     boat.scale.set(6.2, 6.2, 1);
-    boat.position.set(126, 2.2, 34);
+    boat.position.set(122, 2.2, 42);
     boat.renderOrder = 4;
     this.sailboatSprite = boat;
     this.sceneryGroup.add(boat);
@@ -932,14 +948,14 @@ export class VoxelTransitScene {
     this.eventAtlas.dispose();
     this.propsAtlas.dispose();
     this.skyTex.dispose();
-    for (const ct of this.cloudTextures) ct.dispose();
+    this.cloudRingTex.dispose();
     this.sailboatTex.dispose();
 
     this.featureAtlas = createFeatureAtlasTexture(isNight);
     this.eventAtlas = createEventAtlasTexture(isNight);
     this.propsAtlas = createOverworldPropsAtlasTexture(isNight);
     this.skyTex = createSnesSkyTexture(isNight);
-    this.cloudTextures = createPixelCloudTextures(isNight);
+    this.cloudRingTex = createPixelCloudRingTexture(isNight);
     this.sailboatTex = createSailboatTexture(isNight);
 
     this.dinoHandle.uniforms.uNightMode.value = isNight ? 1 : 0;
@@ -1034,9 +1050,8 @@ export class VoxelTransitScene {
     if (this.spotlightRibbon) this.spotlightRibbon.uniforms.uTime.value = elapsedSec;
     this.updateSpotlightCursor(elapsedSec);
 
-    for (const c of this.clouds) {
-      c.sprite.position.x += c.speed * dt;
-      if (c.sprite.position.x > c.maxX) c.sprite.position.x = c.minX;
+    if (this.cloudRingMesh) {
+      this.cloudRingTex.offset.x = (this.cloudRingTex.offset.x + dt * 0.006) % 1;
     }
 
     if (this.sailboatSprite) {
@@ -1045,6 +1060,21 @@ export class VoxelTransitScene {
     }
 
     this.dirty = true;
+  }
+
+  private computeAmbientDinoU(playheadDay: number): number {
+    if (!this.layout) return -1;
+    const { startDay, endDay } = this.layout;
+    // Over the final 22 days of the year, Dino smoothly trots past M159 across the finish line into the Castle Plaza!
+    const rampStart = endDay - 22;
+    if (playheadDay <= rampStart) {
+      const dinoDay = Math.max(startDay, playheadDay - DINO_LAG_DAYS);
+      return dayToU(dinoDay, startDay, endDay);
+    }
+    const startU = dayToU(Math.max(startDay, rampStart - DINO_LAG_DAYS), startDay, endDay);
+    const t = Math.max(0, Math.min(1, (playheadDay - rampStart) / 22));
+    const smoothT = t * t * (3 - 2 * t);
+    return startU + (CASTLE_FINISH_U - startU) * smoothT;
   }
 
   updatePlayhead(playheadDay: number, elapsedSec: number, playing: boolean, manualDino?: ManualDinoPose | null): void {
@@ -1076,13 +1106,19 @@ export class VoxelTransitScene {
       this.playheadBeam.position.set(fr.x, 0.1, fr.z);
       this.playheadBeam.rotation.y = -fr.headingRad;
 
-      const dinoDay = manualDino
-        ? Math.max(this.layout.startDay - 26, Math.min(this.layout.endDay + 6, playheadDay))
-        : Math.max(this.layout.startDay, Math.min(this.layout.endDay, playheadDay - DINO_LAG_DAYS));
-      const dinoU = dayToU(dinoDay, this.layout.startDay, this.layout.endDay);
-      // Mini-game runs directly on STAGE_Z.shipped so Dino leaps every 3D brick tower with exact visual alignment!
-      const dinoPt = dinoTrackPoint(dinoU, Boolean(manualDino));
-      const pose = resolveDinoPose(dinoPt.x, dinoPt.z, elapsedSec, playing, this.layout.stations, manualDino);
+      const dinoU = manualDino
+        ? dayToU(
+            Math.max(this.layout.startDay - 26, Math.min(this.layout.endDay + 6, playheadDay)),
+            this.layout.startDay,
+            this.layout.endDay,
+          )
+        : this.computeAmbientDinoU(playheadDay);
+      const arrivedAtCastle = !manualDino && dinoU >= CASTLE_FINISH_U - 0.015;
+      // At Castle Finish, Dino settles inside the stone courtyard standing cleanly on solid ground!
+      const dinoPt = arrivedAtCastle ? coursePoint(dinoU, 4.5) : dinoTrackPoint(dinoU, Boolean(manualDino));
+      const pose = arrivedAtCastle
+        ? { y: 0, frame: 0, squashX: 1, squashY: 1 }
+        : resolveDinoPose(dinoPt.x, dinoPt.z, elapsedSec, playing, this.layout.stations, manualDino);
 
       this.dinoWorldX = dinoPt.x;
       this.dinoWorldY = pose.y;
@@ -1213,7 +1249,7 @@ export class VoxelTransitScene {
     this.cursorTex.dispose();
     this.dinoAtlas.dispose();
     this.skyTex.dispose();
-    for (const ct of this.cloudTextures) ct.dispose();
+    this.cloudRingTex.dispose();
     this.sailboatTex.dispose();
     this.mode7Tex?.dispose();
     disposeGroup(this.mode7Group);

@@ -13,7 +13,6 @@
  */
 
 import * as THREE from "three";
-import { STAGE_LINES } from "./_data";
 import {
   CURVE_AMP1,
   CURVE_AMP2,
@@ -26,13 +25,12 @@ import {
   HALF_SPAN_X,
   RIVER_CROSS_U,
   STAGE_Z,
-  TRUNK_DISPLAY_ORDER,
   courseFrame,
+  coursePoint,
   getSeasonAtU,
   type SeasonKey,
   type TransitWorldLayout,
 } from "./_transit-layout";
-import type { StageKey } from "./_types";
 
 /** Large full-bleed world plane so surrounding ocean extends cleanly beyond every frustum edge! */
 export const MODE7_PLANE_W = 460;
@@ -107,10 +105,13 @@ function setPixelSafe(buf: Uint32Array, px: number, py: number, col: number): vo
 
 /* ==================== FAST 2-LEVEL COURSE LUT FOR RAZOR-CLEAN GRAND PRIX ROAD SDF ==================== */
 
-const LUT_N = 280;
+const LUT_N = 300;
 const LUT_U0 = -1.06;
-const LUT_U1 = 1.06;
+const LUT_U1 = 1.18;
 const LUT_DU = (LUT_U1 - LUT_U0) / LUT_N;
+
+/** Normalized course parameter where the Castle Finish Plaza sits & Dino concludes the year. */
+export const CASTLE_FINISH_U = 1.095;
 
 interface CourseLut {
   x: Float32Array;
@@ -148,7 +149,7 @@ interface CourseProjection {
 }
 
 function projectOntoCourse(lut: CourseLut, wx: number, wz: number): CourseProjection | null {
-  if (wx < -135 || wx > 135) return null;
+  if (wx < -138 || wx > 154) return null;
   const guess = Math.round((wx / HALF_SPAN_X - LUT_U0) / LUT_DU);
   const clampedGuess = Math.max(0, Math.min(LUT_N, guess));
   if (Math.abs(wz - lut.z[clampedGuess]) > 36) return null;
@@ -249,6 +250,8 @@ interface OverworldPalette {
   kerbRed: number;
   kerbCream: number;
   laneDivider: number;
+  checkDark: number;
+  checkLight: number;
   plankA: number;
   plankB: number;
   plankSeam: number;
@@ -270,18 +273,11 @@ interface OverworldPalette {
   escarpmentMid: number;
   escarpmentDark: number;
   biomes: Record<SeasonKey, BiomePalette>;
-  stageStripe: Record<StageKey, number>;
 }
 
 function getOverworldPalette(isNight: boolean): OverworldPalette {
-  const stageStripe = {} as Record<StageKey, number>;
-  for (const k of TRUNK_DISPLAY_ORDER) {
-    // Always use bright legible stage stripes against the dark Grand Prix asphalt!
-    stageStripe[k] = packRgba(STAGE_LINES[k].hexNight);
-  }
-
   if (isNight) {
-    // Jewel-toned SNES Dark World / Starlight Overworld palette
+    // Jewel-toned SNES Dark World with mid-slate roadbed so colored feature trails read vividly!
     return {
       ink: packRgba(0x0b101d),
       softInk: packRgba(0x161f33),
@@ -291,31 +287,33 @@ function getOverworldPalette(isNight: boolean): OverworldPalette {
       waterShallow: packRgba(0x29597d, ALPHA_OCEAN),
       waterFoam: packRgba(0x7bc4de, ALPHA_OCEAN),
       waterBridgeShadow: packRgba(0x0b1829, ALPHA_RIVER),
-      waterfallWhite: packRgba(0x9ee0f2, ALPHA_WATERFALL),
+      waterfallWhite: packRgba(0xb8ecfa, ALPHA_WATERFALL),
       shoreSand: packRgba(0x3a3752),
       shoreRim: packRgba(0x28263d),
       dirtPath: packRgba(0x4b4052),
       dirtPathEdge: packRgba(0x332b3b),
-      highwayAsphalt: packRgba(0x181e2d),
-      highwayAsphaltAlt: packRgba(0x1d2436),
-      highwayShippedLane: packRgba(0x142e24),
+      highwayAsphalt: packRgba(0x354059),
+      highwayAsphaltAlt: packRgba(0x2d374e),
+      highwayShippedLane: packRgba(0x24423b),
       highwayVergeShadow: packRgba(0x0c101a),
       kerbRed: packRgba(0xd94848),
       kerbCream: packRgba(0xcbd5e1),
-      laneDivider: packRgba(0x36425e),
+      laneDivider: packRgba(0x526182),
+      checkDark: packRgba(0x141926),
+      checkLight: packRgba(0xd8e0ee),
       plankA: packRgba(0x6e4a2f),
       plankB: packRgba(0x5b3c25),
       plankSeam: packRgba(0x26170d),
       railTop: packRgba(0xa6794d),
       castleWallLight: packRgba(0x636f8c),
       castleWallDark: packRgba(0x3c455e),
-      castleFloorA: packRgba(0x31394f),
-      castleFloorB: packRgba(0x283042),
+      castleFloorA: packRgba(0x3a435c),
+      castleFloorB: packRgba(0x30384f),
       castleShadow: packRgba(0x171c2b),
-      milestoneTick: packRgba(0x4a5b7a),
+      milestoneTick: packRgba(0x5d6e91),
       expressTick: packRgba(0xf87171),
-      padFill: packRgba(0x1b4733),
-      padHi: packRgba(0x2a694c),
+      padFill: packRgba(0x21573f),
+      padHi: packRgba(0x307858),
       padBorder: packRgba(0x4ade80),
       dinoDash: packRgba(0x94a3b8),
       snowEdgeRim: packRgba(0x547099),
@@ -373,11 +371,10 @@ function getOverworldPalette(isNight: boolean): OverworldPalette {
           cliffDark: packRgba(0x21111c),
         },
       },
-      stageStripe,
     };
   }
 
-  // Rich SNES Light World (deeper Link to the Past terrain + dark Grand Prix highway so vehicles pop 10x!)
+  // Rich SNES Light World + bright neutral stone-tarmac circuit so colored feature trails pop with zero interference!
   return {
     ink: packRgba(0x1f283b),
     softInk: packRgba(0x384863),
@@ -387,33 +384,35 @@ function getOverworldPalette(isNight: boolean): OverworldPalette {
     waterShallow: packRgba(0x6eb6ea, ALPHA_OCEAN),
     waterFoam: packRgba(0xe6f7ff, ALPHA_OCEAN),
     waterBridgeShadow: packRgba(0x225185, ALPHA_RIVER),
-    waterfallWhite: packRgba(0xf2fbff, ALPHA_WATERFALL),
+    waterfallWhite: packRgba(0xf5fcff, ALPHA_WATERFALL),
     shoreSand: packRgba(0xe8d095),
     shoreRim: packRgba(0xbfa367),
     dirtPath: packRgba(0xd4b67c),
     dirtPathEdge: packRgba(0xa68752),
-    highwayAsphalt: packRgba(0x394154),
-    highwayAsphaltAlt: packRgba(0x414a5e),
-    highwayShippedLane: packRgba(0x244a37),
-    highwayVergeShadow: packRgba(0x262d3b),
+    highwayAsphalt: packRgba(0xd4dae2),
+    highwayAsphaltAlt: packRgba(0xc8d0da),
+    highwayShippedLane: packRgba(0xc2dbc9),
+    highwayVergeShadow: packRgba(0x525c6e),
     kerbRed: packRgba(0xd93838),
     kerbCream: packRgba(0xf7f1e1),
-    laneDivider: packRgba(0x5b6782),
+    laneDivider: packRgba(0x9ca7b8),
+    checkDark: packRgba(0x232b3a),
+    checkLight: packRgba(0xf7f4eb),
     plankA: packRgba(0xc48649),
     plankB: packRgba(0xa86e37),
     plankSeam: packRgba(0x57341a),
     railTop: packRgba(0xeabf82),
-    castleWallLight: packRgba(0xd5dde8),
+    castleWallLight: packRgba(0xd8e0eb),
     castleWallDark: packRgba(0x8e9cb0),
-    castleFloorA: packRgba(0xc4cddb),
-    castleFloorB: packRgba(0xb6c1d1),
+    castleFloorA: packRgba(0xc9d2df),
+    castleFloorB: packRgba(0xbcc6d6),
     castleShadow: packRgba(0x8491a6),
-    milestoneTick: packRgba(0x6a7894),
-    expressTick: packRgba(0xf87171),
-    padFill: packRgba(0x276143),
-    padHi: packRgba(0x348259),
-    padBorder: packRgba(0x4ade80),
-    dinoDash: packRgba(0xdbe4f0),
+    milestoneTick: packRgba(0x8f9cb0),
+    expressTick: packRgba(0xd93838),
+    padFill: packRgba(0x88ba98),
+    padHi: packRgba(0xa9d4b7),
+    padBorder: packRgba(0x1d6b3c),
+    dinoDash: packRgba(0x66748a),
     snowEdgeRim: packRgba(0x8ca9c9),
     snowEdgeShadow: packRgba(0x526e8f),
     escarpmentLight: packRgba(0xc28953),
@@ -469,7 +468,6 @@ function getOverworldPalette(isNight: boolean): OverworldPalette {
         cliffDark: packRgba(0x633c20),
       },
     },
-    stageStripe,
   };
 }
 
@@ -485,38 +483,46 @@ function islandCoastSignedDist(wx: number, wz: number): number {
   const nx = (wx + 3) / rx;
   const nz = (wz - 1) / rz;
   const r = Math.hypot(nx, nz);
-  // Organic bays, coves, and headlands around the island perimeter
   const ang = Math.atan2(nz, nx);
   const cove =
     Math.sin(ang * 3 + 0.4) * 0.055 +
     Math.cos(ang * 5 - 1.1) * 0.032 +
     Math.sin(wx * 0.065) * 0.022 +
     Math.cos(wz * 0.08) * 0.02;
-  // Carve out the iconic Eastern Sapphire Bay in the SE corner!
-  const seBay = Math.max(0, (wx - 74) * 0.0055 + (wz - 18) * 0.0082 - 0.14);
-  return (r + cove + seBay - 1.0) * 78;
+  // Carve out Eastern Sapphire Bay in the SE corner, while extending a solid rocky peninsula for the NE Castle Plaza!
+  const seBay = Math.max(0, (wx - 78) * 0.0052 + (wz - 24) * 0.0085 - 0.16);
+  const mainIsland = (r + cove + seBay - 1.0) * 78;
+  // Castle headland guarantees the track-aligned Finish Plaza and all 5 castle turrets sit solidly on dry land!
+  const castlePeninsula = (Math.hypot((wx - 122) / 30, (wz + 22) / 34) - 1.0) * 30;
+  return Math.min(mainIsland, castlePeninsula);
 }
 
 function riverCenterX(wz: number): number {
   const cross = courseFrame(RIVER_CROSS_U);
   const dz = wz - cross.z;
-  return cross.x - dz * 0.48 + Math.sin(wz * 0.082) * 3.8;
+  return cross.x - dz * 0.46 + Math.sin(wz * 0.075) * 3.6;
 }
 
 function riverSignedDist(wx: number, wz: number): number {
-  if (wz > 36 || wz < -74) return 99;
+  if (wz < -76 || wz > 78) return 99;
   const rx = riverCenterX(wz);
-  const halfW = wz < -24 ? 3.1 : 3.8;
-  return Math.abs(wx - rx) - halfW;
+  const northRidgeZ = -53.5 + Math.sin(rx * 0.045) * 4.2 + Math.cos(rx * 0.095 + 1.1) * 2.0;
+  const dzPool = wz - (northRidgeZ + 6.4);
+  // Natural widened plunge pool right at the foot of the northern cliff waterfall!
+  const plungePool = Math.hypot((wx - rx) / 6.2, dzPool / 3.4) - 1;
+  // Gentle widening estuary where the river meets the southern ocean
+  const estuary = wz > 42 ? (wz - 42) * 0.1 : 0;
+  const halfW = (wz < -24 ? 3.2 : 3.9) + estuary;
+  return Math.min(Math.abs(wx - rx) - halfW, plungePool * 4.2);
 }
 
+/** Small, natural crescent-shaped meadow spring pond (replaces oversized twin-bulb lake). */
 function mirrorLakeSignedDist(wx: number, wz: number): number {
-  const d1 = (Math.hypot((wx + 54) / 22.5, (wz - 37) / 13.5) - 1) * 15;
-  const d2 = (Math.hypot((wx + 37) / 14.5, (wz - 45) / 10.5) - 1) * 11.5;
-  const lake = Math.min(d1, d2) + Math.sin(wx * 0.22 + wz * 0.16) * 1.1;
-  const isl = Math.hypot((wx + 55) / 5.5, (wz - 37) / 3.9) - 1;
-  if (isl < 0) return Math.max(lake, -isl * 4.5);
-  return lake;
+  const dx = wx + 58;
+  const dz = wz - 42;
+  const ang = Math.atan2(dz, dx);
+  const organic = 1 + Math.sin(ang * 3 + 0.9) * 0.14 + Math.cos(ang * 2 - 0.5) * 0.1;
+  return (Math.hypot(dx / (12.0 * organic), dz / (7.2 * organic)) - 1) * 9.0;
 }
 
 /** Signed distance to any water body (negative = water). */
@@ -583,38 +589,36 @@ function isStartVillagePath(wx: number, wz: number): "none" | "edge" | "fill" {
   return "none";
 }
 
-function sampleCitadelFortress(wx: number, wz: number, px: number, py: number, pal: OverworldPalette): number | null {
-  const x0 = 109;
-  const x1 = 131;
-  const z0 = -43;
-  const z1 = -16;
-  if (wx >= x0 + 1.5 && wx <= x1 + 1.8 && wz >= z0 + 1.5 && wz <= z1 + 1.8 && (wx > x1 || wz > z1)) {
-    return pal.castleShadow;
-  }
-  if (wx < x0 || wx > x1 || wz < z0 || wz > z1) return null;
-
-  const dx = Math.min(wx - x0, x1 - wx);
-  const dz = Math.min(wz - z0, z1 - wz);
-  const wallT = 2.0;
-
-  const isGateOpening = wx < x0 + wallT && wz > -33.5 && wz < -25.5;
-  if (!isGateOpening && (dx < wallT || dz < wallT)) {
-    if (dx < 0.35 || dz < 0.35) return pal.ink;
-    return (((px >> 2) + (py >> 2)) & 1) === 0 ? pal.castleWallLight : pal.castleWallDark;
-  }
-  if (wz < z0 + wallT + 1.4 || (!isGateOpening && wx < x0 + wallT + 1.2)) {
-    return pal.castleShadow;
-  }
-  const fx = px % 11;
-  const fy = py % 11;
-  if (fx === 0 || fy === 0) return pal.castleWallDark;
-  return ((Math.floor(px / 11) + Math.floor(py / 11)) & 1) === 0 ? pal.castleFloorA : pal.castleFloorB;
-}
-
 /* ==================== PIXEL SAMPLERS ==================== */
 
 function setAlpha(rgba: number, alpha: number): number {
   return (rgba & 0x00ffffff) | ((alpha & 0xff) << 24);
+}
+
+function sampleWaterfallPixel(
+  dzCliff: number,
+  waterDist: number,
+  px: number,
+  py: number,
+  pal: OverworldPalette,
+): number {
+  // Dark rocky cliff edges hugging the waterfall banks
+  if (waterDist > -0.75) return pal.ink;
+  // Foaming white lip where the upper river spills over the northern cliff
+  if (dzCliff < 0.75) {
+    return setAlpha((px & 3) !== 0 ? pal.waterfallWhite : pal.waterFoam, ALPHA_WATERFALL);
+  }
+  // Pure vertical falling waterfall columns (zero crosshatch lattice!)
+  if (dzCliff <= 5.0) {
+    const colMod = px & 3;
+    if (colMod === 0) return setAlpha(pal.waterfallWhite, ALPHA_WATERFALL);
+    if (colMod === 1) return setAlpha(pal.waterFoam, ALPHA_WATERFALL);
+    if (colMod === 2) return setAlpha(pal.waterShallow, ALPHA_WATERFALL);
+    return setAlpha(pal.waterMid, ALPHA_WATERFALL);
+  }
+  // Bubbling splash mist basin right at the foot of the falls
+  const spray = ((px * 5 + py * 3) & 7) < 3 || dzCliff < 6.1;
+  return setAlpha(spray ? pal.waterfallWhite : pal.waterShallow, ALPHA_WATERFALL);
 }
 
 function sampleWaterPixel(
@@ -627,9 +631,9 @@ function sampleWaterPixel(
 ): number {
   const isRiver = riverSignedDist(wx, wz) < 0;
   const northRidgeZ = -53.5 + Math.sin(wx * 0.045) * 4.2 + Math.cos(wx * 0.095 + 1.1) * 2.0;
-  if (isRiver && wz >= northRidgeZ - 0.8 && wz <= northRidgeZ + 5.6) {
-    const col = wz > northRidgeZ + 4.4 ? pal.waterfallWhite : pal.waterShallow;
-    return setAlpha((px & 3) === 1 || ((px + py) & 5) === 0 ? pal.waterfallWhite : col, ALPHA_WATERFALL);
+  const dzCliff = wz - northRidgeZ;
+  if (isRiver && dzCliff >= -0.7 && dzCliff <= 7.8) {
+    return sampleWaterfallPixel(dzCliff, waterDist, px, py, pal);
   }
 
   const waterAlpha = isRiver ? ALPHA_RIVER : ALPHA_OCEAN;
@@ -748,11 +752,6 @@ function sampleBridgeHighwayPixel(d: number, s: number, pal: OverworldPalette): 
   if (d < minD || d > maxD) return pal.waterBridgeShadow;
   if (d < minD + 0.35 || d > maxD - 0.35) return pal.ink;
   if (d < minD + 0.72 || d > maxD - 0.72) return pal.railTop;
-
-  // Stage-colored inlaid wood runner stripes across the grand timber bridge!
-  for (const stage of TRUNK_DISPLAY_ORDER) {
-    if (Math.abs(d - STAGE_Z[stage]) < 0.24) return pal.stageStripe[stage];
-  }
   if ((s / 1.25) % 1 < 0.16) return pal.plankSeam;
   return (Math.floor(s / 1.25) & 1) === 0 ? pal.plankA : pal.plankB;
 }
@@ -778,35 +777,66 @@ function sampleMilestoneTickPixel(
 
 const LANE_DIVIDERS = [-12.1, -6.3, -0.5, 5.3, 11.7] as const;
 
+/** Neutral dashed lane dividers ONLY — zero colored centerlines competing with real feature trails! */
 function sampleHighwayMarkings(d: number, s: number, pal: OverworldPalette): number | null {
-  for (const stage of TRUNK_DISPLAY_ORDER) {
-    if (Math.abs(d - STAGE_Z[stage]) >= 0.24) continue;
-    if (stage === "origin_trial" && Math.floor(s / 2.2) % 2 === 1) break;
-    if (stage === "incubating" && Math.floor(s / 3.0) % 3 === 2) break;
-    return pal.stageStripe[stage];
-  }
   for (const divD of LANE_DIVIDERS) {
-    if (Math.abs(d - divD) < 0.16 && Math.floor(s / 2.4) % 2 === 0) {
+    if (Math.abs(d - divD) < 0.17 && Math.floor(s / 2.6) % 2 === 0) {
       return pal.laneDivider;
     }
   }
   return null;
 }
 
+/** Track-aligned stone Castle Finish Plaza meeting the eastern end of the circuit with zero gap! */
+function sampleFinishPlazaPixel(proj: CourseProjection, px: number, py: number, pal: OverworldPalette): number | null {
+  const minD = STAGE_Z.incubating - 3.0;
+  const maxD = STAGE_Z.shipped + 3.2;
+  if (proj.u < 1.02 || proj.u > 1.17 || proj.d < minD || proj.d > maxD) return null;
+
+  // Crisp checkered finish strip right where the tarmac enters the Castle Plaza!
+  if (proj.u < 1.045 && proj.d >= STAGE_Z.incubating - 1.8 && proj.d <= STAGE_Z.shipped + 2.0) {
+    const cx = Math.floor((proj.u - 1.02) * 140);
+    const cy = Math.floor((proj.d + 20) / 1.35);
+    return ((cx + cy) & 1) === 0 ? pal.checkLight : pal.checkDark;
+  }
+
+  // Stone battlements framing the north, south, and back east walls (completely open on the west track entry!)
+  const wallN = proj.d < minD + 1.8;
+  const wallS = proj.d > maxD - 1.8;
+  const wallE = proj.u > 1.148;
+  if (wallN || wallS || wallE) {
+    if (proj.d < minD + 0.35 || proj.d > maxD - 0.35 || proj.u > 1.166) return pal.ink;
+    return (((px >> 2) + (py >> 2)) & 1) === 0 ? pal.castleWallLight : pal.castleWallDark;
+  }
+
+  // Subtle inner cast shadow along the north battlement
+  if (proj.d < minD + 3.0) return pal.castleShadow;
+
+  const tx = Math.floor(proj.s / 2.6);
+  const ty = Math.floor((proj.d + 30) / 2.6);
+  const seam = (proj.s / 2.6) % 1 < 0.08 || ((proj.d + 30) / 2.6) % 1 < 0.08;
+  if (seam) return pal.castleWallDark;
+  return ((tx + ty) & 1) === 0 ? pal.castleFloorA : pal.castleFloorB;
+}
+
 /**
- * Unified High-Contrast Dark SNES Grand Prix Highway SDF:
- *  - Red-and-cream Mario Kart outer kerbs framing ONE sleek charcoal-slate race circuit
- *  - Bright stage-colored racing lane guide stripes (Origin Trial dashed!) so colorful cars & trails POP 10x!
- *  - Distinct emerald victory lane for Shipped + timber grand bridge over the river!
+ * Light-tarmac SNES Grand Prix Highway SDF:
+ *  - Bright neutral stone tarmac so colored feature trails pop vividly
+ *  - Subtle neutral dashed dividers only (no competing colored lines down tracks!)
+ *  - Seamlessly joins the Stone Castle Finish Plaza at the eastern end
  */
 function sampleCleanRoadPixel(
   proj: CourseProjection,
   wx: number,
   wz: number,
+  px: number,
+  py: number,
   layout: TransitWorldLayout,
   pal: OverworldPalette,
 ): number | null {
-  if (proj.u < -1.045 || proj.u > 1.045) return null;
+  const plaza = sampleFinishPlazaPixel(proj, px, py, pal);
+  if (plaza !== null) return plaza;
+  if (proj.u < -1.045 || proj.u > 1.03) return null;
 
   const d = proj.d;
   const s = proj.s;
@@ -830,7 +860,6 @@ function sampleCleanRoadPixel(
   const mark = sampleHighwayMarkings(d, s, pal);
   if (mark !== null) return mark;
 
-  // 6. Distinct emerald victory lane for Shipped; subtle alternating slate tones for the 5 upper tracks
   if (d > 11.7) return pal.highwayShippedLane;
   const laneBand = Math.floor((d + 18) / 5.8) & 1;
   return laneBand === 0 ? pal.highwayAsphalt : pal.highwayAsphaltAlt;
@@ -873,7 +902,7 @@ function sampleWorldPixel(
 ): number {
   const proj = projectOntoCourse(lut, wx, wz);
   if (proj) {
-    const roadCol = sampleCleanRoadPixel(proj, wx, wz, layout, pal);
+    const roadCol = sampleCleanRoadPixel(proj, wx, wz, px, py, layout, pal);
     if (roadCol !== null) return roadCol;
   }
 
@@ -883,9 +912,6 @@ function sampleWorldPixel(
   if (waterD < 1.65) {
     return waterD > 1.3 ? pal.shoreRim : pal.shoreSand;
   }
-
-  const citadelCol = sampleCitadelFortress(wx, wz, px, py, pal);
-  if (citadelCol !== null) return citadelCol;
 
   const reg = queryGeographicRegion(wx, wz);
   const season = zoneSeasons[reg.zoneIdx] ?? "spring";
@@ -977,14 +1003,20 @@ export function buildOverworldProps(layout: TransitWorldLayout): OverworldPropSp
   const props: OverworldPropSpec[] = [];
   const zoneSeasons = buildZoneSeasons(layout);
 
-  // 1. Hand-placed iconic overworld landmarks
+  // 1. Hand-placed iconic overworld landmarks (track-aligned Castle Gatehouse & Keep turrets — 100% on dry land!)
   props.push({ x: -124, z: 36, kind: 4, scale: 6.4 });
   props.push({ x: -111, z: 46, kind: 4, scale: 5.6 });
-  props.push({ x: -55, z: 37, kind: 1, scale: 5.2 });
-  props.push({ x: 110.5, z: -41.5, kind: 5, scale: 7.2 });
-  props.push({ x: 129.5, z: -41.5, kind: 5, scale: 7.2 });
-  props.push({ x: 120.0, z: -38.0, kind: 5, scale: 8.6 });
-  props.push({ x: 129.5, z: -18.5, kind: 5, scale: 6.6 });
+
+  const northGate = coursePoint(1.06, STAGE_Z.incubating - 2.4);
+  const southGate = coursePoint(1.06, STAGE_Z.shipped + 2.6);
+  const backNorth = coursePoint(1.155, STAGE_Z.incubating - 1.6);
+  const backSouth = coursePoint(1.155, STAGE_Z.shipped + 1.8);
+  const grandKeep = coursePoint(1.16, 0);
+  props.push({ x: northGate.x, z: northGate.z, kind: 5, scale: 6.8 });
+  props.push({ x: southGate.x, z: southGate.z, kind: 5, scale: 6.8 });
+  props.push({ x: backNorth.x, z: backNorth.z, kind: 5, scale: 6.6 });
+  props.push({ x: backSouth.x, z: backSouth.z, kind: 5, scale: 6.6 });
+  props.push({ x: grandKeep.x, z: grandKeep.z, kind: 5, scale: 8.8 });
 
   // 2. Clustered forest groves (tighter natural Hyrule tree clusters instead of lonely scattered icons!)
   const candidates: readonly [number, number][] = [
@@ -1053,7 +1085,7 @@ export function buildOverworldProps(layout: TransitWorldLayout): OverworldPropSp
     const wz = cz + jz;
 
     if (overworldWaterDist(wx, wz) < 3.0) continue;
-    if (wx >= 107 && wx <= 133 && wz >= -45 && wz <= -14) continue;
+    if (wx >= 104 && wz <= -4 && wz >= -52) continue;
     if (minDistToCourseCenter(wx, wz) < 23.0) continue;
 
     const reg = queryGeographicRegion(wx, wz);

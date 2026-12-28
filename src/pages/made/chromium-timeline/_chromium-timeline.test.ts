@@ -9,8 +9,9 @@ import {
   sliceDataset,
 } from "./_data";
 import { DinoBarGame } from "./_dino-game";
-import { computeVelocityStats, computeYearRecap, matchCategoryOrLens, resolveActiveBroadcast } from "./_stories";
+import { computeVelocityStats, matchCategoryOrLens, resolveActiveBroadcast } from "./_stories";
 import {
+  BRICK_LAYER_STEP,
   STAGE_Z,
   TRUNK_DISPLAY_ORDER,
   buildSpotlightWaypoints,
@@ -205,17 +206,19 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     const m153Pt = coursePoint(dayToU(981, slice.startDay, slice.endDay), STAGE_Z.shipped);
     expect(Math.hypot(dockedPos.x - m153Pt.x, dockedPos.z - m153Pt.z)).toBeLessThan(0.5);
 
+    // Feature 202 starts at day 800 -> waits in northern pit-lane paddock at day 790 before merging!
+    const stagingPos = evaluateTrainWorldPos(packed202, 790, slice.startDay, slice.endDay);
+    expect(stagingPos.visible).toBe(true);
+    expect(stagingPos.staging).toBe(true);
+
     // Open-ended dormant feature parks cleanly past activeEndDay instead of piling up at Dec!
     const dormantPos = evaluateTrainWorldPos(packed202, 1080, slice.startDay, slice.endDay);
     expect(dormantPos.visible).toBe(true);
     expect(dormantPos.dormant).toBe(true);
 
-    // Velocity comparison & year recap & broadcast beats work cleanly
+    // Velocity comparison & broadcast beats work cleanly
     const vel = computeVelocityStats(layout.stations);
     expect(vel.hasShift).toBe(true);
-    const recap = computeYearRecap(slice, layout.stations);
-    expect(recap.shippedCount).toBe(2);
-    expect(recap.spiciestDebate?.id).toBe(101);
     const beat = resolveActiveBroadcast(982, layout.stations, data.featureById);
     expect(beat?.beat.mstone).toBe(153);
 
@@ -296,8 +299,10 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
       maxFull = Math.max(maxFull, fullGame.dinoY);
       maxShort = Math.max(maxShort, shortGame.dinoY);
     }
-    expect(maxFull).toBeGreaterThan(5.0);
-    expect(maxShort).toBeLessThan(maxFull * 0.75);
+    // Full jump clears a 32-feature (8-layer) M144 tower with >2u visual clearance!
+    const tower32Height = 8 * BRICK_LAYER_STEP + 0.18;
+    expect(maxFull).toBeGreaterThan(tower32Height + 2.0);
+    expect(maxShort).toBeLessThan(maxFull * 0.78);
   });
 
   it("validates feature ids and safe URLs", () => {

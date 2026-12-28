@@ -9,7 +9,7 @@
 
 import { DAY_MS } from "./_data";
 import type { MilestoneStation } from "./_transit-layout";
-import type { DatasetSlice, Feature } from "./_types";
+import type { Feature } from "./_types";
 
 export interface BroadcastBeat {
   id: string;
@@ -332,64 +332,6 @@ export function computeVelocityStats(stations: readonly MilestoneStation[]): Vel
   const pctChange = hasShift ? Math.round(((postRatePerWeek - preRatePerWeek) / preRatePerWeek) * 100) : 0;
 
   return { preRatePerWeek, postRatePerWeek, pctChange, hasShift };
-}
-
-export interface YearRecapData {
-  releaseCount: number;
-  shippedCount: number;
-  removalCount: number;
-  signalCount: number;
-  velocity: VelocityComparison;
-  longestMarathon: { feature: Feature; days: number } | null;
-  spiciestDebate: Feature | null;
-  fastestShip: { feature: Feature; days: number } | null;
-  cliffhangers: Feature[];
-}
-
-export function computeYearRecap(slice: DatasetSlice, stations: readonly MilestoneStation[]): YearRecapData {
-  const shipped: Feature[] = [];
-  for (const st of stations) shipped.push(...st.shippedFeatures);
-
-  let removalCount = 0;
-  let longestMarathon: { feature: Feature; days: number } | null = null;
-  let fastestShip: { feature: Feature; days: number } | null = null;
-  let spiciestDebate: Feature | null = null;
-
-  for (const f of shipped) {
-    if (f.featureType === "deprecation") removalCount++;
-    if (f.shippedMs !== null) {
-      const days = Math.max(1, Math.round((f.shippedMs - f.firstMs) / DAY_MS));
-      if (!longestMarathon || days > longestMarathon.days) longestMarathon = { feature: f, days };
-      if (days >= 14 && (!fastestShip || days < fastestShip.days)) fastestShip = { feature: f, days };
-    }
-    if (!spiciestDebate || f.counts.blinkDevReplies > spiciestDebate.counts.blinkDevReplies) {
-      spiciestDebate = f;
-    }
-  }
-
-  const cliffhangers = slice.features
-    .filter((f) => f.shippedDay === null || f.shippedDay > slice.endDay)
-    .sort((a, b) => {
-      const aHead = HEADLINER_IDS.has(a.id) ? 1 : 0;
-      const bHead = HEADLINER_IDS.has(b.id) ? 1 : 0;
-      return bHead - aHead || b.counts.totalActivity - a.counts.totalActivity;
-    })
-    .slice(0, 2);
-
-  let signalCount = 0;
-  for (const ev of slice.allEvents) signalCount += ev.count;
-
-  return {
-    releaseCount: stations.length,
-    shippedCount: shipped.length,
-    removalCount,
-    signalCount,
-    velocity: computeVelocityStats(stations),
-    longestMarathon,
-    spiciestDebate,
-    fastestShip,
-    cliffhangers,
-  };
 }
 
 /** Resolves which curated Broadcast Beat is active at `playheadDay` given the current slice's milestones. */

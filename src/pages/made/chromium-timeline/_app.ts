@@ -1,7 +1,8 @@
 /**
  * Coordinator wiring the quantified loader, GPU-offloaded 16-bit SNES overworld scene,
- * live 2026 Race Broadcast chyron, weekly Activity Seismograph, 4.5s Feature Replay,
- * World Clear Year-End Receipt, ambient paused-state life, and the Chrome Dino arcade runner.
+ * live 2026 Race Broadcast chyron, weekly Activity Seismograph, 3-Gear Racing Speeds
+ * (1ST=0.25x, 2ND=0.5x, 3RD=1x equiv), 4.5s Feature Replay, car dashboard gauges,
+ * ambient paused-state life, and the Chrome Dino arcade runner.
  */
 
 import {
@@ -19,19 +20,14 @@ import {
 import { DinoBarGame } from "./_dino-game";
 import { createTransitShell, mountQuantifiedLoader, type TransitShellHandle } from "./_panels";
 import { RetroSfx } from "./_snes-assets";
-import {
-  computeVelocityStats,
-  computeYearRecap,
-  resolveActiveBroadcast,
-  type VelocityComparison,
-  type YearRecapData,
-} from "./_stories";
+import { computeVelocityStats, resolveActiveBroadcast, type VelocityComparison } from "./_stories";
 import { buildTransitWorldLayout, type TransitWorldLayout } from "./_transit-layout";
 import { VoxelTransitScene } from "./_voxel-scene";
 import type { DatasetSlice, Feature, StageKey, TimelineDataset } from "./_types";
 
-const SPEEDS = [0.5, 1, 2, 4] as const;
-const DURATION_SEC = 26;
+// 1ST gear = 104s (old 0.25x), 2ND gear = 52s (old 0.5x), 3RD gear = 26s (old 1x)
+const GEAR_MULTS = [1, 2, 4] as const;
+const BASE_DURATION_SEC = 104;
 const REPLAY_DURATION_SEC = 4.5;
 const MONTHS_UPPER = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"] as const;
 
@@ -52,18 +48,17 @@ interface CoordinatorState {
   category: string;
   slice: DatasetSlice;
   layout: TransitWorldLayout;
+  totalShippedInRange: number;
   velocity: VelocityComparison;
-  recap: YearRecapData;
   expressStartDay: number;
   isNight: boolean;
   prefersReducedMotion: boolean;
 
   playing: boolean;
-  speedIdx: number;
+  gearIdx: number;
   playheadDay: number;
   lastHudDay: number;
   elapsedSec: number;
-  recapShownOnce: boolean;
   replay: FeatureReplayState | null;
 
   selectedFeature: Feature | null;
@@ -84,6 +79,12 @@ function computeExpressFrac(layout: TransitWorldLayout, expressDay: number): num
   const span = Math.max(1, layout.endDay - layout.startDay);
   const f = (expressDay - layout.startDay) / span;
   return f > 0.02 && f < 0.98 ? f : null;
+}
+
+function countTotalShippedInRange(layout: TransitWorldLayout): number {
+  let total = 0;
+  for (const st of layout.stations) total += st.shippedFeatures.length;
+  return total;
 }
 
 function updateHudIfDayChanged(s: CoordinatorState, force = false): void {
@@ -117,11 +118,11 @@ function updateHudIfDayChanged(s: CoordinatorState, force = false): void {
     const st = getStageAtTime(f, tMs);
     if (st) counts[st]++;
   }
-  s.shell.setStageCounts(counts);
+  s.shell.setStageCounts(counts, s.slice.features.length);
 
   if (!s.game.active) {
     const isExpressEra = clampedDay >= s.expressStartDay;
-    s.shell.setHudStats(counts.shipped, mLabel, monthLabel, s.velocity, isExpressEra);
+    s.shell.setHudStats(counts.shipped, s.totalShippedInRange, mLabel, monthLabel, s.velocity, isExpressEra);
     const activeBeat = resolveActiveBroadcast(clampedDay, s.layout.stations, s.data.featureById);
     s.shell.setBroadcast(activeBeat);
   }
@@ -153,7 +154,6 @@ function startDinoMiniGame(s: CoordinatorState): void {
   s.hoveredFeature = null;
   s.previewFeature = null;
   s.shell.hideTooltip(true);
-  s.shell.hideYearRecap();
   s.shell.closeDrawer();
   s.scene.setDrawerOpen(false);
   refreshSpotlight(s);
@@ -299,14 +299,9 @@ function bindPlaybackAndKeyboard(s: CoordinatorState): void {
   };
 
   s.shell.playBtn.addEventListener("click", togglePlay);
-  s.shell.speedBtn.addEventListener("click", () => {
-    s.speedIdx = (s.speedIdx + 1) % SPEEDS.length;
-    s.shell.speedBtn.textContent = `${SPEEDS[s.speedIdx]}×`;
-  });
   s.shell.restartBtn.addEventListener("click", () => {
     if (s.game.active) exitDinoMiniGame(s);
     s.replay = null;
-    s.shell.hideYearRecap();
     s.playheadDay = s.slice.startDay;
     s.playing = true;
     s.scene.updatePlayhead(s.playheadDay, s.elapsedSec, true);
@@ -326,7 +321,10 @@ function bindPlaybackAndKeyboard(s: CoordinatorState): void {
     if (["INPUT", "SELECT", "TEXTAREA"].includes(tag)) return;
     if (handleGameKeyDown(s, ev)) return;
 
-    if (ev.code === "ArrowUp" || ev.code === "KeyW") {
+    if (ev.key === "1" || ev.key === "2" || ev.key === "3") {
+      s.gearIdx = Number(ev.key) - 1;
+      s.shell.setActiveGear(s.gearIdx);
+    } else if (ev.code === "ArrowUp" || ev.code === "KeyW") {
       ev.preventDefault();
       startDinoMiniGame(s);
       s.game.requestJump();
@@ -334,10 +332,6 @@ function bindPlaybackAndKeyboard(s: CoordinatorState): void {
       ev.preventDefault();
       togglePlay();
     } else if (ev.key === "Escape") {
-      if (s.shell.isRecapOpen()) {
-        s.shell.hideYearRecap();
-        return;
-      }
       s.replay = null;
       s.selectedFeature = null;
       s.previewFeature = null;
@@ -358,7 +352,6 @@ function bindPlaybackAndKeyboard(s: CoordinatorState): void {
 }
 
 function stepFrame(state: CoordinatorState, dt: number): void {
-  // Always keep ocean shimmer, river flow, clouds, sailboat, weather & spotlight cursor alive!
   state.scene.updateAmbient(state.elapsedSec, dt, state.prefersReducedMotion);
 
   if (state.game.active) {
@@ -397,17 +390,13 @@ function stepFrame(state: CoordinatorState, dt: number): void {
 
   if (state.playing) {
     if (dt > 0) {
-      const daysPerSec = (state.slice.endDay - state.slice.startDay) / DURATION_SEC;
-      state.playheadDay += dt * daysPerSec * SPEEDS[state.speedIdx];
+      const daysPerSec = (state.slice.endDay - state.slice.startDay) / BASE_DURATION_SEC;
+      state.playheadDay += dt * daysPerSec * GEAR_MULTS[state.gearIdx];
       const maxPlayDay = state.slice.endDay + 3.0;
       if (state.playheadDay >= maxPlayDay) {
         state.playheadDay = maxPlayDay;
         state.playing = false;
         updateHudIfDayChanged(state, true);
-        if (!state.recapShownOnce && !state.selectedFeature && state.recap.shippedCount > 0) {
-          state.recapShownOnce = true;
-          state.shell.showYearRecap(state.recap);
-        }
       } else {
         updateHudIfDayChanged(state, false);
       }
@@ -419,6 +408,12 @@ function stepFrame(state: CoordinatorState, dt: number): void {
 export function initChromiumTransit(): void {
   const mount = document.getElementById("voxel-mount");
   if (!mount) return;
+
+  // Apply Night theme immediately before loader mounts so Night mode has zero flash too!
+  const urlTheme = new URLSearchParams(window.location.search).get("theme");
+  if (urlTheme === "night") {
+    document.documentElement.dataset.theme = "night";
+  }
 
   const loader = mountQuantifiedLoader();
 
@@ -459,17 +454,16 @@ export function initChromiumTransit(): void {
         category: initial.category,
         slice,
         layout,
+        totalShippedInRange: countTotalShippedInRange(layout),
         velocity: computeVelocityStats(layout.stations),
-        recap: computeYearRecap(slice, layout.stations),
         expressStartDay,
         isNight: initial.theme === "night",
         prefersReducedMotion,
         playing: !prefersReducedMotion && !initial.at,
-        speedIdx: 1,
+        gearIdx: 0, // Start in 1ST gear (previous 0.25x pace)
         playheadDay: startPlayhead,
         lastHudDay: -99999,
         elapsedSec: 0,
-        recapShownOnce: Boolean(initial.at || initial.featureId),
         replay: null,
         selectedFeature: null,
         hoveredFeature: null,
@@ -484,14 +478,13 @@ export function initChromiumTransit(): void {
         state.category = newCat;
         state.slice = sliceDataset(data, parseMs(newStart), parseMs(newEnd), newCat);
         state.layout = buildTransitWorldLayout(state.slice);
+        state.totalShippedInRange = countTotalShippedInRange(state.layout);
         state.velocity = computeVelocityStats(state.layout.stations);
-        state.recap = computeYearRecap(state.slice, state.layout.stations);
         state.expressStartDay = findExpressDay(state.layout);
         state.playheadDay = state.playing ? state.slice.startDay : state.slice.endDay;
         state.scene.setLayout(state.layout);
         state.scene.updatePlayhead(state.playheadDay, state.elapsedSec, state.playing);
         state.shell.setFeaturesForSearch(state.slice.features);
-        state.shell.setYearRecap(state.recap);
         state.shell.setSeismograph(
           state.layout.activityBins,
           computeExpressFrac(state.layout, state.expressStartDay),
@@ -509,6 +502,10 @@ export function initChromiumTransit(): void {
       state.shell = createTransitShell(data, initial, {
         onRangeChange: (sDate, eDate) => applySlice(sDate, eDate, state.category),
         onCategoryChange: (cat) => applySlice(state.startDate, state.endDate, cat),
+        onGearChange: (gearIdx) => {
+          state.gearIdx = Math.max(0, Math.min(GEAR_MULTS.length - 1, gearIdx));
+          state.shell.setActiveGear(state.gearIdx);
+        },
         onSelectFeature: (f) => {
           state.replay = null;
           state.selectedFeature = f;
@@ -557,7 +554,6 @@ export function initChromiumTransit(): void {
       state.scene.setLayout(layout);
       state.scene.updatePlayhead(state.playheadDay, 0, state.playing);
       state.shell.setFeaturesForSearch(slice.features);
-      state.shell.setYearRecap(state.recap);
       state.shell.setSeismograph(layout.activityBins, computeExpressFrac(layout, expressStartDay), state.isNight);
       bindPointerInteractions(state);
       bindPlaybackAndKeyboard(state);
@@ -581,6 +577,8 @@ export function initChromiumTransit(): void {
       });
       ro.observe(mount);
 
+      // Paint the first WebGL frame synchronously before hiding the loader (zero blank frame transition!)
+      state.scene.render(0.016);
       loader.hide();
 
       let rafId = 0;

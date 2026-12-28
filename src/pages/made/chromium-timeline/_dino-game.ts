@@ -37,12 +37,12 @@ export interface DinoGameSnapshot {
 }
 
 const STORAGE_KEY = "chromium-transit-dino-hi";
-// Tight arcade arc: peakY = 42^2 / (2*152) = 5.80u (clears 4.4u capped skyscraper cleanly),
-// full hang = 0.553s (~11.3d normal / ~13.6d M153 Turbo) + variable short-hop via releaseJump()!
-const GRAVITY = 152;
-const JUMP_VELOCITY = 42.0;
-const FAST_FALL_GRAVITY = 275;
-const BASE_SPEED_DAYS_PER_SEC = 20.5;
+// High-clearance arcade arc: peakY = 51^2 / (2*158) = 8.23u (clears 32-feature M144/M145 towers by >3u visually & physically!),
+// full hang = 0.646s (~11.6d normal / ~13.9d M153 Turbo) + crisp short-hop via releaseJump()!
+const GRAVITY = 158;
+const JUMP_VELOCITY = 51.0;
+const FAST_FALL_GRAVITY = 310;
+const BASE_SPEED_DAYS_PER_SEC = 18.0;
 const TURBO_MULT = 1.2;
 
 function readHighScore(): number {
@@ -141,8 +141,8 @@ export class DinoBarGame {
 
   /** Variable jump height: releasing jump early cuts upward velocity for tight 14-day M153–M159 short hops! */
   releaseJump(): void {
-    if (this.vy > 10) {
-      this.vy *= 0.48;
+    if (this.vy > 12) {
+      this.vy *= 0.45;
     }
   }
 
@@ -235,10 +235,10 @@ export class DinoBarGame {
       const dx = dinoPt.x - st.x;
       const dz = dinoPt.z - st.z;
       const along = dx * st.tx + dz * st.tz;
-      const hitHalfW = Math.max(1.0, st.pileWidth * 0.32);
-      const hitH = Math.min(4.4, Math.max(1.2, st.pileHeight * 0.68));
+      const hitHalfW = Math.max(0.85, st.pileWidth * 0.28);
+      const hitH = Math.min(4.0, Math.max(1.0, st.pileHeight * 0.72));
 
-      if (Math.abs(along) < hitHalfW + 0.85 && this.dinoY < hitH) {
+      if (Math.abs(along) < hitHalfW + 0.75 && this.dinoY < hitH) {
         this.gameOver = true;
         didBonk = true;
         this.hitStation = {

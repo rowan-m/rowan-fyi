@@ -30,14 +30,18 @@ export const SWITCH_DAYS = 7.5;
 export const SHIP_SURGE_DAYS = 2.6;
 export const LANE_SPREAD_Z = 1.02;
 
+/** Features starting within the window wait along the northern pit-lane shoulder before merging onto the circuit! */
+export const PIT_WAIT_DAYS = 24.0;
+export const PIT_MERGE_DAYS = 3.2;
+
 /** Dino trails 14 days behind the active frontier so every Milestone feature pile finishes stacking before Dino leaps it. */
 export const DINO_LAG_DAYS = 14.0;
 
-/** Individual shipped brick dimensions in each 2x2 Milestone pile. */
+/** Proportional brick dimensions in each 2x2 Milestone pile so 32-feature towers read tall yet Dino clears them cleanly! */
 export const BRICK_W = 1.44;
-export const BRICK_H = 0.82;
+export const BRICK_H = 0.58;
 export const BRICK_D = 1.34;
-export const BRICK_LAYER_STEP = 0.86;
+export const BRICK_LAYER_STEP = 0.6;
 export const BRICK_STAGGER_DAYS = 0.06;
 
 /** Standard chronological Chromium lifecycle normal offsets ordered top-to-bottom. */
@@ -297,6 +301,7 @@ export interface EvaluatedTrainPos {
   airborne: boolean;
   docked: boolean;
   dormant: boolean;
+  staging: boolean;
 }
 
 export function evaluateTrainWorldPos(
@@ -307,7 +312,39 @@ export function evaluateTrainWorldPos(
 ): EvaluatedTrainPos {
   const t0 = p.times[0];
   if (playheadDay < t0) {
-    return { visible: false, x: 0, y: 0, z: 0, stageIdx: 0, airborne: false, docked: false, dormant: false };
+    // Wait neatly by the northern shoulder of the course before joining!
+    if (t0 > startDay + 1.0 && t0 <= endDay && playheadDay >= t0 - PIT_WAIT_DAYS) {
+      const entryStage = p.stageIds[0];
+      const u = dayToU(Math.min(endDay, t0), startDay, endDay);
+      const fr = courseFrame(u);
+      const pitOff = STAGE_Z.incubating - 4.0 - Math.abs(p.laneJitter) * 1.9;
+      const entryOff = STAGE_Z_ARRAY[entryStage] + p.laneJitter * LANE_SPREAD_Z;
+      const mergeFrac = smoothstep(t0 - PIT_MERGE_DAYS, t0, playheadDay);
+      const laneOff = pitOff + (entryOff - pitOff) * mergeFrac;
+      const hopY = 0.36 + Math.sin(mergeFrac * Math.PI) * 0.7;
+      return {
+        visible: true,
+        x: fr.x + fr.nx * laneOff,
+        y: hopY,
+        z: fr.z + fr.nz * laneOff,
+        stageIdx: entryStage,
+        airborne: false,
+        docked: false,
+        dormant: false,
+        staging: true,
+      };
+    }
+    return {
+      visible: false,
+      x: 0,
+      y: 0,
+      z: 0,
+      stageIdx: 0,
+      airborne: false,
+      docked: false,
+      dormant: false,
+      staging: false,
+    };
   }
 
   let activeIdx = 0;
@@ -332,18 +369,17 @@ export function evaluateTrainWorldPos(
       airborne: false,
       docked: true,
       dormant: false,
+      staging: false,
     };
   }
 
   const stageChanged = activeIdx > 0 && prevStage !== curStage;
-  // Clamped snappy hop duration eliminates 100% of mid-air teleports on rapid transitions!
   const stageGap = Math.max(1.8, nextDay - enteredDay);
   const switchDur = Math.min(SWITCH_DAYS, Math.max(1.6, stageGap * 0.72));
   const switchAge = playheadDay - enteredDay;
   const switchFrac = stageChanged ? smoothstep(0, switchDur, switchAge) : 1;
   const airborne = stageChanged && switchAge >= 0 && switchAge < switchDur;
 
-  // Honest chronological position: rides right at playheadDay (clamped to activeEndDay once dormant!)
   const isDormant = p.shipHandoffDay < -1e8 && playheadDay > p.activeEndDay;
   const clampedDay = isDormant ? p.activeEndDay : playheadDay;
   const xDay = Math.max(startDay, Math.max(enteredDay, clampedDay - p.microLagDays));
@@ -361,7 +397,7 @@ export function evaluateTrainWorldPos(
   const arcH = stageChanged ? Math.min(6.8, 2.6 + laneSpan * 0.16) : 0;
   const y = 0.48 + Math.sin(switchFrac * Math.PI) * arcH;
 
-  return { visible: true, x, y, z, stageIdx: curStage, airborne, docked: false, dormant: isDormant };
+  return { visible: true, x, y, z, stageIdx: curStage, airborne, docked: false, dormant: isDormant, staging: false };
 }
 
 function collectTrailSampleDays(p: PackedFeatureLayout, beginDay: number, stopDay: number, stepDays = 9): number[] {
@@ -421,6 +457,30 @@ function buildFeatureTrailSegments(p: PackedFeatureLayout, startDay: number, end
       accumDist += segLen;
     }
     prev = cur;
+  }
+
+  // Connect shipped feature's permanent trail smoothly into its Milestone pile!
+  if (p.shipHandoffDay > -1e8 && p.shipHandoffDay >= startDay && p.shipHandoffDay <= endDay && prev.visible) {
+    const stPt = coursePoint(dayToU(p.shipHandoffDay, startDay, endDay), STAGE_Z.shipped);
+    const shipLen = Math.hypot(stPt.x - prev.x, stPt.z - prev.z);
+    if (shipLen > 0.15) {
+      segs.push({
+        featureIndex: p.index,
+        x1: prev.x,
+        y1: 0.22,
+        z1: prev.z,
+        x2: stPt.x,
+        y2: 0.22,
+        z2: stPt.z,
+        day1: p.shipHandoffDay,
+        day2: p.shipHandoffDay + SHIP_SURGE_DAYS,
+        dist1: accumDist,
+        dist2: accumDist + shipLen,
+        stageIdx: 5,
+        shipDay: p.shipHandoffDay,
+        isTransition: true,
+      });
+    }
   }
   return segs;
 }

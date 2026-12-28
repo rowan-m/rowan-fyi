@@ -29,6 +29,8 @@ import {
   CURVE_Z_BIAS,
   HALF_SPAN_X,
   LANE_SPREAD_Z,
+  PIT_MERGE_DAYS,
+  PIT_WAIT_DAYS,
   STAGE_Z_ARRAY,
   SWITCH_DAYS,
   evaluateTrainWorldPos,
@@ -53,6 +55,8 @@ const SHARED_CURVE_AND_EVAL_GLSL = /* glsl */ `
   const float HALF_SPAN = ${HALF_SPAN_X.toFixed(1)};
   const float SWITCH_D = ${SWITCH_DAYS.toFixed(2)};
   const float LANE_Z = ${LANE_SPREAD_Z.toFixed(2)};
+  const float PIT_WAIT = ${PIT_WAIT_DAYS.toFixed(2)};
+  const float PIT_MERGE = ${PIT_MERGE_DAYS.toFixed(2)};
   const float PI = 3.14159265;
 
   float dayToU(float d) {
@@ -97,6 +101,7 @@ const SHARED_CURVE_AND_EVAL_GLSL = /* glsl */ `
   struct FeatureEval {
     bool visible;
     bool dormant;
+    bool staging;
     vec3 pos;
     vec2 tangentXZ;
     int stageIdx;
@@ -110,6 +115,7 @@ const SHARED_CURVE_AND_EVAL_GLSL = /* glsl */ `
     FeatureEval res;
     res.visible = false;
     res.dormant = false;
+    res.staging = false;
     res.pos = vec3(0.0);
     res.tangentXZ = vec2(1.0, 0.0);
     res.stageIdx = 0;
@@ -119,7 +125,27 @@ const SHARED_CURVE_AND_EVAL_GLSL = /* glsl */ `
     res.squashY = 1.0;
 
     float t0 = aTime0123.x;
-    if (evalDay < t0) return res;
+    float laneJitter = aTime45ShipLane.w;
+    if (evalDay < t0) {
+      // Stage neatly on the northern paddock shoulder before joining the circuit!
+      if (t0 > uStartDay + 1.0 && t0 <= uEndDay && evalDay >= t0 - PIT_WAIT) {
+        int entryStage = int(aStage0123.x + 0.5);
+        CourseFrame fr = evalCourseFrame(dayToU(min(uEndDay, t0)));
+        float pitOff = stageToOff(0) - 4.0 - abs(laneJitter) * 1.9;
+        float entryOff = stageToOff(entryStage) + laneJitter * LANE_Z;
+        float mergeFrac = smoothstep(t0 - PIT_MERGE, t0, evalDay);
+        float laneOff = mix(pitOff, entryOff, mergeFrac);
+        vec2 xz = fr.center + fr.normal * laneOff;
+        float wy = 0.36 + sin(mergeFrac * PI) * 0.7;
+        res.visible = true;
+        res.staging = true;
+        res.pos = vec3(xz.x, wy, xz.y);
+        res.tangentXZ = fr.tangent;
+        res.stageIdx = entryStage;
+        res.tiltRad = -0.14 * (1.0 - mergeFrac);
+      }
+      return res;
+    }
 
     int activeIdx = 0;
     float enteredDay = t0;
@@ -138,7 +164,6 @@ const SHARED_CURVE_AND_EVAL_GLSL = /* glsl */ `
       return res;
     }
 
-    float laneJitter = aTime45ShipLane.w;
     float microLag = aFeatMeta.y;
     float activeEndDay = aFeatMeta.z;
     float nextDay = nextRaw < 1e8 ? nextRaw : activeEndDay;
@@ -273,11 +298,13 @@ const MODE7_FLOOR_FRAG = /* glsl */ `
     // Alpha masks encoded by _overworld-map.ts:
     // ~0.55 waterfall, ~0.71 river, ~0.86 ocean/lake, 1.0 land
     if (mask < 0.62) {
-      // Rapid cascading 16-bit SNES waterfall foam
-      float band = fract(vWorldPos.z * 0.55 - uTime * 2.4 + floor(vWorldPos.x * 1.2) * 0.23);
-      float streak = step(0.62, band);
-      vec3 foamCol = uIsNight > 0.5 ? vec3(0.45, 0.72, 0.92) : vec3(0.95, 0.99, 1.0);
-      col = mix(col, foamCol, streak * 0.58);
+      // Pure vertical downward cascading 16-bit SNES waterfall streams!
+      float colId = floor(vWorldPos.x * 1.8);
+      float colPhase = fract(sin(colId * 12.9898) * 43758.5453);
+      float rush = fract(vWorldPos.z * 0.68 - uTime * 3.1 + colPhase);
+      float streak = step(0.54, rush);
+      vec3 foamCol = uIsNight > 0.5 ? vec3(0.55, 0.82, 0.98) : vec3(0.97, 1.0, 1.0);
+      col = mix(col, foamCol, streak * 0.52);
     } else if (mask < 0.78) {
       // Scrolling Great River downstream shimmer flecks
       float cellX = floor(vWorldPos.x * 1.4);
@@ -371,12 +398,10 @@ const ACTIVE_TRAILS_VERT = /* glsl */ `
   void main() {
     float day1 = aSegTiming.x;
     float day2 = aSegTiming.y;
-    float shipDay = aSegTiming.z;
     bool isSelected = abs(aSegMeta.y - uSelectedIdx) < 0.25;
 
-    // Rolling 32-day slipstream wake (kills infinite tangled yarn while preserving live stage-hop readability!)
-    float segAge = uPlayheadDay - day2;
-    if (isSelected || uPlayheadDay < day1 || segAge > 34.0) {
+    // Permanent past trails: once traveled, trails remain visible on the bright circuit!
+    if (isSelected || uPlayheadDay < day1) {
       vAlpha = 0.0;
       vColor = vec3(0.0);
       vAcross = 0.0;
@@ -385,9 +410,6 @@ const ACTIVE_TRAILS_VERT = /* glsl */ `
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       return;
     }
-
-    float ageFade = 1.0 - smoothstep(10.0, 34.0, max(0.0, segAge));
-    float shipFade = shipDay > -1e8 ? (1.0 - smoothstep(0.0, 14.0, max(0.0, uPlayheadDay - shipDay))) : 1.0;
 
     float growFrac = clamp((uPlayheadDay - day1) / max(0.01, day2 - day1), 0.0, 1.0);
     vec3 p2 = mix(aP1, aP2, growFrac);
@@ -404,7 +426,7 @@ const ACTIVE_TRAILS_VERT = /* glsl */ `
     }
 
     bool isTrans = aSegTiming.w > 0.5;
-    float width = isTrans ? 0.42 : 0.24;
+    float width = isTrans ? 0.38 : 0.22;
     vec2 perp = vec2(-diff.z, diff.x) / len;
 
     float along = position.x + 0.5;
@@ -413,9 +435,9 @@ const ACTIVE_TRAILS_VERT = /* glsl */ `
 
     int stIdx = int(aSegMeta.x + 0.5);
     vColor = stageColor(stIdx);
-    float baseAlpha = isTrans ? 0.84 : 0.42;
+    float baseAlpha = isTrans ? 0.74 : 0.36;
     if (uDimOthers > 0.5) baseAlpha *= 0.14;
-    vAlpha = baseAlpha * ageFade * shipFade * uTrafficOpacity;
+    vAlpha = baseAlpha * uTrafficOpacity;
     vAcross = position.y * 2.0;
     vDist = mix(aSegMeta.z, mix(aSegMeta.z, aSegMeta.w, growFrac), along);
     vIsTrans = isTrans ? 1.0 : 0.0;
@@ -570,7 +592,9 @@ const FEATURES_VERT_SHADER = /* glsl */ `
       return;
     }
 
-    float spawnScale = smoothstep(0.0, 2.0, uPlayheadDay - aTime0123.x);
+    float spawnScale = fe.staging
+      ? smoothstep(0.0, 2.5, uPlayheadDay - (aTime0123.x - PIT_WAIT)) * 0.78
+      : smoothstep(0.0, 2.0, uPlayheadDay - aTime0123.x);
     bool isSelected = abs(aFeatMeta.x - uSelectedIdx) < 0.25;
     float dormantScale = (fe.dormant && !isSelected) ? 0.68 : 1.0;
 
@@ -593,12 +617,12 @@ const FEATURES_VERT_SHADER = /* glsl */ `
     vec3 worldPos = fe.pos + camRight * rot.x + camUp * rot.y;
 
     float col = float(fe.stageIdx);
-    float frame = fe.dormant ? 0.0 : mod(uAnimFrame + floor(aFeatMeta.x), 2.0);
+    float frame = (fe.dormant || fe.staging) ? 0.0 : mod(uAnimFrame + floor(aFeatMeta.x), 2.0);
     float vOff = frame < 0.5 ? 0.5 : 0.0;
     vUv = vec2((col + uv.x) / 6.0, vOff + uv.y * 0.5);
 
     vFlash = isSelected ? 0.14 : 0.0;
-    float baseA = (fe.dormant && !isSelected) ? 0.52 : 1.0;
+    float baseA = (fe.dormant && !isSelected) ? 0.52 : (fe.staging && !isSelected ? 0.84 : 1.0);
     if (uDimOthers > 0.5 && !isSelected) baseA = 0.16;
     vAlpha = isSelected ? 1.0 : baseA * uTrafficOpacity;
 

@@ -794,22 +794,22 @@ function lerpRgb(hexA: number, hexB: number, t: number): string {
 }
 
 function getSeasonalHorizonPalette(x: number, w: number, isNight: boolean): HorizonBandPalette {
+  // Periodic loop (starts and ends on Winter) so 360-degree sky cylinder wraps seamlessly!
   const u = x / w;
   const stops: readonly [number, number, number, number][] = isNight
     ? [
-        // [u, rim, light, shade]
         [0.0, 0x527099, 0x314569, 0x202e4a],
-        [0.24, 0x3b695e, 0x24453f, 0x18302d],
-        [0.52, 0x5c436b, 0x3d2c4f, 0x2a1d38],
-        [0.76, 0x6b404d, 0x472838, 0x301b27],
-        [0.92, 0x527099, 0x314569, 0x202e4a],
+        [0.25, 0x3b695e, 0x24453f, 0x18302d],
+        [0.5, 0x5c436b, 0x3d2c4f, 0x2a1d38],
+        [0.75, 0x6b404d, 0x472838, 0x301b27],
+        [1.0, 0x527099, 0x314569, 0x202e4a],
       ]
     : [
         [0.0, 0x6a86a3, 0xa2bcd6, 0x7e9ab5],
-        [0.24, 0x4b8540, 0x76b85e, 0x589647],
-        [0.52, 0xa67c44, 0xdcb872, 0xba924e],
-        [0.76, 0x945934, 0xcf8c50, 0xad6b38],
-        [0.92, 0x6a86a3, 0xa2bcd6, 0x7e9ab5],
+        [0.25, 0x4b8540, 0x76b85e, 0x589647],
+        [0.5, 0xa67c44, 0xdcb872, 0xba924e],
+        [0.75, 0x945934, 0xcf8c50, 0xad6b38],
+        [1.0, 0x6a86a3, 0xa2bcd6, 0x7e9ab5],
       ];
 
   let idx = 0;
@@ -828,37 +828,31 @@ function getSeasonalHorizonPalette(x: number, w: number, isNight: boolean): Hori
 }
 
 function foregroundRidgeHeight(x: number, w: number): { h: number; slope: number; snowable: boolean } {
-  const sx = (x / w) * 512;
+  // Periodic circular angle ensures exact seamless wrap at x = 0 and x = w!
   const evalAt = (px: number): number => {
-    const p = (cx: number, rw: number, amp: number, mesa = false): number => {
-      const t = Math.abs(px - cx) / rw;
-      if (t >= 1) return 0;
-      const sm = (1 + Math.cos(t * Math.PI)) * 0.5;
-      return mesa ? Math.min(amp * 0.82, sm * amp * 1.45) : sm * amp;
-    };
-    return Math.max(
-      14,
-      p(44, 68, 42),
-      p(106, 56, 30),
-      p(180, 76, 28),
-      p(268, 66, 26, true),
-      p(354, 70, 34),
-      p(424, 58, 26),
-      p(474, 60, 44),
-    );
+    const wrapped = ((px % w) + w) % w;
+    const a = (wrapped / w) * Math.PI * 2;
+    const ridge =
+      18 +
+      Math.sin(a * 3 + 0.4) * 6.5 +
+      Math.cos(a * 5 - 0.8) * 4.2 +
+      Math.sin(a * 8 + 1.2) * 2.5 +
+      Math.cos(a * 2) * 3.5;
+    return Math.max(10, ridge);
   };
-  const h = evalAt(sx);
-  const slope = evalAt(sx + 2) - evalAt(sx - 2);
-  const snowable = (sx < 126 || sx > 426) && h > 26;
-  return { h: Math.round(h * 1.65), slope, snowable };
+  const h = evalAt(x);
+  const slope = evalAt(x + 3) - evalAt(x - 3);
+  const u = x / w;
+  const snowable = (u < 0.14 || u > 0.86) && h > 22;
+  return { h: Math.round(h * 1.45), slope, snowable };
 }
 
 function paintParallaxMountainRange(ctx: CanvasRenderingContext2D, w: number, h: number, isNight: boolean): void {
   const farCol = isNight ? "#1a253d" : "#9dc6e3";
   const farHi = isNight ? "#243252" : "#bad9ee";
   for (let x = 0; x < w; x += 2) {
-    const sx = (x / w) * 512;
-    const fh = Math.round((28 + Math.sin(sx * 0.028 + 0.6) * 12 + Math.cos(sx * 0.067) * 6) * 1.7);
+    const a = (x / w) * Math.PI * 2;
+    const fh = Math.round((24 + Math.sin(a * 4 + 0.6) * 7 + Math.cos(a * 7) * 3.5) * 1.45);
     const topY = h - fh;
     ctx.fillStyle = farHi;
     ctx.fillRect(x, topY, 2, 3);
@@ -871,7 +865,7 @@ function paintParallaxMountainRange(ctx: CanvasRenderingContext2D, w: number, h:
     const topY = h - rh;
     const pal = getSeasonalHorizonPalette(x, w, isNight);
     const sunlit = slope >= -0.2;
-    const capH = snowable ? Math.max(6, Math.round((rh - 30) * 0.65) + ((x >> 3) & 2)) : 0;
+    const capH = snowable ? Math.max(5, Math.round((rh - 24) * 0.55) + ((x >> 3) & 2)) : 0;
 
     ctx.fillStyle = pal.rim;
     ctx.fillRect(x, topY, 2, 2);
@@ -887,7 +881,6 @@ function paintParallaxMountainRange(ctx: CanvasRenderingContext2D, w: number, h:
     }
   }
 
-  // Soft ocean horizon strip right at base of mountains so sea meets sky seamlessly
   ctx.fillStyle = isNight ? "#0f1f38" : "#2a66ad";
   ctx.fillRect(0, h - 10, w, 10);
 }
@@ -938,6 +931,9 @@ export function createSnesSkyTexture(isNight: boolean): THREE.CanvasTexture {
   }
 
   const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(3, 1);
   tex.magFilter = THREE.NearestFilter;
   tex.minFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
@@ -993,26 +989,38 @@ KSSWWWWWWWWWWWWWWWWWWWWWWWWWWSSK
 `,
 ];
 
-/** Three distinct 32x16 16-bit SNES pixel-art cloud sprites (no copy-pasted clones!). */
-export function createPixelCloudTextures(isNight: boolean): THREE.CanvasTexture[] {
+/** Seamless 1024x64 transparent 360-degree SNES cloud ring texture (BackSide cylinder culls near side automatically). */
+export function createPixelCloudRingTexture(isNight: boolean): THREE.CanvasTexture {
   const pal = isNight ? { K: "#121724", W: "#333f59", S: "#222b40" } : { K: "#5b7899", W: "#ffffff", S: "#d8ebfa" };
-
-  return PIXEL_CLOUD_GRIDS.map((grid) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 32;
-    canvas.height = 16;
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      ctx.imageSmoothingEnabled = false;
-      stampPixelGrid(ctx, grid, pal, 0, 2);
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.imageSmoothingEnabled = false;
+    const placements: readonly [number, number, number][] = [
+      [26, 14, 0],
+      [152, 28, 1],
+      [288, 10, 2],
+      [424, 32, 0],
+      [556, 18, 1],
+      [692, 34, 2],
+      [822, 12, 0],
+      [948, 26, 1],
+    ];
+    for (const [cx, cy, idx] of placements) {
+      stampPixelGrid(ctx, PIXEL_CLOUD_GRIDS[idx], pal, cx, cy);
     }
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.magFilter = THREE.NearestFilter;
-    tex.minFilter = THREE.NearestFilter;
-    tex.generateMipmaps = false;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  });
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(2, 1);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 const SAILBOAT_GRID = `

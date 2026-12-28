@@ -1,24 +1,19 @@
 /**
  * DOM-safe 16-bit SNES Parchment / Royal Midnight Floating UI (zero innerHTML):
- *  - Full-bleed floating cartridges (ZERO opaque white enterprise top/bottom slabs!)
- *  - Top-left: Official Dino badge + [Play Dino] + [Explore] popover (Search, 6 Story Lenses, Presets) + 2D/Night/Trophy/Zoom
+ *  - Full-bleed floating cartridges with zero load flash
+ *  - Top-left: Official Dino badge + [Jump] + [Explore] popover (Search, 6 Story Lenses, Presets) + 2D/Night/Zoom
  *  - Top-center: Clickable Live 2026 Race Broadcast chyron (doubles as Dino Runner HUD during gameplay)
- *  - Top-right: Unified SNES HUD cartridge (Milestone + Shipped + Weekly Velocity flip after M153 / Dino Score)
- *  - Bottom-center: Floating transport dock backed by a 64-bin Weekly Activity Seismograph canvas + compact stage/brick key
- *  - Right 328px SNES Quest Card: Feature Verdict, [Replay 4.5s], [Copy Link], collapsible ChromeStatus Gate Log
- *  - Viral Feature-Named Dino Game Over Card + "WORLD CLEAR — 2026 RECEIPT" Year-End Modal
+ *  - Top-right: SNES Racing Dashboard Cluster with live sweeping SVG dials (Shipped Odometer + Pace/RPM Boost Gauge)
+ *  - Bottom-center: Floating transport dock with 3-Gear Racing Shifter (1ST / 2ND / 3RD), 64-bin Activity Seismograph,
+ *    and car-power-level segmented stage bar gauges
+ *  - Right 328px SNES Quest Card: Feature Verdict, [Replay Journey], [Copy Link], collapsible ChromeStatus Gate Log
+ *  - Viral Feature-Named Dino Game Over Card
  */
 
 import { DATE_PRESETS, DAY_MS, STAGE_LINES, formatNiceDate, isSafeHttpUrl, loadLiveFeatureDetail } from "./_data";
 import type { DinoGameSnapshot } from "./_dino-game";
 import { OFFICIAL_DINO_SPRITE_URL } from "./_snes-assets";
-import {
-  STORY_LENSES,
-  computeFeatureVerdict,
-  type BroadcastBeat,
-  type VelocityComparison,
-  type YearRecapData,
-} from "./_stories";
+import { STORY_LENSES, computeFeatureVerdict, type BroadcastBeat, type VelocityComparison } from "./_stories";
 import { TRUNK_DISPLAY_ORDER, type ActivityBin, type MilestoneStation } from "./_transit-layout";
 import type { Feature, LiveFeatureDetail, LoadProgress, StageKey, TimelineDataset, UrlState } from "./_types";
 
@@ -27,6 +22,7 @@ const CLS_LINK_TAG = "ct-link-tag";
 const CLS_BTN = "ct-btn";
 const CLS_BTN_XS = "ct-btn ct-btn-xs";
 const STYLE_MONO_MUTED = "font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);";
+const SVG_NS = "http://www.w3.org/2000/svg";
 
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -49,6 +45,12 @@ export function el<K extends keyof HTMLElementTagNameMap>(
       node.append(typeof child === "string" ? document.createTextNode(child) : child);
     }
   }
+  return node;
+}
+
+function svgEl(tag: string, attrs: Record<string, string | number>): SVGElement {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
   return node;
 }
 
@@ -79,6 +81,111 @@ function copyTextWithFlash(text: string, btn: HTMLButtonElement, doneLabel: stri
   } else {
     flash();
   }
+}
+
+/* ==================== SNES RACING DIAL GAUGE (DOM-SAFE INLINE SVG) ==================== */
+
+const DIAL_ARC_LEN = Math.PI * 24; // semicircle radius 24 -> ~75.4
+
+interface DialGaugeHandle {
+  root: HTMLElement;
+  set: (frac: number, valueText: string, labelText: string, redline?: boolean) => void;
+}
+
+function createRacingDial(initialLabel: string, arcColorVar: string, hasRedline = false): DialGaugeHandle {
+  const svg = svgEl("svg", {
+    class: "ct-dial-svg",
+    viewBox: "0 0 68 42",
+    width: 68,
+    height: 42,
+    "aria-hidden": "true",
+  });
+
+  // Outer semicircle background track
+  svg.append(
+    svgEl("path", {
+      d: "M 10 36 A 24 24 0 0 1 58 36",
+      fill: "none",
+      stroke: "var(--rule)",
+      "stroke-width": 5,
+      "stroke-linecap": "butt",
+    }),
+  );
+
+  // Optional crimson redline zone on the right 30% of the Pace/RPM dial
+  if (hasRedline) {
+    svg.append(
+      svgEl("path", {
+        d: "M 48 16.5 A 24 24 0 0 1 58 36",
+        fill: "none",
+        stroke: "var(--accent-red)",
+        "stroke-width": 5,
+        opacity: 0.4,
+      }),
+    );
+  }
+
+  // Dynamic filled power arc
+  const fillArc = svgEl("path", {
+    d: "M 10 36 A 24 24 0 0 1 58 36",
+    fill: "none",
+    stroke: arcColorVar,
+    "stroke-width": 5,
+    "stroke-dasharray": DIAL_ARC_LEN.toFixed(1),
+    "stroke-dashoffset": DIAL_ARC_LEN.toFixed(1),
+  });
+  svg.append(fillArc);
+
+  // 5 crisp tick notches around the bezel
+  for (let i = 0; i <= 4; i++) {
+    const a = Math.PI + (i / 4) * Math.PI;
+    const x1 = 34 + Math.cos(a) * 19;
+    const y1 = 36 + Math.sin(a) * 19;
+    const x2 = 34 + Math.cos(a) * 26.5;
+    const y2 = 36 + Math.sin(a) * 26.5;
+    svg.append(
+      svgEl("line", {
+        x1: x1.toFixed(1),
+        y1: y1.toFixed(1),
+        x2: x2.toFixed(1),
+        y2: y2.toFixed(1),
+        stroke: "var(--border)",
+        "stroke-width": 1.3,
+      }),
+    );
+  }
+
+  // Sweeping tachometer needle
+  const needle = svgEl("line", {
+    x1: 34,
+    y1: 36,
+    x2: 34,
+    y2: 15,
+    stroke: "var(--accent-red)",
+    "stroke-width": 2.2,
+    "stroke-linecap": "round",
+    transform: "rotate(-90 34 36)",
+  });
+  svg.append(needle);
+  svg.append(svgEl("circle", { cx: 34, cy: 36, r: 3.2, fill: "var(--border)" }));
+
+  const valEl = el("div", { className: "ct-dial-val" }, ["0"]);
+  const lblEl = el("div", { className: "ct-dial-lbl" }, [initialLabel]);
+  const root = el("div", { className: "ct-dial" }, [svg, valEl, lblEl]);
+
+  return {
+    root,
+    set(frac, valueText, labelText, redline = false) {
+      const clamped = Math.max(0, Math.min(1, frac));
+      const deg = -90 + clamped * 180;
+      fillArc.setAttribute("stroke-dashoffset", (DIAL_ARC_LEN * (1 - clamped)).toFixed(1));
+      fillArc.setAttribute("stroke", redline ? "var(--accent-red)" : arcColorVar);
+      needle.setAttribute("transform", `rotate(${deg.toFixed(1)} 34 36)`);
+      valEl.textContent = valueText;
+      valEl.classList.toggle("redline", redline);
+      lblEl.textContent = labelText;
+    },
+  };
 }
 
 export interface LoaderHandle {
@@ -128,7 +235,6 @@ export function mountQuantifiedLoader(): LoaderHandle {
   };
 }
 
-/** Paints the 64-bin weekly LGTM / blink-dev / GitHub Activity Seismograph behind the timeline scrubber. */
 function paintSeismograph(
   canvas: HTMLCanvasElement,
   bins: readonly ActivityBin[],
@@ -276,6 +382,7 @@ function brickDotColor(featureType: Feature["featureType"]): string {
 export interface TransitShellCallbacks {
   onRangeChange: (start: string, end: string) => void;
   onCategoryChange: (category: string) => void;
+  onGearChange: (gearIdx: number) => void;
   onSelectFeature: (feature: Feature) => void;
   onReplayFeature: (feature: Feature) => void;
   onHoverFeaturePreview: (feature: Feature | null) => void;
@@ -292,12 +399,13 @@ export interface TransitShellCallbacks {
 
 export interface TransitShellHandle {
   playBtn: HTMLButtonElement;
-  speedBtn: HTMLButtonElement;
   restartBtn: HTMLButtonElement;
   scrubber: HTMLInputElement;
   playheadReadout: HTMLElement;
+  setActiveGear: (gearIdx: number) => void;
   setHudStats: (
     shipped: number,
+    totalShippedInRange: number,
     mstoneLabel: string,
     monthLabel: string,
     velocity: VelocityComparison,
@@ -305,7 +413,7 @@ export interface TransitShellHandle {
   ) => void;
   setBroadcast: (active: { beat: BroadcastBeat; feature: Feature | null } | null) => void;
   setSeismograph: (bins: readonly ActivityBin[], expressFrac: number | null, isNight: boolean) => void;
-  setStageCounts: (counts: Record<StageKey, number>) => void;
+  setStageCounts: (counts: Record<StageKey, number>, totalFeatures: number) => void;
   setFeaturesForSearch: (features: readonly Feature[]) => void;
   showTooltip: (feature: Feature, clientX: number, clientY: number) => void;
   showDinoHintTooltip: (clientX: number, clientY: number) => void;
@@ -314,10 +422,6 @@ export interface TransitShellHandle {
   openStationBoard: (station: MilestoneStation) => void;
   closeDrawer: () => void;
   updateDinoGameHud: (snap: DinoGameSnapshot, justHitTurbo?: boolean) => void;
-  setYearRecap: (recap: YearRecapData) => void;
-  showYearRecap: (recap: YearRecapData) => void;
-  hideYearRecap: () => void;
-  isRecapOpen: () => boolean;
 }
 
 function buildExplorePopover(
@@ -495,138 +599,6 @@ function buildExplorePopover(
   };
 }
 
-function buildRecapModal(cb: TransitShellCallbacks): {
-  backdrop: HTMLElement;
-  show: (recap: YearRecapData) => void;
-  hide: () => void;
-  isOpen: () => boolean;
-} {
-  const card = el("div", { className: "ct-recap-card", role: "dialog", "aria-label": "2026 World Clear Receipt" });
-  const backdrop = el("div", { className: "ct-recap-backdrop" }, [card]);
-
-  const hide = () => backdrop.classList.remove("visible");
-  backdrop.addEventListener("click", (ev) => {
-    if (ev.target === backdrop) hide();
-  });
-
-  const makeAwardBtn = (kicker: string, name: string, stat: string, feature: Feature) => {
-    const btn = el("button", { type: "button", className: "ct-award-btn" }, [
-      el("span", { className: "ct-award-kicker" }, [kicker]),
-      el("strong", { className: "ct-award-name" }, [name]),
-      el("span", { className: "ct-award-stat" }, [stat]),
-    ]);
-    btn.addEventListener("click", () => {
-      hide();
-      cb.onSelectFeature(feature);
-    });
-    return btn;
-  };
-
-  const show = (recap: YearRecapData) => {
-    const velLine = recap.velocity.hasShift
-      ? `${recap.velocity.preRatePerWeek.toFixed(1)} → ${recap.velocity.postRatePerWeek.toFixed(1)}/wk (+${recap.velocity.pctChange}%)`
-      : `${recap.releaseCount} releases`;
-
-    const awards: HTMLElement[] = [];
-    if (recap.longestMarathon) {
-      const m = recap.longestMarathon;
-      awards.push(
-        makeAwardBtn(
-          "🐢 Longest Marathon",
-          m.feature.name,
-          `${m.days.toLocaleString()}d · M${m.feature.shippedMilestone ?? ""}`,
-          m.feature,
-        ),
-      );
-    }
-    if (recap.spiciestDebate) {
-      const d = recap.spiciestDebate;
-      awards.push(
-        makeAwardBtn(
-          "🔥 Spiciest Debate",
-          d.name,
-          `${d.counts.blinkDevReplies} blink-dev · ${d.counts.githubTotal} GH`,
-          d,
-        ),
-      );
-    }
-    if (recap.fastestShip) {
-      const fs = recap.fastestShip;
-      awards.push(
-        makeAwardBtn(
-          "⚡ Fastest Ship",
-          fs.feature.name,
-          `${fs.days}d start → M${fs.feature.shippedMilestone ?? ""}`,
-          fs.feature,
-        ),
-      );
-    }
-    if (recap.cliffhangers.length > 0) {
-      const cf = recap.cliffhangers[0];
-      awards.push(
-        makeAwardBtn(
-          "🔭 Watching in 2027",
-          cf.name,
-          `${STAGE_LINES[cf.currentStage].short} · ${cf.counts.githubTotal} GH`,
-          cf,
-        ),
-      );
-    }
-
-    const playDinoBtn = el("button", { type: "button", className: "ct-btn ct-btn-primary" }, ["🦖 Jump 2026 Towers"]);
-    playDinoBtn.addEventListener("click", () => {
-      hide();
-      cb.onStartDinoGame();
-    });
-
-    const copyBtn = el("button", { type: "button", className: CLS_BTN }, ["📋 Copy Receipt"]);
-    copyBtn.addEventListener("click", () => {
-      const receipt = [
-        `🦖 CHROMIUM 2026 WORLD CLEAR`,
-        `${recap.shippedCount} features shipped across ${recap.releaseCount} Chrome releases (${velLine})`,
-        recap.longestMarathon
-          ? `🐢 Longest marathon: ${recap.longestMarathon.feature.name} (${recap.longestMarathon.days.toLocaleString()}d)`
-          : "",
-        recap.spiciestDebate
-          ? `🔥 Spiciest blink-dev: ${recap.spiciestDebate.name} (${recap.spiciestDebate.counts.blinkDevReplies} replies)`
-          : "",
-        `https://rowan.fyi/made/chromium-timeline/`,
-      ]
-        .filter(Boolean)
-        .join("\n");
-      copyTextWithFlash(receipt, copyBtn, "✓ Copied!");
-    });
-
-    const closeBtn = el("button", { type: "button", className: CLS_BTN }, ["Keep Exploring"]);
-    closeBtn.addEventListener("click", hide);
-
-    card.replaceChildren(
-      el("div", { className: "ct-recap-header" }, [
-        el("div", { style: "display:flex;align-items:center;gap:10px;" }, [
-          createOfficialDinoIcon(34),
-          el("div", {}, [
-            el("div", { className: "ct-drawer-kicker" }, ["WORLD CLEAR · 2026 RECEIPT"]),
-            el("h2", { className: "ct-recap-title" }, [
-              `${recap.shippedCount} Features · ${recap.releaseCount} Releases`,
-            ]),
-          ]),
-        ]),
-        el("div", { className: "ct-recap-vel" }, [velLine]),
-      ]),
-      el("div", { className: "ct-award-grid" }, awards),
-      el("div", { className: "ct-recap-actions" }, [playDinoBtn, copyBtn, closeBtn]),
-    );
-    backdrop.classList.add("visible");
-  };
-
-  return {
-    backdrop,
-    show,
-    hide,
-    isOpen: () => backdrop.classList.contains("visible"),
-  };
-}
-
 export function createTransitShell(
   data: TimelineDataset,
   initialState: UrlState,
@@ -662,11 +634,6 @@ export function createTransitShell(
     { type: "button", className: CLS_BTN, id: "ct-theme-btn", title: "Toggle Dark World Night Mode" },
     ["☾"],
   );
-  const trophyBtn = el(
-    "button",
-    { type: "button", className: CLS_BTN, id: "ct-recap-btn", title: "2026 World Clear Receipt" },
-    ["🏆"],
-  );
   const zoomOutBtn = el("button", { type: "button", className: CLS_BTN, "aria-label": "Zoom out" }, ["−"]);
   const zoomInBtn = el("button", { type: "button", className: CLS_BTN, "aria-label": "Zoom in" }, ["+"]);
   const zoomResetBtn = el("button", { type: "button", className: CLS_BTN, title: "Reset camera" }, ["⌖"]);
@@ -688,7 +655,6 @@ export function createTransitShell(
       el("span", { className: "ct-sep" }),
       viewBtn,
       themeBtn,
-      trophyBtn,
       el("span", { className: "ct-sep ct-hide-sm" }),
       el("span", { className: "ct-zoom-group ct-hide-sm" }, [zoomOutBtn, zoomInBtn, zoomResetBtn]),
     ]),
@@ -697,7 +663,7 @@ export function createTransitShell(
 
   /* ---- 2. TOP-CENTER LIVE BROADCAST CHYRON & DINO RUNNER BAR ---- */
   const broadcastBadge = el("span", { className: "ct-bc-badge" }, ["2026"]);
-  const broadcastText = el("span", { className: "ct-bc-text" }, ["Press Play or click any feature on the circuit"]);
+  const broadcastText = el("span", { className: "ct-bc-text" }, ["Watch 284 Chrome & Blink features ship across 2026"]);
   const broadcastBtn = el(
     "button",
     { type: "button", className: "ct-cartridge ct-broadcast", id: "ct-broadcast", title: "Click to inspect feature" },
@@ -712,13 +678,13 @@ export function createTransitShell(
   const dinoExitBtn = el("button", { type: "button", className: CLS_BTN_XS }, ["Exit"]);
   const dinoHud = el("div", { className: "ct-cartridge ct-dino-hud" }, [dinoStatusText, dinoMuteBtn, dinoExitBtn]);
 
-  /* ---- 3. TOP-RIGHT UNIFIED SNES HUD ---- */
-  const hudLine1 = el("div", { className: "ct-hud-top" }, ["M144 · JAN 2026"]);
-  const hudShipped = el("span", { className: "ct-hud-ship" }, ["0 SHIPPED"]);
-  const hudVelocity = el("span", { className: "ct-hud-vel" }, ["—"]);
+  /* ---- 3. TOP-RIGHT SNES RACING DASHBOARD CLUSTER (2 LIVE NEEDLE DIALS) ---- */
+  const hudTitle = el("div", { className: "ct-dash-header" }, ["M144 · JAN 2026"]);
+  const shippedDial = createRacingDial("SHIPPED", "var(--accent-green)", false);
+  const paceDial = createRacingDial("PER WK", "var(--accent-blue)", true);
   const hudBox = el("div", { className: "ct-cartridge ct-hud", id: "ct-scoreboard", "aria-live": "off" }, [
-    hudLine1,
-    el("div", { className: "ct-hud-sub" }, [hudShipped, hudVelocity]),
+    hudTitle,
+    el("div", { className: "ct-dash-dials" }, [shippedDial.root, paceDial.root]),
   ]);
 
   /* ---- 4. VIRAL FEATURE-NAMED DINO GAME OVER CARD ---- */
@@ -738,25 +704,39 @@ export function createTransitShell(
     ],
   );
 
-  /* ---- 5. RIGHT 328PX QUEST CARD & HOVER TOOLTIP & RECAP MODAL ---- */
+  /* ---- 5. RIGHT 328PX QUEST CARD & HOVER TOOLTIP ---- */
   const drawer = el("aside", {
     className: "ct-cartridge ct-drawer hidden",
     inert: true,
     "aria-label": "Feature and release details",
   });
   const tooltip = el("div", { className: "ct-cartridge ct-tooltip" });
-  const recapModal = buildRecapModal(cb);
 
-  /* ---- 6. BOTTOM-CENTER FLOATING TRANSPORT DOCK + SEISMOGRAPH ---- */
+  /* ---- 6. BOTTOM-CENTER FLOATING TRANSPORT DOCK + 3-GEAR SHIFTER + POWER BAR STAGE GAUGES ---- */
   const playBtn = el("button", { type: "button", className: "ct-btn ct-btn-primary", id: "ct-play-btn" }, ["⏸"]);
-  const speedBtn = el("button", { type: "button", className: CLS_BTN, id: "ct-speed-btn", style: "min-width:40px;" }, [
-    "1×",
-  ]);
   const restartBtn = el(
     "button",
     { type: "button", className: CLS_BTN, id: "ct-restart-btn", title: "Restart timeline" },
     ["↺"],
   );
+
+  // 3-Gear Racing Gearbox (1ST = 0.25x equiv, 2ND = 0.5x equiv, 3RD = 1x equiv)
+  const gearLabels = ["1ST", "2ND", "3RD"] as const;
+  const gearBtns = gearLabels.map((lbl, idx) => {
+    const b = el(
+      "button",
+      {
+        type: "button",
+        className: idx === 0 ? "ct-gear-btn active" : "ct-gear-btn",
+        title: `Shift to ${lbl} gear (key ${idx + 1})`,
+      },
+      [lbl],
+    );
+    b.addEventListener("click", () => cb.onGearChange(idx));
+    return b;
+  });
+  const gearBox = el("div", { className: "ct-gearbox", role: "group", "aria-label": "Playback speed gear" }, gearBtns);
+
   const seismoCanvas = el("canvas", { className: "ct-seismo", "aria-hidden": "true" });
   const scrubber = el("input", {
     type: "range",
@@ -770,25 +750,30 @@ export function createTransitShell(
   const scrubberWrap = el("div", { className: "ct-scrubber-wrap" }, [seismoCanvas, scrubber]);
   const playheadReadout = el("span", { className: "ct-playhead-readout" }, ["1 Jan 2026"]);
 
-  const stageCountEls = new Map<StageKey, HTMLElement>();
+  // Car-power-level segmented stage bar gauges!
+  const stageGaugeEls = new Map<StageKey, { val: HTMLElement; fill: HTMLElement }>();
   const legendItems: HTMLElement[] = [
     ...TRUNK_DISPLAY_ORDER.map((k) => {
-      const cntEl = el("strong", { style: "font-variant-numeric:tabular-nums;" }, ["0"]);
-      stageCountEls.set(k, cntEl);
-      return el("span", { className: "ct-legend-item" }, [
-        el("span", { className: "ct-line-swatch", style: `background:${STAGE_LINES[k].colorDay};` }),
-        `${STAGE_LINES[k].short} `,
+      const cntEl = el("strong", { className: "ct-pwr-val" }, ["0"]);
+      const fillEl = el("span", {
+        className: "ct-pwr-fill",
+        style: `background:${STAGE_LINES[k].colorDay};width:0%;`,
+      });
+      stageGaugeEls.set(k, { val: cntEl, fill: fillEl });
+      return el("span", { className: "ct-pwr-item", title: STAGE_LINES[k].label }, [
+        el("span", { className: "ct-pwr-lbl" }, [STAGE_LINES[k].short]),
+        el("span", { className: "ct-pwr-track" }, [fillEl]),
         cntEl,
       ]);
     }),
-    el("span", { className: "ct-legend-sep" }, ["·"]),
+    el("span", { className: "ct-legend-sep" }, ["|"]),
     el("span", { className: "ct-legend-item", title: "Brick colors on Milestone towers" }, [
       el("span", { className: "ct-brick-swatch", style: "background:#15803d;" }),
       "New",
       el("span", { className: "ct-brick-swatch", style: "background:#0284c7;margin-left:3px;" }),
-      "Update",
+      "Upd",
       el("span", { className: "ct-brick-swatch ct-brick-removal", style: "margin-left:3px;" }),
-      "Removal",
+      "Rem",
     ]),
   ];
 
@@ -800,7 +785,7 @@ export function createTransitShell(
   ]);
 
   const dock = el("footer", { className: "ct-cartridge ct-dock" }, [
-    el("div", { className: "ct-playback-row" }, [playBtn, speedBtn, restartBtn, scrubberWrap, playheadReadout]),
+    el("div", { className: "ct-playback-row" }, [playBtn, gearBox, restartBtn, scrubberWrap, playheadReadout]),
     el("div", { className: "ct-legend-row" }, [el("div", { className: "ct-legend-items" }, legendItems), footerLinks]),
   ]);
 
@@ -810,7 +795,7 @@ export function createTransitShell(
     hudBox,
   ]);
 
-  document.body.append(topHudRow, gameOverCard, drawer, tooltip, recapModal.backdrop, dock);
+  document.body.append(topHudRow, gameOverCard, drawer, tooltip, dock);
 
   /* ---- WIRING ---- */
   playDinoBtn.addEventListener("click", () => {
@@ -1139,10 +1124,11 @@ export function createTransitShell(
 
     const hi = String(snap.highScore).padStart(5, "0");
     const sc = String(snap.score).padStart(5, "0");
-    hudLine1.textContent = `HI ${hi}  ${sc}`;
-    hudShipped.textContent = `LAP ${snap.lap}`;
-    hudVelocity.textContent = snap.turboActive ? "⚡ 2W TURBO" : "4W PACE";
-    hudVelocity.classList.toggle("express", snap.turboActive);
+    hudTitle.textContent = `DINO · LAP ${snap.lap} · HI ${hi}`;
+    const scoreFrac =
+      snap.highScore > 0 ? Math.min(1, snap.score / Math.max(500, snap.highScore)) : Math.min(1, snap.score / 1000);
+    shippedDial.set(scoreFrac, sc, "SCORE", false);
+    paceDial.set(snap.turboActive ? 0.92 : 0.62, snap.turboActive ? "2W ⚡" : "4W", "PACE", snap.turboActive);
 
     if (justHitTurbo) {
       lastClearedBanner = "⚡ M153 2-WEEK TURBO! (+20% SPEED · TAP FOR SHORT-HOPS)";
@@ -1168,30 +1154,30 @@ export function createTransitShell(
     }
   };
 
-  let latestRecap: YearRecapData | null = null;
-  trophyBtn.addEventListener("click", () => {
-    if (recapModal.isOpen()) recapModal.hide();
-    else if (latestRecap) recapModal.show(latestRecap);
-  });
-
   return {
     playBtn,
-    speedBtn,
     restartBtn,
     scrubber,
     playheadReadout,
-    setHudStats(shipped, mstoneLabel, monthLabel, velocity, isExpressEra) {
-      hudLine1.textContent = `${mstoneLabel} · ${monthLabel}`;
-      hudShipped.textContent = `${shipped} SHIPPED`;
+    setActiveGear(gearIdx) {
+      gearBtns.forEach((b, i) => b.classList.toggle("active", i === gearIdx));
+    },
+    setHudStats(shipped, totalShippedInRange, mstoneLabel, monthLabel, velocity, isExpressEra) {
+      hudTitle.textContent = `${mstoneLabel} · ${monthLabel}`;
+      const shipFrac = totalShippedInRange > 0 ? shipped / totalShippedInRange : 0;
+      shippedDial.set(shipFrac, String(shipped), "SHIPPED", false);
+
       if (velocity.hasShift) {
         const rate = isExpressEra ? velocity.postRatePerWeek : velocity.preRatePerWeek;
-        hudVelocity.textContent = isExpressEra
-          ? `${rate.toFixed(1)}/wk ⚡2w (+${velocity.pctChange}%)`
-          : `${rate.toFixed(1)}/wk`;
-        hudVelocity.classList.toggle("express", isExpressEra);
+        const rateFrac = Math.min(1, rate / 7.5);
+        paceDial.set(
+          rateFrac,
+          `${rate.toFixed(1)}/w`,
+          isExpressEra ? `⚡2W +${velocity.pctChange}%` : "4W PACE",
+          isExpressEra,
+        );
       } else {
-        hudVelocity.textContent = "";
-        hudVelocity.classList.remove("express");
+        paceDial.set(shipFrac, `${Math.round(shipFrac * 100)}%`, "DONE", false);
       }
     },
     setBroadcast(active) {
@@ -1212,10 +1198,15 @@ export function createTransitShell(
     setSeismograph(bins, expressFrac, nightMode) {
       paintSeismograph(seismoCanvas, bins, expressFrac, nightMode);
     },
-    setStageCounts(counts) {
+    setStageCounts(counts, totalFeatures) {
+      const denom = Math.max(1, totalFeatures * 0.45);
       for (const k of TRUNK_DISPLAY_ORDER) {
-        const node = stageCountEls.get(k);
-        if (node) node.textContent = String(counts[k]);
+        const gauge = stageGaugeEls.get(k);
+        if (!gauge) continue;
+        const n = counts[k];
+        gauge.val.textContent = String(n);
+        const pct = Math.min(100, Math.round((n / (k === "shipped" ? Math.max(1, totalFeatures * 0.6) : denom)) * 100));
+        gauge.fill.style.width = `${pct}%`;
       }
     },
     setFeaturesForSearch(features) {
@@ -1228,14 +1219,5 @@ export function createTransitShell(
     openStationBoard,
     closeDrawer,
     updateDinoGameHud,
-    setYearRecap(recap) {
-      latestRecap = recap;
-    },
-    showYearRecap(recap) {
-      latestRecap = recap;
-      recapModal.show(recap);
-    },
-    hideYearRecap: recapModal.hide,
-    isRecapOpen: recapModal.isOpen,
   };
 }
