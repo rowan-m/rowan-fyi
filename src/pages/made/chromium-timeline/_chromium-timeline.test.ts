@@ -1,32 +1,37 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   STAGE_LINES,
+  STAGE_ORDER,
   getMilestoneAtTime,
   getStageAtTime,
   hydrateCompactData,
   isSafeHttpUrl,
+  normalizeSafeUrl,
   parseMs,
+  readUrlState,
   sliceDataset,
+  writeUrlState,
 } from "./_data";
 import { DinoBarGame } from "./_dino-game";
-import { STORY_LENSES, computeVelocityStats, matchCategoryOrLens, resolveActiveBroadcast } from "./_stories";
+import { STORY_LENSES, matchCategoryOrLens, resolveActiveBroadcast } from "./_stories";
 import {
   BRICK_LAYER_STEP,
+  FEATURE_DYN_STRIDE,
   STAGE_Z,
-  TRUNK_DISPLAY_ORDER,
   buildSpotlightWaypoints,
   buildTransitWorldLayout,
   computeLaneJitter,
-  computePaceExp,
+  computeMicroLagDays,
   coursePoint,
   dayToU,
   dinoTrackPoint,
+  evaluateAllFeaturesIntoBuffer,
   evaluateTrainWorldPos,
   featureTypeToVehicleIdx,
-  getSeasonBlendAtMs,
+  getSeasonAtMs,
 } from "./_transit-layout";
 import type { CompactCorePayload, CompactEventsPayload } from "./_types";
-import { validateFeatureId } from "./feature.json";
+import { GET, buildFeatureDetailPayload, sanitizeExternalUrl, validateFeatureId } from "./feature.json";
 
 function makeCompactFixture(): { core: CompactCorePayload; events: CompactEventsPayload } {
   const core: CompactCorePayload = {
@@ -145,7 +150,7 @@ function makeCompactFixture(): { core: CompactCorePayload; events: CompactEvents
 
 describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
   it("orders lifecycle stages chronologically top-to-bottom with human-readable labels", () => {
-    expect(TRUNK_DISPLAY_ORDER).toEqual(["incubating", "prototype", "origin_trial", "shipping", "approved", "shipped"]);
+    expect(STAGE_ORDER).toEqual(["incubating", "prototype", "origin_trial", "shipping", "approved", "shipped"]);
     expect(STAGE_LINES.prototype.label).toBe("Prototyping");
     expect(STAGE_LINES.shipping.label).toBe("Intent to Ship");
     expect(STAGE_LINES.approved.label).toBe("Approved (3× LGTM)");
@@ -158,9 +163,8 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
 
   it("purges pre-range shipped ghosts and dirty legacy milestones while supporting story lenses", () => {
     const { core, events } = makeCompactFixture();
-    const data = hydrateCompactData(core, events, null);
+    const data = hydrateCompactData(core, events);
 
-    expect(data.milestonesSource).toBe("cached");
     expect(data.milestones[1].cadenceDays).toBe(14);
 
     const slicedAll = sliceDataset(data, parseMs("2026-01-01"), parseMs("2026-12-28"), "all");
@@ -181,16 +185,21 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     expect(getMilestoneAtTime(slicedAll.milestones, parseMs("2026-09-10"))?.mstone).toBe(153);
   });
 
-  it("uses truthful chronological motion, zero-gap brick handoffs, dormant parking, and seismograph bins", () => {
+  it("uses truthful chronological motion, zero-gap brick handoffs, sorted trails, and shared flat-buffer parity", () => {
     const { core, events } = makeCompactFixture();
-    const data = hydrateCompactData(core, events, null);
+    const data = hydrateCompactData(core, events);
     const slice = sliceDataset(data, parseMs("2026-01-01"), parseMs("2026-12-28"));
     const layout = buildTransitWorldLayout(slice);
 
     const packed101 = layout.packedByFid.get(101)!;
     const packed202 = layout.packedByFid.get(202)!;
 
+    // Trail segments are sorted ascending by day1 for GPU instanceCount clamping
     expect(layout.trailSegments.filter((s) => s.featureIndex === packed101.index).length).toBeGreaterThan(5);
+    for (let i = 1; i < layout.trailSegments.length; i++) {
+      expect(layout.trailSegments[i].day1).toBeGreaterThanOrEqual(layout.trailSegments[i - 1].day1);
+    }
+
     const brick101 = layout.bricks.find((b) => b.feature.id === 101);
     expect(brick101).toBeDefined();
     expect(brick101?.brickKind).toBe(0); // New API emerald brick
@@ -210,6 +219,24 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     const m153Pt = coursePoint(dayToU(981, slice.startDay, slice.endDay), STAGE_Z.shipped);
     expect(Math.hypot(dockedPos.x - m153Pt.x, dockedPos.z - m153Pt.z)).toBeLessThan(9.0);
 
+    // Shared flat-buffer evaluator matches evaluateTrainWorldPos for moving, staging, and parked cars
+    const buf = new Float32Array(layout.packed.length * FEATURE_DYN_STRIDE);
+    for (const testDay of [790, 824, 982]) {
+      evaluateAllFeaturesIntoBuffer(layout, testDay, buf);
+      for (const p of layout.packed) {
+        const ref = evaluateTrainWorldPos(p, testDay, slice.startDay, slice.endDay);
+        const o = p.index * FEATURE_DYN_STRIDE;
+        if (!ref.visible) {
+          expect(buf[o + 3]).toBe(0);
+        } else {
+          expect(buf[o]).toBeCloseTo(ref.x, 4);
+          expect(buf[o + 1]).toBeCloseTo(ref.y, 4);
+          expect(buf[o + 2]).toBeCloseTo(ref.z, 4);
+          expect(buf[o + 8]).toBe(ref.stageIdx);
+        }
+      }
+    }
+
     // Feature-type vehicle mapping assigns distinct 4-direction car silhouettes per feature type
     expect(featureTypeToVehicleIdx("new")).toBe(0);
     expect(featureTypeToVehicleIdx("existing")).toBe(1);
@@ -226,26 +253,24 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     // Active unshipped feature continues advancing smoothly in its lane (never freezes mid-track!)
     const activeLatePos = evaluateTrainWorldPos(packed202, 1080, slice.startDay, slice.endDay);
     expect(activeLatePos.visible).toBe(true);
-    expect(activeLatePos.dormant).toBe(false);
+    expect(activeLatePos.docked).toBe(false);
 
-    // Velocity comparison & broadcast beats work cleanly
-    const vel = computeVelocityStats(layout.stations);
-    expect(vel.hasShift).toBe(true);
-    const beat = resolveActiveBroadcast(982, layout.stations, data.featureById);
+    // Broadcast beats resolve via indexed station day map
+    const beat = resolveActiveBroadcast(982, layout.stationDayByMstone, data.featureById);
     expect(beat?.beat.mstone).toBe(153);
 
     // Calendar seasonal biome mapping reflects actual release months
-    expect(getSeasonBlendAtMs(parseMs("2026-01-15")).primary).toBe("winter");
-    expect(getSeasonBlendAtMs(parseMs("2026-04-15")).primary).toBe("spring");
-    expect(getSeasonBlendAtMs(parseMs("2026-07-15")).primary).toBe("summer");
-    expect(getSeasonBlendAtMs(parseMs("2026-10-15")).primary).toBe("autumn");
-    expect(getSeasonBlendAtMs(parseMs("2026-12-15")).primary).toBe("winter");
+    expect(getSeasonAtMs(parseMs("2026-01-15"))).toBe("winter");
+    expect(getSeasonAtMs(parseMs("2026-04-15"))).toBe("spring");
+    expect(getSeasonAtMs(parseMs("2026-07-15"))).toBe("summer");
+    expect(getSeasonAtMs(parseMs("2026-10-15"))).toBe("autumn");
+    expect(getSeasonAtMs(parseMs("2026-12-15"))).toBe("winter");
 
     // 53-bit ChromeStatus IDs hash to distinct lanes and micro-staggers (bounded <= 8.5d)
     const sampleIds = [5162859838046208, 5149982495473664, 5172185950027776, 5113519903342592, 5094270291673088];
     expect(new Set(sampleIds.map((id) => computeLaneJitter(id).toFixed(3))).size).toBe(sampleIds.length);
     for (const id of sampleIds) {
-      const lag = computePaceExp(id);
+      const lag = computeMicroLagDays(id);
       expect(lag).toBeGreaterThanOrEqual(0);
       expect(lag).toBeLessThanOrEqual(8.5);
     }
@@ -257,7 +282,7 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
 
   it("runs arcade Dino physics: feature-named bonk, variable jump height, M153 turbo, and clearing hurdles", () => {
     const { core, events } = makeCompactFixture();
-    const data = hydrateCompactData(core, events, null);
+    const data = hydrateCompactData(core, events);
     const slice = sliceDataset(data, parseMs("2026-01-01"), parseMs("2026-12-28"));
     const layout = buildTransitWorldLayout(slice);
 
@@ -278,6 +303,7 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     expect(bonked).toBe(true);
     expect(game.hitStation?.mstone).toBe(153);
     expect(game.hitStation?.headlineFeature?.id).toBe(101);
+    expect(game.snapshot(null).hitStation?.mstone).toBe(153);
 
     // Jumping over M153 clears it cleanly, activates M153 2-week Turbo, and awards points!
     day = game.start(979, slice.startDay);
@@ -294,6 +320,7 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     expect(sawTurbo).toBe(true);
     expect(game.gameOver).toBe(false);
     expect(game.score).toBeGreaterThanOrEqual(100);
+    expect(game.snapshot(cleared).clearedMstone).toBe(153);
 
     // Variable jump height (short-hop via releaseJump) produces lower apex than full jump
     const fullGame = new DinoBarGame();
@@ -330,17 +357,15 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     expect(Math.max(...dists) - Math.min(...dists)).toBeLessThan(0.08);
   });
 
-  it("normalizes stage peaks, computes dynamic moves/week, and keeps unshipped cars advancing continuously", () => {
+  it("normalizes stage peaks via sweep-line and keeps unshipped cars advancing continuously", () => {
     const { core, events } = makeCompactFixture();
-    const data = hydrateCompactData(core, events, null);
+    const data = hydrateCompactData(core, events);
     const slice = sliceDataset(data, parseMs("2026-01-01"), parseMs("2026-12-28"));
     const layout = buildTransitWorldLayout(slice);
 
     // Stage peaks reflect true max reached in range (shipped peak matches shipped station totals)
     expect(layout.stagePeaks.shipped).toBe(2);
     expect(layout.stagePeaks.prototype).toBeGreaterThanOrEqual(1);
-    expect(layout.peakMovesPerWeek).toBeGreaterThan(0);
-    expect(layout.dailyMovesPerWeek.length).toBeGreaterThan(300);
 
     // Unshipped feature keeps advancing with playhead all the way to endDay (never freezes mid-track!)
     const unshipped = layout.packedByFid.get(202);
@@ -350,17 +375,102 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
       const late = evaluateTrainWorldPos(unshipped, slice.endDay - 2, slice.startDay, slice.endDay);
       expect(mid.visible).toBe(true);
       expect(late.visible).toBe(true);
-      expect(mid.dormant).toBe(false);
-      expect(late.dormant).toBe(false);
+      expect(mid.docked).toBe(false);
+      expect(late.docked).toBe(false);
       expect(late.x).toBeGreaterThan(mid.x + 40);
     }
   });
 
-  it("validates feature ids and safe URLs", () => {
+  it("clamps URL query dates and preserves theme & view parameters safely", () => {
+    const replaceState = vi.fn();
+    vi.stubGlobal("window", {
+      location: {
+        pathname: "/made/chromium-timeline/",
+        search: "?start=1999-01-01&end=2099-12-31&theme=night&view=flat&feature=5162859838046208&cat=lens:css",
+      },
+      history: { replaceState },
+    });
+    try {
+      const parsed = readUrlState();
+      expect(parsed.start).toBe("2024-01-01");
+      expect(parsed.end).toBe("2026-12-31");
+      expect(parsed.theme).toBe("night");
+      expect(parsed.view).toBe("flat");
+      expect(parsed.featureId).toBe(5162859838046208);
+      expect(parsed.category).toBe("lens:css");
+
+      writeUrlState(parsed);
+      expect(replaceState).toHaveBeenCalledWith(
+        null,
+        "",
+        "/made/chromium-timeline/?start=2024-01-01&end=2026-12-31&feature=5162859838046208&cat=lens%3Acss&view=flat&theme=night",
+      );
+
+      // Inverted dates fall back safely to default range
+      vi.stubGlobal("window", {
+        location: { pathname: "/made/chromium-timeline/", search: "?start=2026-12-01&end=2026-01-01&feature=0123" },
+        history: { replaceState },
+      });
+      const fallback = readUrlState();
+      expect(fallback.start).toBe("2026-01-01");
+      expect(fallback.end).toBe("2026-12-28");
+      expect(fallback.featureId).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("validates feature ids, sanitizes external URLs, and enforces feature.json security controls", async () => {
     expect(validateFeatureId("5162859838046208")).toBe("5162859838046208");
+    expect(validateFeatureId("0123")).toBeNull();
+    expect(validateFeatureId("99999999999999999999")).toBeNull();
     expect(validateFeatureId("../etc/passwd")).toBeNull();
     expect(validateFeatureId("")).toBeNull();
+
     expect(isSafeHttpUrl("https://chromestatus.com/feature/101")).toBe(true);
     expect(isSafeHttpUrl("javascript:alert(1)")).toBe(false);
+    expect(normalizeSafeUrl("https://user:pass@example.com/")).toBeNull();
+    expect(
+      sanitizeExternalUrl("https://groups.google.com/a/chromium.org/g/blink-dev/c/abc", "https://groups.google.com"),
+    ).toBe("https://groups.google.com/a/chromium.org/g/blink-dev/c/abc");
+    expect(sanitizeExternalUrl("https://evil.example/blink-dev", "https://groups.google.com")).toBeNull();
+
+    const payload = buildFeatureDetailPayload(
+      101,
+      {
+        summary: "  Summary text  ",
+        spec_link: "https://w3c.github.io/spec/",
+        explainer_links: ["javascript:alert(1)", "https://github.com/w3c/explainer"],
+        stages: [
+          { stage_type: 160, intent_thread_url: "https://evil.example/thread" },
+          { stage_type: 160, intent_thread_url: "https://groups.google.com/a/chromium.org/g/blink-dev/c/xyz" },
+        ],
+      },
+      null,
+      null,
+      null,
+    );
+    expect(payload.summary).toBe("Summary text");
+    expect(payload.explainerUrls).toEqual(["https://github.com/w3c/explainer"]);
+    expect(payload.blinkDevUrls).toEqual([
+      { stage: "I2S", url: "https://groups.google.com/a/chromium.org/g/blink-dev/c/xyz" },
+    ]);
+
+    const crossSiteRes = await GET({
+      request: new Request("https://rowan.fyi/made/chromium-timeline/feature.json?id=5162859838046208", {
+        headers: { "sec-fetch-site": "cross-site" },
+      }),
+      url: new URL("https://rowan.fyi/made/chromium-timeline/feature.json?id=5162859838046208"),
+    } as Parameters<typeof GET>[0]);
+    expect(crossSiteRes.status).toBe(403);
+    expect(crossSiteRes.headers.get("vary")).toBe("Sec-Fetch-Site");
+
+    const badIdRes = await GET({
+      request: new Request("https://rowan.fyi/made/chromium-timeline/feature.json?id=000"),
+      url: new URL("https://rowan.fyi/made/chromium-timeline/feature.json?id=000"),
+    } as Parameters<typeof GET>[0]);
+    expect(badIdRes.status).toBe(400);
+    expect(badIdRes.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(badIdRes.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors 'none'");
   });
 });

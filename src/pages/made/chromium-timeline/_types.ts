@@ -6,11 +6,7 @@ export type FeatureType = "new" | "existing" | "psa" | "deprecation" | "enterpri
 
 export interface Milestone {
   mstone: number;
-  branch: string | null;
-  stable: string;
-  branchMs: number;
   stableMs: number;
-  branchDay: number;
   stableDay: number;
   cadenceDays: number;
 }
@@ -24,12 +20,8 @@ export interface StageEntry {
 }
 
 export interface TimelineEvent {
-  id: string;
-  featureId: number;
-  featureName: string;
   tMs: number;
   day: number;
-  date: string;
   type: EventType;
   count: number;
 }
@@ -51,7 +43,6 @@ export interface Feature {
   shippedDate: string | null;
   shippedMs: number | null;
   shippedDay: number | null;
-  otMilestones: [number, number | null] | null;
   currentStage: StageKey;
   firstMs: number;
   firstDay: number;
@@ -65,24 +56,10 @@ export interface Feature {
   githubUrl: string | null;
 }
 
-export interface DatasetCoverage {
-  totalFeatures: number;
-  shippedIn2026: number;
-  withOriginTrial: number;
-  withI2sApproved?: number;
-  withLgtms: number;
-  withBlinkDevReplies: number;
-  withGithubActivity: number;
-  totalEvents: number;
-}
-
 export interface TimelineDataset {
   baseMs: number;
-  generatedAt: string;
   defaultRange: { start: string; end: string };
-  coverage: DatasetCoverage;
   milestones: Milestone[];
-  milestonesSource: "live" | "cached";
   features: Feature[];
   featureById: Map<number, Feature>;
   categories: string[];
@@ -90,8 +67,6 @@ export interface TimelineDataset {
 
 export interface DatasetSlice {
   baseMs: number;
-  startMs: number;
-  endMs: number;
   startDay: number;
   endDay: number;
   milestones: Milestone[];
@@ -100,8 +75,6 @@ export interface DatasetSlice {
 }
 
 export interface LoadProgress {
-  step: number;
-  totalSteps: number;
   percent: number;
   label: string;
   detail: string;
@@ -122,8 +95,6 @@ export interface LiveActivityItem {
 export interface LiveFeatureDetail {
   id: number;
   summary: string;
-  blinkComponents: string[];
-  starCount: number;
   specUrl: string | null;
   explainerUrls: string[];
   bugUrl: string | null;
@@ -132,8 +103,6 @@ export interface LiveFeatureDetail {
   signals: {
     firefox: LiveSignal | null;
     safari: LiveSignal | null;
-    webdev: LiveSignal | null;
-    baseline: { status: string; lowDate: string | null } | null;
   };
   recentActivity: LiveActivityItem[];
   source: "live" | "fallback";
@@ -161,10 +130,10 @@ export interface CompactFeatureRecord {
 export interface CompactCorePayload {
   v: number;
   base: string;
-  gen: string;
+  gen?: string;
   range: { start: string; end: string };
   cats: string[];
-  cov: DatasetCoverage;
+  cov?: Record<string, number>;
   ms: [number, number | null, number, number][];
   f: CompactFeatureRecord[];
 }
@@ -182,6 +151,6 @@ export interface UrlState {
   category: string;
   at?: string | null;
   view?: "flat" | "3d";
-  theme?: "night" | "day";
+  theme?: "night" | "day" | null;
   dinoGame?: boolean;
 }

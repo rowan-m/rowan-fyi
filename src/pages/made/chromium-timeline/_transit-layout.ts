@@ -1,23 +1,14 @@
 /**
- * Shared 3D SNES Overworld / Micro Machines 2D winding course math.
- * Exact parity between CPU hit-testing, seasonal pixel-art overworld map, 16-bit slipstream trails,
- * sleek single-feature spotlight ribbon, feature-type stacked Milestone piles, Dino Mini-Game physics,
- * and GPU InstancedMesh shaders.
- *
- * Truthful Motion Model:
- *  - Zero fake `paceExp` hash lag: active vehicles ride honestly at the current calendar frontier (tiny 0..4.5d micro-stagger only).
- *  - Clamped snappy stage-hop duration (`min(7.5d, 0.72 * stageGap)`) eliminates 100% of mid-air teleports.
- *  - Open-ended dormant features gently park/dim after their last real touch instead of stampeding into a year-end pileup!
- *  - Shipping vehicles stay visible right up to their brick's exact launchDay (zero invisible gap).
+ * Shared 3D SNES Overworld / Micro Machines winding course math & CPU feature evaluator.
+ * Single source of truth across hit-testing, seasonal overworld map, feature trails,
+ * single-feature spotlight ribbon, stacked Milestone piles, Dino physics, and shared GPU buffers.
  */
 
-import { STAGE_INDEX_MAP, dayOffsetToMs } from "./_data";
+import { STAGE_INDEX_MAP, STAGE_ORDER, dayOffsetToMs } from "./_data";
 import type { DatasetSlice, Feature, FeatureType, Milestone, StageKey } from "./_types";
 
 export const HALF_SPAN_X = 104;
-export const WORLD_SPAN_X = HALF_SPAN_X * 2;
 
-/** Analytical multi-bend overworld curve constants (mirrored verbatim in GLSL!). */
 export const CURVE_AMP1 = 23.5;
 export const CURVE_FREQ1 = 1.26;
 export const CURVE_PHASE1 = 0.36;
@@ -29,24 +20,20 @@ export const CURVE_Z_BIAS = -2.0;
 export const SWITCH_DAYS = 7.5;
 export const SHIP_SURGE_DAYS = 2.6;
 export const LANE_SPREAD_Z = 1.02;
-
-/** Features starting within the window wait along the northern pit-lane shoulder before merging onto the circuit! */
 export const PIT_WAIT_DAYS = 24.0;
 export const PIT_MERGE_DAYS = 3.2;
-/** Shipped features pull off into a tidy winner's paddock beside their Milestone tower over 3.2 days! */
 export const PARK_DRIVE_DAYS = 3.2;
-
-/** Dino trails 14 days behind the active frontier so every Milestone feature pile finishes stacking before Dino leaps it. */
 export const DINO_LAG_DAYS = 14.0;
 
-/** Proportional brick dimensions in each 2x2 Milestone pile so 32-feature towers read tall yet Dino clears them cleanly! */
 export const BRICK_W = 1.44;
 export const BRICK_H = 0.58;
 export const BRICK_D = 1.34;
 export const BRICK_LAYER_STEP = 0.6;
 export const BRICK_STAGGER_DAYS = 0.06;
 
-/** Standard chronological Chromium lifecycle normal offsets ordered top-to-bottom. */
+/** Stride in floats for the shared CPU->GPU dynamic feature state buffer (Cars + Shadows + Picking). */
+export const FEATURE_DYN_STRIDE = 10;
+
 export const STAGE_Z: Readonly<Record<StageKey, number>> = {
   incubating: -15.0,
   prototype: -9.2,
@@ -56,30 +43,16 @@ export const STAGE_Z: Readonly<Record<StageKey, number>> = {
   shipped: 15.2,
 };
 
-/** Array indexed by STAGE_INDEX_MAP (0..5) for GLSL parity. */
 export const STAGE_Z_ARRAY: readonly number[] = [
-  STAGE_Z.incubating, // 0
-  STAGE_Z.prototype, // 1
-  STAGE_Z.origin_trial, // 2
-  STAGE_Z.shipping, // 3
-  STAGE_Z.approved, // 4
-  STAGE_Z.shipped, // 5
+  STAGE_Z.incubating,
+  STAGE_Z.prototype,
+  STAGE_Z.origin_trial,
+  STAGE_Z.shipping,
+  STAGE_Z.approved,
+  STAGE_Z.shipped,
 ];
 
-export const TRUNK_DISPLAY_ORDER: readonly StageKey[] = [
-  "incubating",
-  "prototype",
-  "origin_trial",
-  "shipping",
-  "approved",
-  "shipped",
-];
-
-/** Ambient timeline Dino runs slightly in front of Shipped; Dino mini-game runs directly on STAGE_Z.shipped! */
-export const DINO_RAIL_Z_OFFSET = 2.6;
-export const DINO_RAIL_OFFSET = STAGE_Z.shipped + DINO_RAIL_Z_OFFSET;
-
-/** Normalized course river crossing u-coordinate (centered cleanly in the wide gap between M148 and M149). */
+export const DINO_RAIL_OFFSET = STAGE_Z.shipped + 2.6;
 export const RIVER_CROSS_U = -0.235;
 
 export interface CourseFrame {
@@ -129,54 +102,35 @@ export function dinoTrackPoint(u: number, onShippedLane = false): { x: number; z
   return coursePoint(u, onShippedLane ? STAGE_Z.shipped : DINO_RAIL_OFFSET);
 }
 
-export function dayToWorldX(day: number, startDay: number, endDay: number): number {
-  return dayToU(day, startDay, endDay) * HALF_SPAN_X;
-}
-
 export type SeasonKey = "winter" | "spring" | "summer" | "autumn";
 
-/** Maps a UTC calendar timestamp to continuous seasonal blend weights (winter=Dec-Feb, spring=Mar-May, summer=Jun-Aug, autumn=Sep-Nov). */
-export function getSeasonBlendAtMs(tMs: number): {
-  primary: SeasonKey;
-  secondary: SeasonKey;
-  mix: number;
-  monthFloat: number;
-} {
-  const dt = new Date(tMs);
-  const m = dt.getUTCMonth();
-  const d = dt.getUTCDate() - 1;
-  const monthFloat = m + d / 30.5;
-
-  const boundaries: readonly { center: number; from: SeasonKey; to: SeasonKey }[] = [
-    { center: 2.0, from: "winter", to: "spring" },
-    { center: 5.0, from: "spring", to: "summer" },
-    { center: 8.0, from: "summer", to: "autumn" },
-    { center: 11.0, from: "autumn", to: "winter" },
-  ];
-  const halfBand = 0.42;
-  for (const b of boundaries) {
-    if (Math.abs(monthFloat - b.center) < halfBand) {
-      const t = (monthFloat - (b.center - halfBand)) / (halfBand * 2);
-      return t <= 0.5
-        ? { primary: b.from, secondary: b.to, mix: t, monthFloat }
-        : { primary: b.to, secondary: b.from, mix: 1 - t, monthFloat };
-    }
-  }
-  let primary: SeasonKey = "winter";
-  if (monthFloat >= 2.0 && monthFloat < 5.0) primary = "spring";
-  else if (monthFloat >= 5.0 && monthFloat < 8.0) primary = "summer";
-  else if (monthFloat >= 8.0 && monthFloat < 11.0) primary = "autumn";
-  return { primary, secondary: primary, mix: 0, monthFloat };
+/** Maps a UTC calendar timestamp to its primary meteorological season (winter=Dec-Feb, spring=Mar-May, etc.). */
+export function getSeasonAtMs(tMs: number): SeasonKey {
+  const m = new Date(tMs).getUTCMonth();
+  if (m >= 2 && m < 5) return "spring";
+  if (m >= 5 && m < 8) return "summer";
+  if (m >= 8 && m < 11) return "autumn";
+  return "winter";
 }
 
-export function getSeasonAtU(
-  u: number,
-  baseMs: number,
-  startDay: number,
-  endDay: number,
-): { primary: SeasonKey; secondary: SeasonKey; mix: number; monthFloat: number } {
-  const day = uToDay(u, startDay, endDay);
-  return getSeasonBlendAtMs(dayOffsetToMs(baseMs, day));
+export function getSeasonAtU(u: number, baseMs: number, startDay: number, endDay: number): SeasonKey {
+  return getSeasonAtMs(dayOffsetToMs(baseMs, uToDay(u, startDay, endDay)));
+}
+
+/** Shared helper identifying the first 2-week release cadence Milestone (M153). */
+export function isExpressStartStation(stations: readonly MilestoneStation[], index: number): boolean {
+  if (index <= 0 || index >= stations.length) return false;
+  const cur = stations[index].milestone;
+  const prev = stations[index - 1].milestone;
+  return (cur.cadenceDays <= 16 || cur.mstone >= 153) && prev.cadenceDays > 16 && prev.mstone < 153;
+}
+
+export function findExpressStartDay(stations: readonly MilestoneStation[]): number | null {
+  for (let i = 1; i < stations.length; i++) {
+    const m = stations[i].milestone;
+    if (m.cadenceDays <= 16 || m.mstone >= 153) return m.stableDay;
+  }
+  return null;
 }
 
 function hashFeatureId(featureId: number, salt: number): number {
@@ -193,18 +147,16 @@ export function computeLaneJitter(featureId: number): number {
 }
 
 /** Honest micro-stagger (0..8.5 days) to give racing peloton cars breathing room without distorting chronology. */
-export function computePaceExp(featureId: number): number {
+export function computeMicroLagDays(featureId: number): number {
   return (hashFeatureId(featureId, 0x85a308d3) / 0xffffffff) * 8.5;
 }
 
-/** Maps FeatureType to brick shader color bucket: 0 = New API (emerald), 1 = Enhancement/PSA (cobalt), 2 = Removal (crimson striped). */
 export function featureTypeToBrickKind(ft: FeatureType): number {
   if (ft === "deprecation") return 2;
   if (ft === "existing" || ft === "psa" || ft === "enterprise") return 1;
   return 0;
 }
 
-/** Maps FeatureType to 16-bit vehicle silhouette column: 0=Coupe (New), 1=Hatchback (Existing), 2=Van (PSA), 3=Tow Truck (Removal). */
 export function featureTypeToVehicleIdx(ft: FeatureType): number {
   if (ft === "deprecation") return 3;
   if (ft === "psa" || ft === "enterprise") return 2;
@@ -224,14 +176,13 @@ export interface MilestoneStation {
   headingRad: number;
   pileWidth: number;
   pileHeight: number;
-  layers: number;
   shippedFeatures: Feature[];
 }
 
 export interface StackedBrickSpec {
   feature: Feature;
   featureIndex: number;
-  brickKind: number; // 0=new emerald, 1=enhancement cobalt, 2=deprecation crimson striped
+  brickKind: number;
   fromX: number;
   fromZ: number;
   launchDay: number;
@@ -253,10 +204,7 @@ export interface ActiveTrailSegment {
   z2: number;
   day1: number;
   day2: number;
-  dist1: number;
-  dist2: number;
   stageIdx: number;
-  shipDay: number;
   isTransition: boolean;
 }
 
@@ -265,15 +213,10 @@ export interface PackedFeatureLayout {
   index: number;
   times: [number, number, number, number, number, number];
   stageIds: [number, number, number, number, number, number];
-  /** Vehicle silhouette column (0=New Coupe, 1=Update Hatchback, 2=PSA Van, 3=Removal Tow Truck). */
   vehicleTypeIdx: number;
-  /** Exact day vehicle hands off to its 3D StackedBrickSpec (zero gap!) or -1e9 if unshipped. */
   shipHandoffDay: number;
-  /** Parking bay world coordinates beside the shipping Milestone tower (mirroring the north staging shoulder). */
   parkX: number;
   parkZ: number;
-  /** Latest active calendar day inside slice + 26d grace; open-ended dormant cars settle cleanly here instead of piling up at Dec! */
-  activeEndDay: number;
   laneJitter: number;
   microLagDays: number;
   pileHeight: number;
@@ -291,17 +234,13 @@ export interface TransitWorldLayout {
   startDay: number;
   endDay: number;
   stations: MilestoneStation[];
+  stationDayByMstone: Map<number, number>;
   packed: PackedFeatureLayout[];
   packedByFid: Map<number, PackedFeatureLayout>;
   bricks: StackedBrickSpec[];
   trailSegments: ActiveTrailSegment[];
   activityBins: ActivityBin[];
-  /** Highest simultaneous count reached by each lifecycle stage across [startDay, endDay]. */
   stagePeaks: Record<StageKey, number>;
-  /** Rolling 10-day stage-transitions + ships per week for each integer day offset from startDay. */
-  dailyMovesPerWeek: number[];
-  /** Peak rolling moves/week across [startDay, endDay] for normalizing the top-right tachometer dial. */
-  peakMovesPerWeek: number;
 }
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -309,19 +248,16 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/**
- * Evaluates a feature vehicle's exact 3D position at `playheadDay`.
- * Matches the GLSL billboard & shadow shaders identically along the winding 2D overworld course.
- */
 export interface EvaluatedTrainPos {
   visible: boolean;
   x: number;
   y: number;
   z: number;
+  tx: number;
+  tz: number;
   stageIdx: number;
   airborne: boolean;
   docked: boolean;
-  dormant: boolean;
   staging: boolean;
 }
 
@@ -333,25 +269,23 @@ export function evaluateTrainWorldPos(
 ): EvaluatedTrainPos {
   const t0 = p.times[0];
   if (playheadDay < t0) {
-    // Wait neatly by the northern shoulder of the course before joining!
     if (t0 > startDay + 1.0 && t0 <= endDay && playheadDay >= t0 - PIT_WAIT_DAYS) {
       const entryStage = p.stageIds[0];
-      const u = dayToU(Math.min(endDay, t0), startDay, endDay);
-      const fr = courseFrame(u);
+      const fr = courseFrame(dayToU(Math.min(endDay, t0), startDay, endDay));
       const pitOff = STAGE_Z.incubating - 4.0 - Math.abs(p.laneJitter) * 1.9;
       const entryOff = STAGE_Z_ARRAY[entryStage] + p.laneJitter * LANE_SPREAD_Z;
       const mergeFrac = smoothstep(t0 - PIT_MERGE_DAYS, t0, playheadDay);
       const laneOff = pitOff + (entryOff - pitOff) * mergeFrac;
-      const hopY = 0.36 + Math.sin(mergeFrac * Math.PI) * 0.7;
       return {
         visible: true,
         x: fr.x + fr.nx * laneOff,
-        y: hopY,
+        y: 0.36 + Math.sin(mergeFrac * Math.PI) * 0.7,
         z: fr.z + fr.nz * laneOff,
+        tx: fr.tx,
+        tz: fr.tz,
         stageIdx: entryStage,
         airborne: false,
         docked: false,
-        dormant: false,
         staging: true,
       };
     }
@@ -360,10 +294,11 @@ export function evaluateTrainWorldPos(
       x: 0,
       y: 0,
       z: 0,
+      tx: 1,
+      tz: 0,
       stageIdx: 0,
       airborne: false,
       docked: false,
-      dormant: false,
       staging: false,
     };
   }
@@ -377,23 +312,23 @@ export function evaluateTrainWorldPos(
   const prevStage = activeIdx > 0 ? p.stageIds[activeIdx - 1] : curStage;
   const enteredDay = p.times[activeIdx];
   const nextRaw = activeIdx < 5 ? p.times[activeIdx + 1] : 1e9;
-  const nextDay = nextRaw < 1e8 ? nextRaw : p.activeEndDay;
+  const nextDay = nextRaw < 1e8 ? nextRaw : endDay;
 
   if (p.shipHandoffDay > -1e8 && playheadDay >= p.shipHandoffDay) {
-    const stPt = coursePoint(dayToU(Math.max(startDay, p.shipHandoffDay), startDay, endDay), STAGE_Z.shipped);
+    const fr = courseFrame(dayToU(Math.max(startDay, p.shipHandoffDay), startDay, endDay));
+    const stX = fr.x + fr.nx * STAGE_Z.shipped;
+    const stZ = fr.z + fr.nz * STAGE_Z.shipped;
     const parkFrac = smoothstep(p.shipHandoffDay, p.shipHandoffDay + PARK_DRIVE_DAYS, playheadDay);
-    const px = stPt.x + (p.parkX - stPt.x) * parkFrac;
-    const pz = stPt.z + (p.parkZ - stPt.z) * parkFrac;
-    const hopY = 0.36 + Math.sin(parkFrac * Math.PI) * 0.65;
     return {
       visible: true,
-      x: px,
-      y: hopY,
-      z: pz,
+      x: stX + (p.parkX - stX) * parkFrac,
+      y: 0.36 + Math.sin(parkFrac * Math.PI) * 0.65,
+      z: stZ + (p.parkZ - stZ) * parkFrac,
+      tx: fr.tx,
+      tz: fr.tz,
       stageIdx: 5,
       airborne: false,
       docked: true,
-      dormant: false,
       staging: false,
     };
   }
@@ -405,27 +340,215 @@ export function evaluateTrainWorldPos(
   const switchFrac = stageChanged ? smoothstep(0, switchDur, switchAge) : 1;
   const airborne = stageChanged && switchAge >= 0 && switchAge < switchDur;
 
-  const isDormant = false;
-  const clampedDay = Math.min(endDay, playheadDay);
-  const xDay = Math.max(startDay, Math.max(enteredDay, clampedDay - p.microLagDays));
-
-  const u = dayToU(Math.min(endDay, xDay), startDay, endDay);
-  const fr = courseFrame(u);
+  const xDay = Math.max(startDay, Math.max(enteredDay, Math.min(endDay, playheadDay) - p.microLagDays));
+  const fr = courseFrame(dayToU(Math.min(endDay, xDay), startDay, endDay));
   const fromOff = STAGE_Z_ARRAY[prevStage] + p.laneJitter * LANE_SPREAD_Z;
   const toOff = STAGE_Z_ARRAY[curStage] + p.laneJitter * LANE_SPREAD_Z;
   const laneOff = fromOff + (toOff - fromOff) * switchFrac;
   const arcSway = stageChanged ? Math.sin(switchFrac * Math.PI) * p.laneJitter * 1.1 : 0;
-
-  const x = fr.x + fr.nx * laneOff + fr.tx * arcSway;
-  const z = fr.z + fr.nz * laneOff + fr.tz * arcSway;
   const laneSpan = Math.abs(toOff - fromOff);
   const arcH = stageChanged ? Math.min(6.8, 2.6 + laneSpan * 0.16) : 0;
-  const y = 0.48 + Math.sin(switchFrac * Math.PI) * arcH;
 
-  return { visible: true, x, y, z, stageIdx: curStage, airborne, docked: false, dormant: isDormant, staging: false };
+  return {
+    visible: true,
+    x: fr.x + fr.nx * laneOff + fr.tx * arcSway,
+    y: 0.48 + Math.sin(switchFrac * Math.PI) * arcH,
+    z: fr.z + fr.nz * laneOff + fr.tz * arcSway,
+    tx: fr.tx,
+    tz: fr.tz,
+    stageIdx: switchFrac > 0.35 ? curStage : prevStage,
+    airborne,
+    docked: false,
+    staging: false,
+  };
 }
 
-function collectTrailSampleDays(p: PackedFeatureLayout, beginDay: number, stopDay: number, stepDays = 9): number[] {
+/**
+ * Evaluates all features once per frame directly into a flat Float32Array (stride 10)
+ * shared by Vehicle billboards, Ground shadows, hover picking, and spotlight cursor.
+ * Layout per feature i (offset o = i * 10):
+ *  [0..3]: x, y, z, sx (sx <= 0 means hidden)
+ *  [4..7]: tx, tz, sy, tiltRad
+ *  [8..9]: stageIdx, flags (0 = moving, 1 = staging/parked)
+ */
+function writeStagingSlot(
+  p: PackedFeatureLayout,
+  playheadDay: number,
+  startDay: number,
+  endDay: number,
+  invSpan2: number,
+  w1: number,
+  w2: number,
+  dzScale1: number,
+  dzScale2: number,
+  out: Float32Array,
+  o: number,
+): void {
+  const t0 = p.times[0];
+  if (t0 <= startDay + 1.0 || t0 > endDay || playheadDay < t0 - PIT_WAIT_DAYS) {
+    out[o + 3] = 0;
+    return;
+  }
+  const entryStage = p.stageIds[0];
+  const u = -1 + (Math.min(endDay, t0) - startDay) * invSpan2;
+  const a1 = u * w1 + CURVE_PHASE1;
+  const a2 = u * w2 + CURVE_PHASE2;
+  const cx = u * HALF_SPAN_X;
+  const cz = Math.sin(a1) * CURVE_AMP1 + Math.cos(a2) * CURVE_AMP2 + CURVE_Z_BIAS;
+  const dz = Math.cos(a1) * dzScale1 - Math.sin(a2) * dzScale2;
+  const invL = 1 / Math.hypot(HALF_SPAN_X, dz);
+  const tx = HALF_SPAN_X * invL;
+  const tz = dz * invL;
+  const pitOff = STAGE_Z.incubating - 4.0 - Math.abs(p.laneJitter) * 1.9;
+  const entryOff = STAGE_Z_ARRAY[entryStage] + p.laneJitter * LANE_SPREAD_Z;
+  const mergeFrac = smoothstep(t0 - PIT_MERGE_DAYS, t0, playheadDay);
+  const laneOff = pitOff + (entryOff - pitOff) * mergeFrac;
+  const sz = 2.65 * smoothstep(0, 2.5, playheadDay - (t0 - PIT_WAIT_DAYS)) * 0.8;
+  out[o] = cx - tz * laneOff;
+  out[o + 1] = 0.36 + Math.sin(mergeFrac * Math.PI) * 0.7;
+  out[o + 2] = cz + tx * laneOff;
+  out[o + 3] = sz;
+  out[o + 4] = tx;
+  out[o + 5] = tz;
+  out[o + 6] = sz;
+  out[o + 7] = -0.14 * (1 - mergeFrac);
+  out[o + 8] = entryStage;
+  out[o + 9] = 1;
+}
+
+function writeParkedSlot(
+  p: PackedFeatureLayout,
+  playheadDay: number,
+  startDay: number,
+  invSpan2: number,
+  w1: number,
+  w2: number,
+  dzScale1: number,
+  dzScale2: number,
+  out: Float32Array,
+  o: number,
+): void {
+  const u = -1 + (Math.max(startDay, p.shipHandoffDay) - startDay) * invSpan2;
+  const a1 = u * w1 + CURVE_PHASE1;
+  const a2 = u * w2 + CURVE_PHASE2;
+  const cx = u * HALF_SPAN_X;
+  const cz = Math.sin(a1) * CURVE_AMP1 + Math.cos(a2) * CURVE_AMP2 + CURVE_Z_BIAS;
+  const dz = Math.cos(a1) * dzScale1 - Math.sin(a2) * dzScale2;
+  const invL = 1 / Math.hypot(HALF_SPAN_X, dz);
+  const tx = HALF_SPAN_X * invL;
+  const tz = dz * invL;
+  const stX = cx - tz * STAGE_Z.shipped;
+  const stZ = cz + tx * STAGE_Z.shipped;
+  const parkFrac = smoothstep(p.shipHandoffDay, p.shipHandoffDay + PARK_DRIVE_DAYS, playheadDay);
+  const sz = 2.65 * 0.86;
+  out[o] = stX + (p.parkX - stX) * parkFrac;
+  out[o + 1] = 0.36 + Math.sin(parkFrac * Math.PI) * 0.65;
+  out[o + 2] = stZ + (p.parkZ - stZ) * parkFrac;
+  out[o + 3] = sz;
+  out[o + 4] = tx;
+  out[o + 5] = tz;
+  out[o + 6] = sz;
+  out[o + 7] = 0.14 * (1 - parkFrac);
+  out[o + 8] = 5;
+  out[o + 9] = 1;
+}
+
+function writeMovingSlot(
+  p: PackedFeatureLayout,
+  playheadDay: number,
+  startDay: number,
+  endDay: number,
+  invSpan2: number,
+  w1: number,
+  w2: number,
+  dzScale1: number,
+  dzScale2: number,
+  out: Float32Array,
+  o: number,
+): void {
+  let activeIdx = 0;
+  for (let k = 1; k < 6; k++) {
+    if (playheadDay >= p.times[k]) activeIdx = k;
+  }
+
+  const curStage = p.stageIds[activeIdx];
+  const prevStage = activeIdx > 0 ? p.stageIds[activeIdx - 1] : curStage;
+  const enteredDay = p.times[activeIdx];
+  const nextRaw = activeIdx < 5 ? p.times[activeIdx + 1] : 1e9;
+  const nextDay = nextRaw < 1e8 ? nextRaw : endDay;
+
+  const stageChanged = activeIdx > 0 && prevStage !== curStage;
+  const stageGap = Math.max(1.8, nextDay - enteredDay);
+  const switchDur = Math.min(SWITCH_DAYS, Math.max(1.6, stageGap * 0.72));
+  const switchAge = playheadDay - enteredDay;
+  const switchFrac = stageChanged ? smoothstep(0, switchDur, switchAge) : 1;
+
+  const xDay = Math.max(startDay, Math.max(enteredDay, Math.min(endDay, playheadDay) - p.microLagDays));
+  const u = -1 + (Math.min(endDay, xDay) - startDay) * invSpan2;
+  const a1 = u * w1 + CURVE_PHASE1;
+  const a2 = u * w2 + CURVE_PHASE2;
+  const cx = u * HALF_SPAN_X;
+  const cz = Math.sin(a1) * CURVE_AMP1 + Math.cos(a2) * CURVE_AMP2 + CURVE_Z_BIAS;
+  const dz = Math.cos(a1) * dzScale1 - Math.sin(a2) * dzScale2;
+  const invL = 1 / Math.hypot(HALF_SPAN_X, dz);
+  const tx = HALF_SPAN_X * invL;
+  const tz = dz * invL;
+
+  const fromOff = STAGE_Z_ARRAY[prevStage] + p.laneJitter * LANE_SPREAD_Z;
+  const toOff = STAGE_Z_ARRAY[curStage] + p.laneJitter * LANE_SPREAD_Z;
+  const laneOff = fromOff + (toOff - fromOff) * switchFrac;
+  const sinArc = stageChanged ? Math.sin(switchFrac * Math.PI) : 0;
+  const arcSway = sinArc * p.laneJitter * 1.1;
+  const arcH = stageChanged ? Math.min(6.8, 2.6 + Math.abs(toOff - fromOff) * 0.16) : 0;
+
+  let squashX = 1;
+  let squashY = 1;
+  if (stageChanged && switchAge >= switchDur && switchAge < switchDur + 3.0) {
+    const bFrac = (switchAge - switchDur) / 3.0;
+    const b = Math.sin(bFrac * Math.PI) * (1 - bFrac);
+    squashX = 1 + b * 0.2;
+    squashY = 1 - b * 0.16;
+  }
+
+  const baseSz = 2.65 * smoothstep(0, 2.0, playheadDay - p.times[0]) * (1 + sinArc * 0.22);
+  out[o] = cx - tz * laneOff + tx * arcSway;
+  out[o + 1] = 0.48 + sinArc * arcH;
+  out[o + 2] = cz + tx * laneOff + tz * arcSway;
+  out[o + 3] = baseSz * squashX;
+  out[o + 4] = tx;
+  out[o + 5] = tz;
+  out[o + 6] = baseSz * squashY;
+  out[o + 7] = stageChanged && switchFrac < 0.99 ? (0.5 - switchFrac) * 0.28 : 0;
+  out[o + 8] = switchFrac > 0.35 ? curStage : prevStage;
+  out[o + 9] = 0;
+}
+
+export function evaluateAllFeaturesIntoBuffer(
+  layout: TransitWorldLayout,
+  playheadDay: number,
+  out: Float32Array,
+): void {
+  const { packed, startDay, endDay } = layout;
+  const invSpan2 = 2 / Math.max(1, endDay - startDay);
+  const w1 = Math.PI * CURVE_FREQ1;
+  const w2 = Math.PI * CURVE_FREQ2;
+  const dzScale1 = CURVE_AMP1 * w1;
+  const dzScale2 = CURVE_AMP2 * w2;
+
+  for (let i = 0; i < packed.length; i++) {
+    const p = packed[i];
+    const o = i * FEATURE_DYN_STRIDE;
+    if (playheadDay < p.times[0]) {
+      writeStagingSlot(p, playheadDay, startDay, endDay, invSpan2, w1, w2, dzScale1, dzScale2, out, o);
+    } else if (p.shipHandoffDay > -1e8 && playheadDay >= p.shipHandoffDay) {
+      writeParkedSlot(p, playheadDay, startDay, invSpan2, w1, w2, dzScale1, dzScale2, out, o);
+    } else {
+      writeMovingSlot(p, playheadDay, startDay, endDay, invSpan2, w1, w2, dzScale1, dzScale2, out, o);
+    }
+  }
+}
+
+function collectTrailSampleDays(p: PackedFeatureLayout, beginDay: number, stopDay: number, stepDays = 18): number[] {
   const daySet = new Set<number>([beginDay, stopDay]);
   for (let d = beginDay + stepDays; d < stopDay; d += stepDays) {
     daySet.add(d);
@@ -436,32 +559,29 @@ function collectTrailSampleDays(p: PackedFeatureLayout, beginDay: number, stopDa
     daySet.add(td);
     const nextTd = k < 5 && p.times[k + 1] < 1e8 ? p.times[k + 1] : stopDay;
     const dur = Math.min(SWITCH_DAYS, Math.max(1.6, (nextTd - td) * 0.72));
-    for (let sub = 1; sub <= 5; sub++) {
-      const sd = td + (dur * sub) / 5;
+    for (let sub = 1; sub <= 4; sub++) {
+      const sd = td + (dur * sub) / 4;
       if (sd < stopDay) daySet.add(sd);
     }
   }
   return [...daySet].sort((a, b) => a - b);
 }
 
-/** Pre-samples crisp rolling slipstream trails for every feature (rendered in 1 GPU draw call). */
 function buildFeatureTrailSegments(p: PackedFeatureLayout, startDay: number, endDay: number): ActiveTrailSegment[] {
   const segs: ActiveTrailSegment[] = [];
   const t0 = p.times[0];
   if (t0 > endDay) return segs;
 
   const beginDay = Math.max(startDay, t0);
-  const stopDay = p.shipHandoffDay > -1e8 ? Math.min(endDay, p.shipHandoffDay) : Math.min(endDay, p.activeEndDay);
+  const stopDay = p.shipHandoffDay > -1e8 ? Math.min(endDay, p.shipHandoffDay) : endDay;
   if (stopDay <= beginDay + 0.5) return segs;
 
-  const days = collectTrailSampleDays(p, beginDay, stopDay, 9);
+  const days = collectTrailSampleDays(p, beginDay, stopDay, 18);
   let prev = evaluateTrainWorldPos(p, days[0], startDay, endDay);
-  let accumDist = 0;
   for (let i = 1; i < days.length; i++) {
     const curDay = days[i];
     const cur = evaluateTrainWorldPos(p, curDay - 0.001, startDay, endDay);
-    const segLen = Math.hypot(cur.x - prev.x, cur.z - prev.z);
-    if (prev.visible && cur.visible && segLen > 0.06) {
+    if (prev.visible && cur.visible && Math.hypot(cur.x - prev.x, cur.z - prev.z) > 0.06) {
       const isTrans = prev.airborne || cur.airborne || prev.stageIdx !== cur.stageIdx;
       segs.push({
         featureIndex: p.index,
@@ -473,22 +593,16 @@ function buildFeatureTrailSegments(p: PackedFeatureLayout, startDay: number, end
         z2: cur.z,
         day1: days[i - 1],
         day2: curDay,
-        dist1: accumDist,
-        dist2: accumDist + segLen,
         stageIdx: cur.stageIdx,
-        shipDay: p.shipHandoffDay,
         isTransition: isTrans,
       });
-      accumDist += segLen;
     }
     prev = cur;
   }
 
-  // Connect shipped feature's permanent trail smoothly into its Milestone pile!
   if (p.shipHandoffDay > -1e8 && p.shipHandoffDay >= startDay && p.shipHandoffDay <= endDay && prev.visible) {
     const stPt = coursePoint(dayToU(p.shipHandoffDay, startDay, endDay), STAGE_Z.shipped);
-    const shipLen = Math.hypot(stPt.x - prev.x, stPt.z - prev.z);
-    if (shipLen > 0.15) {
+    if (Math.hypot(stPt.x - prev.x, stPt.z - prev.z) > 0.15) {
       segs.push({
         featureIndex: p.index,
         x1: prev.x,
@@ -499,10 +613,7 @@ function buildFeatureTrailSegments(p: PackedFeatureLayout, startDay: number, end
         z2: stPt.z,
         day1: p.shipHandoffDay,
         day2: p.shipHandoffDay + SHIP_SURGE_DAYS,
-        dist1: accumDist,
-        dist2: accumDist + shipLen,
         stageIdx: 5,
-        shipDay: p.shipHandoffDay,
         isTransition: true,
       });
     }
@@ -534,7 +645,6 @@ function buildMilestoneBricks(
       const launchDay = st.milestone.stableDay + rank * BRICK_STAGGER_DAYS;
       const landDay = launchDay + SHIP_SURGE_DAYS;
 
-      // Pull over cleanly along the roadside verge parallel to the track edge next to the Milestone (like incoming pit cars!)
       p.shipHandoffDay = launchDay;
       const total = st.shippedFeatures.length;
       const isTight = st.milestone.cadenceDays <= 16;
@@ -574,7 +684,6 @@ function buildMilestoneBricks(
   return bricks;
 }
 
-/** Bins all real events.json signals into 64 crisp columns for the scrubber Activity Seismograph! */
 function buildActivityBins(slice: DatasetSlice, binCount = 64): ActivityBin[] {
   const bins: ActivityBin[] = Array.from({ length: binCount }, () => ({ lgtm: 0, blinkDev: 0, github: 0, total: 0 }));
   const span = Math.max(1, slice.endDay - slice.startDay);
@@ -589,71 +698,45 @@ function buildActivityBins(slice: DatasetSlice, binCount = 64): ActivityBin[] {
   return bins;
 }
 
-/** Computes peak simultaneous count reached by each stage over [startDay, endDay] for normalized gauges. */
+/** O(N + span) sweep-line peak simultaneous count per stage across [startDay, endDay]. */
 function computeStagePeaks(features: readonly Feature[], startDay: number, endDay: number): Record<StageKey, number> {
-  const peaks: Record<StageKey, number> = {
-    incubating: 1,
-    prototype: 1,
-    origin_trial: 1,
-    shipping: 1,
-    approved: 1,
-    shipped: 1,
-  };
   const d0 = Math.floor(startDay);
-  const d1 = Math.ceil(endDay);
-  const step = Math.max(1, Math.floor((d1 - d0) / 366));
-  for (let d = d0; d <= d1; d += step) {
-    const cnt: Record<StageKey, number> = {
-      incubating: 0,
-      prototype: 0,
-      origin_trial: 0,
-      shipping: 0,
-      approved: 0,
-      shipped: 0,
-    };
-    for (const f of features) {
-      if (!f.stages.length || d < f.stages[0].day) continue;
-      let st: StageKey = f.stages[0].stage;
-      for (let i = 1; i < f.stages.length; i++) {
-        if (f.stages[i].day <= d) st = f.stages[i].stage;
-        else break;
-      }
-      cnt[st]++;
-    }
-    for (const k of TRUNK_DISPLAY_ORDER) {
-      if (cnt[k] > peaks[k]) peaks[k] = cnt[k];
-    }
-  }
-  return peaks;
-}
+  const span = Math.max(1, Math.min(1500, Math.ceil(endDay) - d0));
+  const deltas = new Int32Array((span + 2) * 6);
 
-/** Computes a rolling 10-day annualized rate of stage transitions + ships per week so the RPM dial revs live! */
-function computeDailyMovesPerWeek(
-  features: readonly Feature[],
-  startDay: number,
-  endDay: number,
-): { dailyMovesPerWeek: number[]; peakMovesPerWeek: number } {
-  const span = Math.max(1, Math.ceil(endDay - startDay));
-  const dailyHits = new Int32Array(span + 1);
   for (const f of features) {
+    if (!f.stages.length) continue;
+    let prevStageIdx = -1;
     for (const s of f.stages) {
-      const idx = Math.floor(s.day - startDay);
-      if (idx >= 0 && idx <= span) dailyHits[idx]++;
+      const idx = STAGE_INDEX_MAP[s.stage];
+      if (idx === prevStageIdx) continue;
+      const dayOff = Math.ceil(s.day) - d0;
+      if (dayOff > span) break;
+      const clamped = Math.max(0, dayOff);
+      if (prevStageIdx >= 0) deltas[clamped * 6 + prevStageIdx] -= 1;
+      deltas[clamped * 6 + idx] += 1;
+      prevStageIdx = idx;
     }
   }
-  const winDays = 10;
-  const dailyMovesPerWeek: number[] = [];
-  let peakMovesPerWeek = 1;
-  let running = 0;
+
+  const running = new Int32Array(6);
+  const peakArr = new Int32Array([1, 1, 1, 1, 1, 1]);
   for (let d = 0; d <= span; d++) {
-    running += dailyHits[d];
-    if (d >= winDays) running -= dailyHits[d - winDays];
-    const effDays = Math.min(winDays, d + 1);
-    const rate = (running / effDays) * 7;
-    dailyMovesPerWeek.push(rate);
-    if (rate > peakMovesPerWeek) peakMovesPerWeek = rate;
+    const off = d * 6;
+    for (let k = 0; k < 6; k++) {
+      running[k] += deltas[off + k];
+      if (running[k] > peakArr[k]) peakArr[k] = running[k];
+    }
   }
-  return { dailyMovesPerWeek, peakMovesPerWeek };
+
+  return {
+    incubating: peakArr[0],
+    prototype: peakArr[1],
+    origin_trial: peakArr[2],
+    shipping: peakArr[3],
+    approved: peakArr[4],
+    shipped: peakArr[5],
+  };
 }
 
 function buildMilestoneStations(
@@ -661,7 +744,11 @@ function buildMilestoneStations(
   features: readonly Feature[],
   startDay: number,
   endDay: number,
-): { stations: MilestoneStation[]; stationByMstone: Map<number, MilestoneStation> } {
+): {
+  stations: MilestoneStation[];
+  stationByMstone: Map<number, MilestoneStation>;
+  stationDayByMstone: Map<number, number>;
+} {
   const byMstone = new Map<number, Feature[]>();
   for (const f of features) {
     if (f.shippedMilestone && f.shippedDay !== null && f.shippedDay >= startDay && f.shippedDay <= endDay) {
@@ -673,6 +760,7 @@ function buildMilestoneStations(
 
   const stations: MilestoneStation[] = [];
   const stationByMstone = new Map<number, MilestoneStation>();
+  const stationDayByMstone = new Map<number, number>();
   for (const m of milestones) {
     if (m.stableDay < startDay || m.stableDay > endDay) continue;
     const shippedFeatures = (byMstone.get(m.mstone) ?? []).sort(
@@ -694,18 +782,23 @@ function buildMilestoneStations(
       headingRad: pt.frame.headingRad,
       pileWidth: 3.2,
       pileHeight,
-      layers,
       shippedFeatures,
     };
     stations.push(st);
     stationByMstone.set(m.mstone, st);
+    stationDayByMstone.set(m.mstone, m.stableDay);
   }
-  return { stations, stationByMstone };
+  return { stations, stationByMstone, stationDayByMstone };
 }
 
 export function buildTransitWorldLayout(slice: DatasetSlice): TransitWorldLayout {
   const { baseMs, startDay, endDay, milestones, features } = slice;
-  const { stations, stationByMstone } = buildMilestoneStations(milestones, features, startDay, endDay);
+  const { stations, stationByMstone, stationDayByMstone } = buildMilestoneStations(
+    milestones,
+    features,
+    startDay,
+    endDay,
+  );
 
   const packed: PackedFeatureLayout[] = [];
   const packedByFid = new Map<number, PackedFeatureLayout>();
@@ -723,8 +816,6 @@ export function buildTransitWorldLayout(slice: DatasetSlice): TransitWorldLayout
 
     const st = f.shippedMilestone ? stationByMstone.get(f.shippedMilestone) : undefined;
     const shipHandoffDay = st ? st.milestone.stableDay : -1e9;
-    // Active unshipped features stay moving cleanly in their lane all the way to endDay (never freeze mid-track!).
-    const activeEndDay = shipHandoffDay > -1e8 ? shipHandoffDay : endDay;
 
     const item: PackedFeatureLayout = {
       feature: f,
@@ -735,38 +826,34 @@ export function buildTransitWorldLayout(slice: DatasetSlice): TransitWorldLayout
       shipHandoffDay,
       parkX: st ? st.x + st.nx * 4.8 : 0,
       parkZ: st ? st.z + st.nz * 4.8 : 0,
-      activeEndDay,
       laneJitter: computeLaneJitter(f.id),
-      microLagDays: computePaceExp(f.id),
+      microLagDays: computeMicroLagDays(f.id),
       pileHeight: st ? st.pileHeight : 2.6,
     };
     packed.push(item);
     packedByFid.set(f.id, item);
   }
 
-  // Build bricks first so each shipped feature's exact launchDay updates shipHandoffDay cleanly!
   const bricks = buildMilestoneBricks(stations, packedByFid);
   const trailSegments: ActiveTrailSegment[] = [];
   for (const item of packed) {
     trailSegments.push(...buildFeatureTrailSegments(item, startDay, endDay));
   }
-
-  const stagePeaks = computeStagePeaks(features, startDay, endDay);
-  const { dailyMovesPerWeek, peakMovesPerWeek } = computeDailyMovesPerWeek(features, startDay, endDay);
+  // Sort ascending by day1 so the GPU clamps instanceCount to visible segments only (0 on Frame 1!).
+  trailSegments.sort((a, b) => a.day1 - b.day1);
 
   return {
     baseMs,
     startDay,
     endDay,
     stations,
+    stationDayByMstone,
     packed,
     packedByFid,
     bricks,
     trailSegments,
     activityBins: buildActivityBins(slice, 64),
-    stagePeaks,
-    dailyMovesPerWeek,
-    peakMovesPerWeek,
+    stagePeaks: computeStagePeaks(features, startDay, endDay),
   };
 }
 
@@ -791,9 +878,9 @@ export interface SpotlightWaypoint {
 
 function sampleSpotlightPoints(p: PackedFeatureLayout, startDay: number, endDay: number): SpotlightPathPoint[] {
   const beginDay = Math.max(startDay, p.feature.stages[0].day);
-  const stopDay = p.shipHandoffDay > -1e8 ? Math.min(endDay, p.shipHandoffDay) : Math.min(endDay, p.activeEndDay);
+  const stopDay = p.shipHandoffDay > -1e8 ? Math.min(endDay, p.shipHandoffDay) : endDay;
   const points: SpotlightPathPoint[] = [];
-  const days = collectTrailSampleDays(p, beginDay, Math.max(beginDay + 0.5, stopDay), 5);
+  const days = collectTrailSampleDays(p, beginDay, Math.max(beginDay + 0.5, stopDay), 6);
   let accumDist = 0;
 
   for (const d of days) {
@@ -805,7 +892,7 @@ function sampleSpotlightPoints(p: PackedFeatureLayout, startDay: number, endDay:
       if (stepLen < 0.08) continue;
       accumDist += stepLen;
     }
-    const stKey = TRUNK_DISPLAY_ORDER[pos.stageIdx] ?? "incubating";
+    const stKey = STAGE_ORDER[pos.stageIdx] ?? "incubating";
     points.push({ x: pos.x, y: 0.44, z: pos.z, day: d, dist: accumDist, stage: stKey });
   }
 

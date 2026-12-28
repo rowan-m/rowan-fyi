@@ -1,19 +1,15 @@
 /**
- * Authentic 16-bit SNES / Mega Drive pixel-art sprite sheets, stepped pixel sky & clouds,
- * official Chromium offline Dino sprite loader, and WebAudio retro SFX.
- *
- * Every sprite is rasterized on an integer pixel grid with `THREE.NearestFilter` (zero blurry vector anti-aliasing).
- * Official T-Rex sprite (`public/data/chromium-timeline/dino-trex.png`) is extracted from
- * the open-source Chromium project (BSD-3-Clause license, The Chromium Authors).
+ * 16-bit SNES pixel-art sprite sheets, stepped pixel sky & clouds, official Chromium T-Rex
+ * sprite loader, and lifecycle-managed WebAudio retro SFX.
  */
 
 import * as THREE from "three";
 
 export const OFFICIAL_DINO_SPRITE_URL = "/data/chromium-timeline/dino-trex.png";
 
-/** Loads the exact official HiDPI Chromium offline T-Rex 6-frame sheet (120x96 cells, NearestFilter). */
 export function loadOfficialDinoTexture(onLoaded?: () => void): THREE.Texture {
   const loader = new THREE.TextureLoader();
+  loader.setCrossOrigin("");
   const tex = loader.load(OFFICIAL_DINO_SPRITE_URL, () => {
     tex.needsUpdate = true;
     onLoaded?.();
@@ -25,14 +21,39 @@ export function loadOfficialDinoTexture(onLoaded?: () => void): THREE.Texture {
   return tex;
 }
 
-/** Stamps an ASCII pixel-art grid cleanly onto a 2D canvas at integer pixel coordinates. */
+function makeNearestCanvasTexture(
+  w: number,
+  h: number,
+  draw: (ctx: CanvasRenderingContext2D) => void,
+  repeatX?: number,
+): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.imageSmoothingEnabled = false;
+    draw(ctx);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  if (repeatX !== undefined) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.repeat.set(repeatX, 1);
+  }
+  return tex;
+}
+
 function stampPixelGrid(
   ctx: CanvasRenderingContext2D,
   grid: string,
   palette: Readonly<Record<string, string>>,
   ox: number,
   oy: number,
-  pxScale = 1,
 ): void {
   const rows = grid.trim().split("\n");
   for (let y = 0; y < rows.length; y++) {
@@ -43,29 +64,29 @@ function stampPixelGrid(
       const col = palette[ch];
       if (!col) continue;
       ctx.fillStyle = col;
-      ctx.fillRect(ox + x * pxScale, oy + y * pxScale, pxScale, pxScale);
+      ctx.fillRect(ox + x, oy + y, 1, 1);
     }
   }
 }
 
-/* ==================== 24x24 4-DIRECTION FEATURE-TYPE VEHICLES (4 types x 4 views = 96x96) ==================== */
+/* ==================== 24x24 4-DIRECTION FEATURE-TYPE VEHICLES (96x96) ==================== */
 
-// Sentinel chroma colors replaced dynamically in GLSL with each feature's live stage color!
-// M (#ff00ff) = stage racing stripe & roof beacon housing, P (#ff77ff) = glowing stage roof light core.
+const VEHICLE_BODIES_DAY: readonly [string, string, string][] = [
+  ["#f2f7f4", "#d0e2d6", "#87a392"], // 0: New feature coupe
+  ["#e6f2ff", "#99c4f2", "#4e7db5"], // 1: Update hatchback
+  ["#faf4e6", "#dfd1b4", "#9e8e6e"], // 2: PSA / Enterprise van
+  ["#fef08a", "#f59e0b", "#b45309"], // 3: Deprecation / Removal tow truck
+];
+
+const VEHICLE_BODIES_NIGHT: readonly [string, string, string][] = [
+  ["#8fb3a2", "#59786b", "#31453e"],
+  ["#7eb0e6", "#4b74a6", "#294366"],
+  ["#b3a996", "#787061", "#454037"],
+  ["#d9982b", "#9e6416", "#5c380a"],
+];
+
 function getVehicleTypePalette(typeIdx: number, isNight: boolean): Record<string, string> {
-  const bodiesDay: readonly [string, string, string][] = [
-    ["#f2f7f4", "#d0e2d6", "#87a392"], // 0: New feature — sleek silver-mint sports coupe
-    ["#e6f2ff", "#99c4f2", "#4e7db5"], // 1: Enhancement — sky-steel rally hatchback
-    ["#faf4e6", "#dfd1b4", "#9e8e6e"], // 2: PSA / Enterprise — warm ivory utility van
-    ["#fef08a", "#f59e0b", "#b45309"], // 3: Deprecation / Removal — amber hazard tow truck
-  ];
-  const bodiesNight: readonly [string, string, string][] = [
-    ["#8fb3a2", "#59786b", "#31453e"],
-    ["#7eb0e6", "#4b74a6", "#294366"],
-    ["#b3a996", "#787061", "#454037"],
-    ["#d9982b", "#9e6416", "#5c380a"],
-  ];
-  const [H, B, D] = (isNight ? bodiesNight : bodiesDay)[typeIdx % 4];
+  const [H, B, D] = (isNight ? VEHICLE_BODIES_NIGHT : VEHICLE_BODIES_DAY)[typeIdx % 4];
   return {
     K: isNight ? "#090d16" : "#161d2e",
     H,
@@ -73,17 +94,17 @@ function getVehicleTypePalette(typeIdx: number, isNight: boolean): Record<string
     D,
     W: isNight ? "#c8ecff" : "#f2fbff",
     S: "#7aa6cc",
-    Y: "#fef08a", // Headlights
-    R: "#ef4444", // Taillights
-    T: "#1e293b", // Tires
-    G: "#cbd5e1", // Hubcaps / chrome grille
-    C: "#475569", // Truck bed / dark metal
-    M: "#ff00ff", // Dynamic stage accent stripe (shader-tinted!)
-    P: "#ff77ff", // Dynamic stage roof light highlight (shader-tinted!)
+    Y: "#fef08a",
+    R: "#ef4444",
+    T: "#1e293b",
+    G: "#cbd5e1",
+    C: "#475569",
+    M: "#ff00ff", // Dynamic stage stripe sentinel (replaced in shader)
+    P: "#ff77ff", // Dynamic stage roof beacon highlight
   };
 }
 
-function mirrorGridHorizontal(grid: string): string {
+function mirrorGrid(grid: string): string {
   return grid
     .trim()
     .split("\n")
@@ -91,10 +112,7 @@ function mirrorGridHorizontal(grid: string): string {
     .join("\n");
 }
 
-// 0: New Feature — Sleek 16-bit Sports Coupe (Right / Front / Back)
-const COUPE_RIGHT = `
-........................
-........................
+const COUPE_R = `
 .........KKKK...........
 ........KMPPMK..........
 .......KKKKKKKK.........
@@ -108,12 +126,9 @@ const COUPE_RIGHT = `
 ....KTTGTK....KTTGTK....
 ....KTGTTK....KTGTTK....
 .....KTTK......KTTK.....
-......KK........KK......
-`;
+......KK........KK......`;
 
-const COUPE_FRONT = `
-........................
-........................
+const COUPE_F = `
 .........KKKK...........
 ........KMPPMK..........
 .......KKKKKKKK.........
@@ -126,13 +141,9 @@ const COUPE_FRONT = `
 ..KDDDDDDDDDDDDDDDDK....
 ..KTTKDDDDDDDDDDKTTK....
 ..KTTK..........KTTK....
-...KK............KK.....
-........................
-`;
+...KK............KK.....`;
 
-const COUPE_BACK = `
-........................
-........................
+const COUPE_B = `
 .........KKKK...........
 ........KMPPMK..........
 .......KKKKKKKK.........
@@ -145,14 +156,9 @@ const COUPE_BACK = `
 ..KDDDDDDDDDDDDDDDDK....
 ..KTTKDDDDDDDDDDKTTK....
 ..KTTK..........KTTK....
-...KK............KK.....
-........................
-`;
+...KK............KK.....`;
 
-// 1: Update / Enhancement — Sporty 16-bit Rally Hatchback (Right / Front / Back)
-const HATCH_RIGHT = `
-........................
-........................
+const HATCH_R = `
 ........KKKK............
 .......KMPPMK...........
 ....KKKKKKKKKK..........
@@ -166,11 +172,9 @@ const HATCH_RIGHT = `
 ...KKKTTKDDDDKTTKKK.....
 ....KTTGTK..KTTGTK......
 .....KTTK....KTTK.......
-......KK......KK........
-`;
+......KK......KK........`;
 
-const HATCH_FRONT = `
-........................
+const HATCH_F = `
 .........KKKK...........
 ........KMPPMK..........
 ......KKKKKKKKKK........
@@ -184,12 +188,9 @@ const HATCH_FRONT = `
 ..KTTKDDDDDDDDDDKTTK....
 ..KTTK..........KTTK....
 ..KTTK..........KTTK....
-...KK............KK.....
-........................
-`;
+...KK............KK.....`;
 
-const HATCH_BACK = `
-........................
+const HATCH_B = `
 .........KKKK...........
 ........KMPPMK..........
 ......KKKKKKKKKK........
@@ -203,13 +204,9 @@ const HATCH_BACK = `
 ..KTTKDDDDDDDDDDKTTK....
 ..KTTK..........KTTK....
 ..KTTK..........KTTK....
-...KK............KK.....
-........................
-`;
+...KK............KK.....`;
 
-// 2: Web PSA / Enterprise — Crisp 16-bit Utility Van (Right / Front / Back)
-const VAN_RIGHT = `
-........................
+const VAN_R = `
 ........KKKK............
 .......KMPPMK...........
 ...KKKKKKKKKKKKKK.......
@@ -223,11 +220,9 @@ const VAN_RIGHT = `
 ...KKTTKDDDDDDKTTKK.....
 ...KTTGTK....KTTGTK.....
 ....KTTK......KTTK......
-.....KK........KK.......
-........................
-`;
+.....KK........KK.......`;
 
-const VAN_FRONT = `
+const VAN_F = `
 .........KKKK...........
 ........KMPPMK..........
 .....KKKKKKKKKKKK.......
@@ -242,11 +237,9 @@ const VAN_FRONT = `
 ...KTTKDDDDDDDDKTTK.....
 ...KTTK........KTTK.....
 ...KTTK........KTTK.....
-....KK..........KK......
-........................
-`;
+....KK..........KK......`;
 
-const VAN_BACK = `
+const VAN_B = `
 .........KKKK...........
 ........KMPPMK..........
 .....KKKKKKKKKKKK.......
@@ -261,13 +254,9 @@ const VAN_BACK = `
 ...KTTKDDDDDDDDKTTK.....
 ...KTTK........KTTK.....
 ...KTTK........KTTK.....
-....KK..........KK......
-........................
-`;
+....KK..........KK......`;
 
-// 3: Deprecation / Removal — 16-bit Amber Hazard Tow Pickup (Right / Front / Back)
-const TRUCK_RIGHT = `
-........................
+const TRUCK_R = `
 ...........KKKK.........
 ..........KMPPMK........
 .........KKKKKKKK.......
@@ -281,11 +270,9 @@ const TRUCK_RIGHT = `
 ...KKKTTKDDDDDDKTTKKK...
 ....KTTGTK....KTTGTK....
 .....KTTK......KTTK.....
-......KK........KK......
-........................
-`;
+......KK........KK......`;
 
-const TRUCK_FRONT = `
+const TRUCK_F = `
 .........KKKK...........
 ........KMPPMK..........
 ......KKKKKKKKKK........
@@ -299,12 +286,9 @@ const TRUCK_FRONT = `
 ..KTTKDDDDDDDDDDKTTK....
 ..KTTK..........KTTK....
 ..KTTK..........KTTK....
-...KK............KK.....
-........................
-........................
-`;
+...KK............KK.....`;
 
-const TRUCK_BACK = `
+const TRUCK_B = `
 .........KKKK...........
 ........KMPPMK..........
 ......KKKKKKKKKK........
@@ -318,53 +302,32 @@ const TRUCK_BACK = `
 ..KTTKDDDDDDDDDDKTTK....
 ..KTTK..........KTTK....
 ..KTTK..........KTTK....
-...KK............KK.....
-........................
-........................
-`;
+...KK............KK.....`;
 
-const VEHICLE_TYPE_VIEWS: readonly [string, string, string, string][] = [
-  [COUPE_RIGHT, mirrorGridHorizontal(COUPE_RIGHT), COUPE_FRONT, COUPE_BACK],
-  [HATCH_RIGHT, mirrorGridHorizontal(HATCH_RIGHT), HATCH_FRONT, HATCH_BACK],
-  [VAN_RIGHT, mirrorGridHorizontal(VAN_RIGHT), VAN_FRONT, VAN_BACK],
-  [TRUCK_RIGHT, mirrorGridHorizontal(TRUCK_RIGHT), TRUCK_FRONT, TRUCK_BACK],
+const VEHICLE_VIEWS: readonly [string, string, string, string][] = [
+  [COUPE_R, mirrorGrid(COUPE_R), COUPE_F, COUPE_B],
+  [HATCH_R, mirrorGrid(HATCH_R), HATCH_F, HATCH_B],
+  [VAN_R, mirrorGrid(VAN_R), VAN_F, VAN_B],
+  [TRUCK_R, mirrorGrid(TRUCK_R), TRUCK_F, TRUCK_B],
 ];
 
-/**
- * Builds a crisp 4x4 (96x96) 16-bit SNES/Mega Drive feature-type vehicle atlas (NearestFilter):
- *  - Columns 0..3: New Coupe, Update Hatchback, PSA Van, Deprecation Tow Truck
- *  - Rows 0..3 (canvas top->bottom): Right, Left, Front, Back (pseudo-3D directional billboard!)
- */
 export function createFeatureAtlasTexture(isNight: boolean): THREE.CanvasTexture {
   const cell = 24;
-  const canvas = document.createElement("canvas");
-  canvas.width = cell * 4;
-  canvas.height = cell * 4;
-  const ctx = canvas.getContext("2d");
-
-  if (ctx) {
-    ctx.imageSmoothingEnabled = false;
-    for (let t = 0; t < VEHICLE_TYPE_VIEWS.length; t++) {
+  return makeNearestCanvasTexture(cell * 4, cell * 4, (ctx) => {
+    for (let t = 0; t < VEHICLE_VIEWS.length; t++) {
       const pal = getVehicleTypePalette(t, isNight);
-      const views = VEHICLE_TYPE_VIEWS[t];
+      const views = VEHICLE_VIEWS[t];
       for (let dir = 0; dir < 4; dir++) {
-        stampPixelGrid(ctx, views[dir], pal, t * cell, dir * cell + 4);
+        stampPixelGrid(ctx, views[dir], pal, t * cell, dir * cell + 5);
       }
     }
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  });
 }
 
-/* ==================== 16x16 16-BIT PIXEL-ART ACTIVITY POPUPS (LGTM / blink-dev / GitHub / Gate) ==================== */
+/* ==================== 16x16 ACTIVITY POPUPS (64x16) ==================== */
 
-const POPUP_LGTM = `
-....KKKKKKKK....
+const POPUP_GRIDS: readonly string[] = [
+  `....KKKKKKKK....
 ..KKHHHHHHHHKK..
 .KHHBBBBBBBBBBK.
 .KHBBBBBBBBBBBK.
@@ -378,12 +341,8 @@ KBBBBBBBBBBDDDDK
 .KBBBBBBBBDDDDK.
 .KDDDDDDDDDDDDK.
 ..KKDDDDDDDDKK..
-....KKKKKKKK....
-................
-`;
-
-const POPUP_BLINK = `
-..KKKKKKKKKKKK..
+....KKKKKKKK....`,
+  `..KKKKKKKKKKKK..
 .KHHHHHHHHHHHHK.
 KHHBBBBBBBBBBBBK
 KHBBBBBBBBBBBBBK
@@ -395,14 +354,8 @@ KBBBBBBBBBBDDDDK
 ..KKKKKBBKKKKK..
 ....KBBBK.......
 ...KBBKK........
-...KKK..........
-................
-................
-................
-`;
-
-const POPUP_GITHUB = `
-......KKKK......
+...KKK..........`,
+  `......KKKK......
 ....KKHHHHKK....
 ..KKHHBBBBHHKK..
 ..KHBBBBBBBBHK..
@@ -416,12 +369,8 @@ KHBBKWSSSSWKBBHK
 ..KBBBBBBBBDDK..
 ..KKDDDDDDDDKK..
 ....KKDDDDKK....
-......KKKK......
-................
-`;
-
-const POPUP_GATE = `
-......KKKK......
+......KKKK......`,
+  `......KKKK......
 ...KKKHHHHKKK...
 ..KHHBBBBBBHHK..
 ..KHBBBBBBBBHK..
@@ -434,53 +383,35 @@ const POPUP_GATE = `
 ....KBBBBDDK....
 .....KBBDDK.....
 ......KDDK......
-.......KK.......
-................
-................
-`;
+.......KK.......`,
+];
 
 export function createEventAtlasTexture(isNight: boolean): THREE.CanvasTexture {
   const cell = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = cell * 4;
-  canvas.height = cell;
-  const ctx = canvas.getContext("2d");
-
-  if (ctx) {
-    ctx.imageSmoothingEnabled = false;
-    const outline = "#0f172a";
-    const entries: readonly [string, string, string, string][] = isNight
-      ? [
-          [POPUP_LGTM, "#4ade80", "#bbf7d0", "#15803d"],
-          [POPUP_BLINK, "#60a5fa", "#bfdbfe", "#1d4ed8"],
-          [POPUP_GITHUB, "#fbbf24", "#fef08a", "#b45309"],
-          [POPUP_GATE, "#c084fc", "#e9d5ff", "#7e22ce"],
-        ]
-      : [
-          [POPUP_LGTM, "#16a34a", "#86efac", "#14532d"],
-          [POPUP_BLINK, "#2563eb", "#93c5fd", "#1e3a8a"],
-          [POPUP_GITHUB, "#d97706", "#fde047", "#92400e"],
-          [POPUP_GATE, "#64748b", "#cbd5e1", "#334155"],
-        ];
-
-    for (let i = 0; i < entries.length; i++) {
-      const [grid, body, hi, dark] = entries[i];
-      stampPixelGrid(ctx, grid, { K: outline, B: body, H: hi, D: dark, W: "#ffffff", S: "#cbd5e1" }, i * cell, 0);
+  const cols: readonly [string, string, string][] = isNight
+    ? [
+        ["#4ade80", "#bbf7d0", "#15803d"],
+        ["#60a5fa", "#bfdbfe", "#1d4ed8"],
+        ["#fbbf24", "#fef08a", "#b45309"],
+        ["#c084fc", "#e9d5ff", "#7e22ce"],
+      ]
+    : [
+        ["#16a34a", "#86efac", "#14532d"],
+        ["#2563eb", "#93c5fd", "#1e3a8a"],
+        ["#d97706", "#fde047", "#92400e"],
+        ["#64748b", "#cbd5e1", "#334155"],
+      ];
+  return makeNearestCanvasTexture(cell * 4, cell, (ctx) => {
+    for (let i = 0; i < POPUP_GRIDS.length; i++) {
+      const [B, H, D] = cols[i];
+      stampPixelGrid(ctx, POPUP_GRIDS[i], { K: "#0f172a", B, H, D, W: "#ffffff", S: "#cbd5e1" }, i * cell, 0);
     }
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  });
 }
 
-/* ==================== 24x24 16-BIT SEASONAL OVERWORLD PROPS ATLAS (6x1, NearestFilter) ==================== */
+/* ==================== 24x24 SEASONAL OVERWORLD PROPS (144x24) ==================== */
 
-// 0: Snowy Winter Alpine Pine
-const PROP_WINTER_PINE = `
+const PROP_PINE = `
 ...........KK...........
 ..........KWWK..........
 .........KWWWWK.........
@@ -501,14 +432,10 @@ const PROP_WINTER_PINE = `
 .........KTTBK..........
 .........KTTBK..........
 ........KKTTBKK.........
-........KKKKKKK.........
-........................
-........................
-........................
-`;
+........KKKKKKK.........`;
 
-// 1: Spring Zelda Blossom Oak (Link to the Past round layered canopy + pink sakura specks)
-const PROP_SPRING_OAK = `
+// Shared canopy silhouette for both Spring Blossom Oak and Autumn Fiery Maple!
+const PROP_CANOPY_TREE = `
 .......KKKKKKKKKK.......
 .....KKHHHHHHHHHHKK.....
 ....KHHHPPPGGGGHHHHK....
@@ -528,15 +455,9 @@ const PROP_SPRING_OAK = `
 ........KTTTTBBK........
 .......KTTTTTBBBK.......
 ......KKKTTTTBBBKK......
-......KKKKKKKKKKKK......
-........................
-........................
-........................
-........................
-`;
+......KKKKKKKKKKKK......`;
 
-// 2: Summer Desert Saguaro Cactus (with tiny yellow desert flower!)
-const PROP_SUMMER_CACTUS = `
+const PROP_CACTUS = `
 ..........KKKK..........
 .........KYYYYK.........
 ..........KKKK..........
@@ -556,42 +477,8 @@ const PROP_SUMMER_CACTUS = `
 ........KHGGGGDK........
 ........KGGGGDDK........
 .......KKGGGGDDKK.......
-.......KKKKKKKKKK.......
-........................
-........................
-........................
-........................
-`;
+.......KKKKKKKKKK.......`;
 
-// 3: Autumn Fiery Maple Tree (gold, amber, & crimson canopy)
-const PROP_AUTUMN_MAPLE = `
-.......KKKKKKKKKK.......
-.....KKHHHHHHHHHHKK.....
-....KHHHGGGGGGGGHHHHK...
-...KHHGGPPPPGGGGGGGHK...
-..KHHGGHHHHHHHHGGGGGHK..
-..KHGGGGGGGGPPGGGGGGGK..
-.KHHGPPGGGGGGGGGGHGGGHK.
-.KHGGGGGGDDDDGGGGGGGGDK.
-.KGGGGGGDDDDDDGGGGGGDDK.
-.KGGGGGGGGGGGGGGPPPDDDK.
-..KGGGDDDDGGGGGGDDDDDK..
-..KDDDDDDDDDDDDDDDDDDK..
-...KKDDDDDDDDDDDDDDKK...
-.....KKKKKTTTTKKKKK.....
-........KTTTTBBK........
-........KTTTTBBK........
-........KTTTTBBK........
-.......KTTTTTBBBK.......
-......KKKTTTTBBBKK......
-......KKKKKKKKKKKK......
-........................
-........................
-........................
-........................
-`;
-
-// 4: Cozy Red-Roofed Hyrule Start Cottage
 const PROP_COTTAGE = `
 ...............KKK......
 ..............KSSK......
@@ -611,16 +498,9 @@ KDDDDDDDDDDDDDDDDDDDDDDK
 ..KWWWWWWWTTTTWWWWWWWK..
 ..KWWWWWWWTTTTWWWWWWWK..
 ..KSSSSSSSTTTTSSSSSSSK..
-..KKKKKKKKKKKKKKKKKKKK..
-........................
-........................
-........................
-........................
-........................
-`;
+..KKKKKKKKKKKKKKKKKKKK..`;
 
-// 5: Year-End Stone Castle Turret (with crimson flag!)
-const PROP_CASTLE_TURRET = `
+const PROP_TURRET = `
 ...........KRRRRKK......
 ...........KRRRRRK......
 ...........KRRRRKK......
@@ -640,72 +520,45 @@ const PROP_CASTLE_TURRET = `
 ....KSSSSSDDDSSSSSK.....
 ....KSSSSSSSSSSSSSK.....
 ....KDDDDDDDDDDDDDK.....
-...KKKKKKKKKKKKKKKKK....
-........................
-........................
-........................
-........................
-`;
+...KKKKKKKKKKKKKKKKK....`;
 
-/** Builds a crisp 6x1 (144x24) 16-bit seasonal overworld prop sprite sheet (NearestFilter). */
 export function createOverworldPropsAtlasTexture(isNight: boolean): THREE.CanvasTexture {
   const cell = 24;
-  const canvas = document.createElement("canvas");
-  canvas.width = cell * 6;
-  canvas.height = cell;
-  const ctx = canvas.getContext("2d");
-
-  if (ctx) {
-    ctx.imageSmoothingEnabled = false;
-    const ink = isNight ? "#0a0e18" : "#1a2233";
-
-    // 0: Winter pine
-    stampPixelGrid(
-      ctx,
-      PROP_WINTER_PINE,
+  const K = isNight ? "#0a0e18" : "#1a2233";
+  const entries: readonly [string, Record<string, string>, number][] = [
+    [
+      PROP_PINE,
       isNight
-        ? { K: ink, W: "#9cb8d9", S: "#6c8db5", G: "#2a5256", D: "#1a383e", T: "#5c4234", B: "#3c2a22" }
-        : { K: ink, W: "#f4f9ff", S: "#c4daee", G: "#2e7359", D: "#1d5240", T: "#7a5136", B: "#523420" },
-      0,
+        ? { K, W: "#9cb8d9", S: "#6c8db5", G: "#2a5256", D: "#1a383e", T: "#5c4234", B: "#3c2a22" }
+        : { K, W: "#f4f9ff", S: "#c4daee", G: "#2e7359", D: "#1d5240", T: "#7a5136", B: "#523420" },
       2,
-    );
-    // 1: Spring blossom oak
-    stampPixelGrid(
-      ctx,
-      PROP_SPRING_OAK,
+    ],
+    [
+      PROP_CANOPY_TREE,
       isNight
-        ? { K: ink, H: "#458867", G: "#2e684f", D: "#1e4738", P: "#d88cb4", T: "#6b4a33", B: "#462f20" }
-        : { K: ink, H: "#80cc5e", G: "#4ea346", D: "#2f7833", P: "#f9a8d4", T: "#8c5b37", B: "#5c3920" },
-      cell,
+        ? { K, H: "#458867", G: "#2e684f", D: "#1e4738", P: "#d88cb4", T: "#6b4a33", B: "#462f20" }
+        : { K, H: "#80cc5e", G: "#4ea346", D: "#2f7833", P: "#f9a8d4", T: "#8c5b37", B: "#5c3920" },
       2,
-    );
-    // 2: Summer desert cactus
-    stampPixelGrid(
-      ctx,
-      PROP_SUMMER_CACTUS,
+    ],
+    [
+      PROP_CACTUS,
       isNight
-        ? { K: ink, H: "#4b9c6e", G: "#327551", D: "#205238", Y: "#fbbf24" }
-        : { K: ink, H: "#6cc268", G: "#3f9648", D: "#266b33", Y: "#facc15" },
-      cell * 2,
+        ? { K, H: "#4b9c6e", G: "#327551", D: "#205238", Y: "#fbbf24" }
+        : { K, H: "#6cc268", G: "#3f9648", D: "#266b33", Y: "#facc15" },
       2,
-    );
-    // 3: Autumn fiery maple
-    stampPixelGrid(
-      ctx,
-      PROP_AUTUMN_MAPLE,
+    ],
+    [
+      PROP_CANOPY_TREE,
       isNight
-        ? { K: ink, H: "#d98842", G: "#b55233", D: "#7c2d25", P: "#f2be54", T: "#5c3c2b", B: "#3a2419" }
-        : { K: ink, H: "#f59e0b", G: "#dc5a28", D: "#9f2a1d", P: "#fde047", T: "#7a4c2d", B: "#51301b" },
-      cell * 3,
+        ? { K, H: "#d98842", G: "#b55233", D: "#7c2d25", P: "#f2be54", T: "#5c3c2b", B: "#3a2419" }
+        : { K, H: "#f59e0b", G: "#dc5a28", D: "#9f2a1d", P: "#fde047", T: "#7a4c2d", B: "#51301b" },
       2,
-    );
-    // 4: Hyrule cottage (windows glow warm gold at night!)
-    stampPixelGrid(
-      ctx,
+    ],
+    [
       PROP_COTTAGE,
       isNight
         ? {
-            K: ink,
+            K,
             R: "#8c3535",
             H: "#b54a4a",
             D: "#5c2020",
@@ -716,7 +569,7 @@ export function createOverworldPropsAtlasTexture(isNight: boolean): THREE.Canvas
             Y: "#fde047",
           }
         : {
-            K: ink,
+            K,
             R: "#c94238",
             H: "#ef6b5b",
             D: "#8f2720",
@@ -726,32 +579,26 @@ export function createOverworldPropsAtlasTexture(isNight: boolean): THREE.Canvas
             B: "#5c371e",
             Y: "#93c5fd",
           },
-      cell * 4,
       3,
-    );
-    // 5: Castle turret
-    stampPixelGrid(
-      ctx,
-      PROP_CASTLE_TURRET,
+    ],
+    [
+      PROP_TURRET,
       isNight
-        ? { K: ink, H: "#68748f", S: "#4c566e", D: "#32394c", R: "#ef4444", Y: "#fde047" }
-        : { K: ink, H: "#e2e8f0", S: "#cbd5e1", D: "#94a3b8", R: "#dc2626", Y: "#334155" },
-      cell * 5,
+        ? { K, H: "#68748f", S: "#4c566e", D: "#32394c", R: "#ef4444", Y: "#fde047" }
+        : { K, H: "#e2e8f0", S: "#cbd5e1", D: "#94a3b8", R: "#dc2626", Y: "#334155" },
       2,
-    );
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+    ],
+  ];
+  return makeNearestCanvasTexture(cell * 6, cell, (ctx) => {
+    for (let i = 0; i < entries.length; i++) {
+      stampPixelGrid(ctx, entries[i][0], entries[i][1], i * cell, entries[i][2]);
+    }
+  });
 }
 
-/* ==================== 16x16 16-BIT GOLDEN SELECTION CURSOR ARROW (NearestFilter) ==================== */
+/* ==================== 16x16 CURSOR ARROW & SAILBOAT ==================== */
 
-const CURSOR_ARROW_GRID = `
+const CURSOR_GRID = `
 .....KKKKKK.....
 ....KYYYYYYK....
 ....KYFFFFYK....
@@ -765,275 +612,12 @@ KYYYYYYYYYYYYYYK
 ....KYYYYYDK....
 .....KYYYDK.....
 ......KYDK......
-.......KK.......
-................
-................
-`;
+.......KK.......`;
 
 export function createSpotlightCursorTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 16;
-  canvas.height = 16;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    ctx.imageSmoothingEnabled = false;
-    stampPixelGrid(ctx, CURSOR_ARROW_GRID, { K: "#0f172a", Y: "#facc15", F: "#fef9c3", D: "#ca8a04" }, 0, 1);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/* ==================== AUTHENTIC 16-BIT STEPPED SNES HORIZON SKY & PIXEL CLOUDS ==================== */
-
-interface HorizonBandPalette {
-  rim: string;
-  light: string;
-  shade: string;
-  cap?: string;
-  capShade?: string;
-}
-
-/** Smoothly interpolated seasonal horizon palette (eliminates hard vertical color walls!). */
-function lerpRgb(hexA: number, hexB: number, t: number): string {
-  const c = Math.max(0, Math.min(1, t));
-  const r = Math.round(((hexA >>> 16) & 0xff) * (1 - c) + ((hexB >>> 16) & 0xff) * c);
-  const g = Math.round(((hexA >>> 8) & 0xff) * (1 - c) + ((hexB >>> 8) & 0xff) * c);
-  const b = Math.round((hexA & 0xff) * (1 - c) + (hexB & 0xff) * c);
-  return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
-}
-
-function getSeasonalHorizonPalette(x: number, w: number, isNight: boolean): HorizonBandPalette {
-  // Periodic loop (starts and ends on Winter) so 360-degree sky cylinder wraps seamlessly!
-  const u = x / w;
-  const stops: readonly [number, number, number, number][] = isNight
-    ? [
-        [0.0, 0x527099, 0x314569, 0x202e4a],
-        [0.25, 0x3b695e, 0x24453f, 0x18302d],
-        [0.5, 0x5c436b, 0x3d2c4f, 0x2a1d38],
-        [0.75, 0x6b404d, 0x472838, 0x301b27],
-        [1.0, 0x527099, 0x314569, 0x202e4a],
-      ]
-    : [
-        [0.0, 0x6a86a3, 0xa2bcd6, 0x7e9ab5],
-        [0.25, 0x4b8540, 0x76b85e, 0x589647],
-        [0.5, 0xa67c44, 0xdcb872, 0xba924e],
-        [0.75, 0x945934, 0xcf8c50, 0xad6b38],
-        [1.0, 0x6a86a3, 0xa2bcd6, 0x7e9ab5],
-      ];
-
-  let idx = 0;
-  while (idx < stops.length - 2 && u > stops[idx + 1][0]) idx++;
-  const [u0, r0, l0, s0] = stops[idx];
-  const [u1, r1, l1, s1] = stops[idx + 1];
-  const t = (u - u0) / Math.max(0.001, u1 - u0);
-
-  return {
-    rim: lerpRgb(r0, r1, t),
-    light: lerpRgb(l0, l1, t),
-    shade: lerpRgb(s0, s1, t),
-    cap: isNight ? "#7d9bc7" : "#f5faff",
-    capShade: isNight ? "#4f688f" : "#d0e1f0",
-  };
-}
-
-function foregroundRidgeHeight(x: number, w: number): { h: number; slope: number; snowable: boolean } {
-  // Periodic circular angle ensures exact seamless wrap at x = 0 and x = w!
-  const evalAt = (px: number): number => {
-    const wrapped = ((px % w) + w) % w;
-    const a = (wrapped / w) * Math.PI * 2;
-    const ridge =
-      18 +
-      Math.sin(a * 3 + 0.4) * 6.5 +
-      Math.cos(a * 5 - 0.8) * 4.2 +
-      Math.sin(a * 8 + 1.2) * 2.5 +
-      Math.cos(a * 2) * 3.5;
-    return Math.max(10, ridge);
-  };
-  const h = evalAt(x);
-  const slope = evalAt(x + 3) - evalAt(x - 3);
-  const u = x / w;
-  const snowable = (u < 0.14 || u > 0.86) && h > 22;
-  return { h: Math.round(h * 1.45), slope, snowable };
-}
-
-function paintParallaxMountainRange(ctx: CanvasRenderingContext2D, w: number, h: number, isNight: boolean): void {
-  const farCol = isNight ? "#1a253d" : "#9dc6e3";
-  const farHi = isNight ? "#243252" : "#bad9ee";
-  for (let x = 0; x < w; x += 2) {
-    const a = (x / w) * Math.PI * 2;
-    const fh = Math.round((24 + Math.sin(a * 4 + 0.6) * 7 + Math.cos(a * 7) * 3.5) * 1.45);
-    const topY = h - fh;
-    ctx.fillStyle = farHi;
-    ctx.fillRect(x, topY, 2, 3);
-    ctx.fillStyle = farCol;
-    ctx.fillRect(x, topY + 3, 2, fh - 3);
-  }
-
-  for (let x = 0; x < w; x += 2) {
-    const { h: rh, slope, snowable } = foregroundRidgeHeight(x, w);
-    const topY = h - rh;
-    const pal = getSeasonalHorizonPalette(x, w, isNight);
-    const sunlit = slope >= -0.2;
-    const capH = snowable ? Math.max(5, Math.round((rh - 24) * 0.55) + ((x >> 3) & 2)) : 0;
-
-    ctx.fillStyle = pal.rim;
-    ctx.fillRect(x, topY, 2, 2);
-
-    if (capH > 0 && pal.cap && pal.capShade) {
-      ctx.fillStyle = sunlit ? pal.cap : pal.capShade;
-      ctx.fillRect(x, topY + 2, 2, capH);
-      ctx.fillStyle = sunlit ? pal.light : pal.shade;
-      ctx.fillRect(x, topY + 2 + capH, 2, Math.max(0, rh - 2 - capH));
-    } else {
-      ctx.fillStyle = sunlit ? pal.light : pal.shade;
-      ctx.fillRect(x, topY + 2, 2, Math.max(0, rh - 2));
-    }
-  }
-
-  ctx.fillStyle = isNight ? "#0f1f38" : "#2a66ad";
-  ctx.fillRect(0, h - 10, w, 10);
-}
-
-/** Crisp 1024x256 stepped 16-bit SNES sky bands + smooth seasonal Mode 7 parallax horizon range (NearestFilter). */
-export function createSnesSkyTexture(isNight: boolean): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 1024;
-  canvas.height = 256;
-  const ctx = canvas.getContext("2d");
-
-  if (ctx) {
-    ctx.imageSmoothingEnabled = false;
-    const bands = isNight
-      ? ["#0b101d", "#0f1629", "#131e36", "#182745", "#1e3154", "#243b63"]
-      : ["#6baee2", "#82bfea", "#9ad0f2", "#b4dff7", "#cdebf9", "#e2f3fa"];
-    const bandH = Math.ceil(canvas.height / bands.length);
-    for (let i = 0; i < bands.length; i++) {
-      ctx.fillStyle = bands[i];
-      ctx.fillRect(0, i * bandH, canvas.width, bandH);
-      if (i > 0) {
-        ctx.fillStyle = bands[i - 1];
-        for (let x = 0; x < canvas.width; x += 4) {
-          ctx.fillRect(x, i * bandH, 2, 2);
-          ctx.fillRect(x + 2, i * bandH + 2, 2, 2);
-        }
-      }
-    }
-
-    if (isNight) {
-      ctx.fillStyle = "#e2e8f0";
-      for (let i = 0; i < 85; i++) {
-        const sx = (i * 137 + 23) % 1004;
-        const sy = (i * 47 + 11) % 120;
-        const sz = i % 7 === 0 ? 3 : 2;
-        ctx.fillRect(sx, sy, sz, sz);
-      }
-      ctx.fillStyle = "#fef08a";
-      ctx.fillRect(830, 26, 22, 22);
-      ctx.fillRect(834, 22, 14, 30);
-      ctx.fillRect(826, 30, 30, 14);
-      ctx.fillStyle = bands[0];
-      ctx.fillRect(838, 26, 18, 18);
-      ctx.fillRect(842, 22, 12, 22);
-    }
-
-    paintParallaxMountainRange(ctx, canvas.width, canvas.height, isNight);
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.repeat.set(3, 1);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-const PIXEL_CLOUD_GRIDS: readonly string[] = [
-  `
-..........KKKKKK................
-........KKWWWWWWKK..............
-.......KWWWWWWWWWWK...KKKK......
-......KWWWWWWWWWWWWKKKWWWWKK....
-....KKWWWWWWWWWWWWWWWWWWWWWWK...
-..KKWWWWWWWWWWWWWWWWWWWWWWWWWK..
-.KWWWWWWWWWWWWWWWWWWWWWWWWWWWWK.
-KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWK
-KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWK
-KSSWWWWWWWWWWWWWWWWWWWWWWWWWWSSK
-.KSSSSWWWWWWWWWWWWWWWWWWWWSSSSK.
-..KKSSSSSSSSSSSSSSSSSSSSSSSSKK..
-....KKKKKKKKKKKKKKKKKKKKKKKK....
-`,
-  `
-..............KKKKKK............
-...........KKKWWWWWWKKK.........
-.........KKWWWWWWWWWWWWKK.......
-......KKKWWWWWWWWWWWWWWWWK......
-....KKWWWWWWWWWWWWWWWWWWWWKK....
-...KWWWWWWWWWWWWWWWWWWWWWWWWK...
-..KWWWWWWWWWWWWWWWWWWWWWWWWWWK..
-..KSSWWWWWWWWWWWWWWWWWWWWWWSSK..
-...KKSSSSSSSSSSSSSSSSSSSSSSKK...
-.....KKKKKKKKKKKKKKKKKKKKKK.....
-................................
-................................
-................................
-`,
-  `
-......KKKKK.....................
-....KKWWWWWKK.......KKKKK.......
-...KWWWWWWWWWKK...KKWWWWWKK.....
-..KWWWWWWWWWWWWKKKWWWWWWWWWKK...
-.KWWWWWWWWWWWWWWWWWWWWWWWWWWWK..
-KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWK.
-KSSWWWWWWWWWWWWWWWWWWWWWWWWWWSSK
-.KKSSSSSSSSSSSSSSSSSSSSSSSSSSKK.
-...KKKKKKKKKKKKKKKKKKKKKKKKKK...
-................................
-................................
-................................
-................................
-`,
-];
-
-/** Seamless 1024x64 transparent 360-degree SNES cloud ring texture (BackSide cylinder culls near side automatically). */
-export function createPixelCloudRingTexture(isNight: boolean): THREE.CanvasTexture {
-  const pal = isNight ? { K: "#121724", W: "#333f59", S: "#222b40" } : { K: "#5b7899", W: "#ffffff", S: "#d8ebfa" };
-  const canvas = document.createElement("canvas");
-  canvas.width = 1024;
-  canvas.height = 64;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    ctx.imageSmoothingEnabled = false;
-    const placements: readonly [number, number, number][] = [
-      [26, 14, 0],
-      [152, 28, 1],
-      [288, 10, 2],
-      [424, 32, 0],
-      [556, 18, 1],
-      [692, 34, 2],
-      [822, 12, 0],
-      [948, 26, 1],
-    ];
-    for (const [cx, cy, idx] of placements) {
-      stampPixelGrid(ctx, PIXEL_CLOUD_GRIDS[idx], pal, cx, cy);
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.repeat.set(2, 1);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return makeNearestCanvasTexture(16, 16, (ctx) => {
+    stampPixelGrid(ctx, CURSOR_GRID, { K: "#0f172a", Y: "#facc15", F: "#fef9c3", D: "#ca8a04" }, 0, 1);
+  });
 }
 
 const SAILBOAT_GRID = `
@@ -1051,18 +635,10 @@ const SAILBOAT_GRID = `
 ..KBBBBBBBBBBK..
 ...KDDDDDDDDK...
 ....KKKKKKKK....
-..FF..FF..FF....
-................
-`;
+..FF..FF..FF....`;
 
-/** Tiny 16x16 16-bit pixel sailboat sprite that bobs gently on the Eastern Sapphire Bay! */
 export function createSailboatTexture(isNight: boolean): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 16;
-  canvas.height = 16;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    ctx.imageSmoothingEnabled = false;
+  return makeNearestCanvasTexture(16, 16, (ctx) => {
     stampPixelGrid(
       ctx,
       SAILBOAT_GRID,
@@ -1072,16 +648,176 @@ export function createSailboatTexture(isNight: boolean): THREE.CanvasTexture {
       0,
       0,
     );
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  });
 }
 
-/* ==================== TINY ZERO-DEPENDENCY WEBAUDIO RETRO SFX ==================== */
+/* ==================== COMPACT 512x128 SKY & 512x32 PIXEL CLOUD RING (4x LESS VRAM) ==================== */
+
+function lerpRgb(hexA: number, hexB: number, t: number): string {
+  const c = Math.max(0, Math.min(1, t));
+  const r = Math.round(((hexA >>> 16) & 0xff) * (1 - c) + ((hexB >>> 16) & 0xff) * c);
+  const g = Math.round(((hexA >>> 8) & 0xff) * (1 - c) + ((hexB >>> 8) & 0xff) * c);
+  const b = Math.round((hexA & 0xff) * (1 - c) + (hexB & 0xff) * c);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
+}
+
+function horizonPalAt(x: number, w: number, isNight: boolean): { rim: string; light: string; shade: string } {
+  const u = x / w;
+  const stops: readonly [number, number, number, number][] = isNight
+    ? [
+        [0.0, 0x527099, 0x314569, 0x202e4a],
+        [0.25, 0x3b695e, 0x24453f, 0x18302d],
+        [0.5, 0x5c436b, 0x3d2c4f, 0x2a1d38],
+        [0.75, 0x6b404d, 0x472838, 0x301b27],
+        [1.0, 0x527099, 0x314569, 0x202e4a],
+      ]
+    : [
+        [0.0, 0x6a86a3, 0xa2bcd6, 0x7e9ab5],
+        [0.25, 0x4b8540, 0x76b85e, 0x589647],
+        [0.5, 0xa67c44, 0xdcb872, 0xba924e],
+        [0.75, 0x945934, 0xcf8c50, 0xad6b38],
+        [1.0, 0x6a86a3, 0xa2bcd6, 0x7e9ab5],
+      ];
+  let idx = 0;
+  while (idx < stops.length - 2 && u > stops[idx + 1][0]) idx++;
+  const [u0, r0, l0, s0] = stops[idx];
+  const [u1, r1, l1, s1] = stops[idx + 1];
+  const t = (u - u0) / Math.max(0.001, u1 - u0);
+  return { rim: lerpRgb(r0, r1, t), light: lerpRgb(l0, l1, t), shade: lerpRgb(s0, s1, t) };
+}
+
+function paintSkyBandsAndStars(ctx: CanvasRenderingContext2D, w: number, h: number, isNight: boolean): void {
+  const bands = isNight
+    ? ["#0b101d", "#0f1629", "#131e36", "#182745", "#1e3154", "#243b63"]
+    : ["#6baee2", "#82bfea", "#9ad0f2", "#b4dff7", "#cdebf9", "#e2f3fa"];
+  const bandH = Math.ceil(h / bands.length);
+  for (let i = 0; i < bands.length; i++) {
+    ctx.fillStyle = bands[i];
+    ctx.fillRect(0, i * bandH, w, bandH);
+    if (i === 0) continue;
+    ctx.fillStyle = bands[i - 1];
+    for (let x = 0; x < w; x += 4) {
+      ctx.fillRect(x, i * bandH, 2, 1);
+      ctx.fillRect(x + 2, i * bandH + 1, 2, 1);
+    }
+  }
+  if (!isNight) return;
+  ctx.fillStyle = "#e2e8f0";
+  for (let i = 0; i < 48; i++) {
+    const sz = i % 7 === 0 ? 2 : 1;
+    ctx.fillRect((i * 137 + 17) % (w - 4), (i * 29 + 7) % 60, sz, sz);
+  }
+  ctx.fillStyle = "#fef08a";
+  ctx.fillRect(415, 13, 11, 11);
+  ctx.fillStyle = bands[0];
+  ctx.fillRect(419, 12, 9, 9);
+}
+
+function paintSkyRidges(ctx: CanvasRenderingContext2D, w: number, h: number, isNight: boolean): void {
+  const farCol = isNight ? "#1a253d" : "#9dc6e3";
+  const farHi = isNight ? "#243252" : "#bad9ee";
+  const capCol = isNight ? "#7d9bc7" : "#f5faff";
+  const capShade = isNight ? "#4f688f" : "#d0e1f0";
+  const evalRidge = (px: number) => {
+    const a = ((((px % w) + w) % w) / w) * Math.PI * 2;
+    return Math.max(
+      10,
+      18 +
+        Math.sin(a * 3 + 0.4) * 6.5 +
+        Math.cos(a * 5 - 0.8) * 4.2 +
+        Math.sin(a * 8 + 1.2) * 2.5 +
+        Math.cos(a * 2) * 3.5,
+    );
+  };
+
+  for (let x = 0; x < w; x += 2) {
+    const a = (x / w) * Math.PI * 2;
+    const fh = Math.round((24 + Math.sin(a * 4 + 0.6) * 7 + Math.cos(a * 7) * 3.5) * 0.72);
+    ctx.fillStyle = farHi;
+    ctx.fillRect(x, h - fh, 2, 2);
+    ctx.fillStyle = farCol;
+    ctx.fillRect(x, h - fh + 2, 2, fh - 2);
+  }
+  for (let x = 0; x < w; x += 2) {
+    const rawH = evalRidge(x);
+    const rh = Math.round(rawH * 0.72);
+    const topY = h - rh;
+    const pal = horizonPalAt(x, w, isNight);
+    const sunlit = evalRidge(x + 2) - evalRidge(x - 2) >= -0.2;
+    const u = x / w;
+    const capH = (u < 0.14 || u > 0.86) && rawH > 22 ? Math.max(3, Math.round((rh - 12) * 0.5)) : 0;
+    ctx.fillStyle = pal.rim;
+    ctx.fillRect(x, topY, 2, 1);
+    if (capH > 0) {
+      ctx.fillStyle = sunlit ? capCol : capShade;
+      ctx.fillRect(x, topY + 1, 2, capH);
+    }
+    ctx.fillStyle = sunlit ? pal.light : pal.shade;
+    ctx.fillRect(x, topY + 1 + capH, 2, Math.max(0, rh - 1 - capH));
+  }
+  ctx.fillStyle = isNight ? "#0f1f38" : "#2a66ad";
+  ctx.fillRect(0, h - 5, w, 5);
+}
+
+export function createSnesSkyTexture(isNight: boolean): THREE.CanvasTexture {
+  const w = 512;
+  const h = 128;
+  return makeNearestCanvasTexture(
+    w,
+    h,
+    (ctx) => {
+      paintSkyBandsAndStars(ctx, w, h, isNight);
+      paintSkyRidges(ctx, w, h, isNight);
+    },
+    3,
+  );
+}
+
+const CLOUD_GRIDS: readonly string[] = [
+  `..........KKKKKK................
+........KKWWWWWWKK..............
+.......KWWWWWWWWWWK...KKKK......
+......KWWWWWWWWWWWWKKKWWWWKK....
+....KKWWWWWWWWWWWWWWWWWWWWWWK...
+..KKWWWWWWWWWWWWWWWWWWWWWWWWWK..
+.KWWWWWWWWWWWWWWWWWWWWWWWWWWWWK.
+KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWK
+KSSWWWWWWWWWWWWWWWWWWWWWWWWWWSSK
+.KSSSSWWWWWWWWWWWWWWWWWWWWSSSSK.
+..KKSSSSSSSSSSSSSSSSSSSSSSSSKK..
+....KKKKKKKKKKKKKKKKKKKKKKKK....`,
+  `..............KKKKKK............
+...........KKKWWWWWWKKK.........
+.........KKWWWWWWWWWWWWKK.......
+......KKKWWWWWWWWWWWWWWWWK......
+....KKWWWWWWWWWWWWWWWWWWWWKK....
+...KWWWWWWWWWWWWWWWWWWWWWWWWK...
+..KSSWWWWWWWWWWWWWWWWWWWWWWSSK..
+...KKSSSSSSSSSSSSSSSSSSSSSSKK...
+.....KKKKKKKKKKKKKKKKKKKKKK.....`,
+];
+
+export function createPixelCloudRingTexture(isNight: boolean): THREE.CanvasTexture {
+  const pal = isNight ? { K: "#121724", W: "#333f59", S: "#222b40" } : { K: "#5b7899", W: "#ffffff", S: "#d8ebfa" };
+  return makeNearestCanvasTexture(
+    512,
+    32,
+    (ctx) => {
+      const spots: readonly [number, number, number][] = [
+        [16, 6, 0],
+        [136, 14, 1],
+        [264, 5, 0],
+        [394, 13, 1],
+      ];
+      for (const [cx, cy, idx] of spots) {
+        stampPixelGrid(ctx, CLOUD_GRIDS[idx], pal, cx, cy);
+      }
+    },
+    3,
+  );
+}
+
+/* ==================== LIFECYCLE-MANAGED WEBAUDIO RETRO SFX ==================== */
 
 export type RetroSfxKind = "jump" | "clear" | "bonk" | "start";
 
@@ -1089,53 +825,75 @@ export class RetroSfx {
   private ctx: AudioContext | null = null;
   muted = false;
 
+  suspend(): void {
+    if (this.ctx && this.ctx.state === "running") {
+      void this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  close(): void {
+    if (this.ctx) {
+      void this.ctx.close().catch(() => {});
+      this.ctx = null;
+    }
+  }
+
   play(kind: RetroSfxKind): void {
     if (this.muted || typeof window === "undefined") return;
     try {
       this.ctx ??= new AudioContext();
-      if (this.ctx.state === "suspended") {
-        void this.ctx.resume();
+      const ctx = this.ctx;
+      const fire = () => this.triggerTone(ctx, kind);
+      if (ctx.state === "suspended") {
+        void ctx
+          .resume()
+          .then(fire)
+          .catch(() => {});
+        return;
       }
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = "square";
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-
-      if (kind === "jump") {
-        osc.frequency.setValueAtTime(320, now);
-        osc.frequency.exponentialRampToValueAtTime(640, now + 0.09);
-        gain.gain.setValueAtTime(0.06, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-        osc.start(now);
-        osc.stop(now + 0.12);
-      } else if (kind === "clear") {
-        osc.frequency.setValueAtTime(587, now);
-        osc.frequency.setValueAtTime(880, now + 0.06);
-        gain.gain.setValueAtTime(0.055, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-        osc.start(now);
-        osc.stop(now + 0.17);
-      } else if (kind === "start") {
-        osc.frequency.setValueAtTime(440, now);
-        osc.frequency.setValueAtTime(554, now + 0.06);
-        osc.frequency.setValueAtTime(659, now + 0.12);
-        gain.gain.setValueAtTime(0.06, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-        osc.start(now);
-        osc.stop(now + 0.23);
-      } else {
-        osc.type = "sawtooth";
-        osc.frequency.setValueAtTime(190, now);
-        osc.frequency.exponentialRampToValueAtTime(70, now + 0.22);
-        gain.gain.setValueAtTime(0.08, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-        osc.start(now);
-        osc.stop(now + 0.25);
-      }
+      fire();
     } catch {
       // Ignore WebAudio restrictions in headless/muted environments
+    }
+  }
+
+  private triggerTone(ctx: AudioContext, kind: RetroSfxKind): void {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = kind === "bonk" ? "sawtooth" : "square";
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    if (kind === "jump") {
+      osc.frequency.setValueAtTime(320, now);
+      osc.frequency.exponentialRampToValueAtTime(640, now + 0.09);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      osc.start(now);
+      osc.stop(now + 0.12);
+    } else if (kind === "clear") {
+      osc.frequency.setValueAtTime(587, now);
+      osc.frequency.setValueAtTime(880, now + 0.06);
+      gain.gain.setValueAtTime(0.055, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.start(now);
+      osc.stop(now + 0.17);
+    } else if (kind === "start") {
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.setValueAtTime(554, now + 0.06);
+      osc.frequency.setValueAtTime(659, now + 0.12);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.start(now);
+      osc.stop(now + 0.23);
+    } else {
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(70, now + 0.22);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.start(now);
+      osc.stop(now + 0.25);
     }
   }
 }

@@ -7,30 +7,19 @@ import "./_style.css";
 
 <MetaOnlyLayout
   title="Chromium 2026 — The Year the Web Sped Up"
-  description="Watch 284 Chrome and Blink web platform features ship across 16 releases in 2026 — through 4 seasons, the M153 2-week release shift, and a playable Chrome Dino arcade jumper."
+  description="Watch Chrome and Blink web platform features ship across 16 releases in 2026 — through 4 seasons, the M153 2-week release shift, and a playable Chrome Dino arcade jumper."
   pubDate="2026-12-28"
   viewportFit="cover"
 >
-  <link
-    slot="head"
-    rel="icon"
-    href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🦖</text></svg>"
-  />
+  <meta slot="head" name="color-scheme" content="light dark" />
+  <link slot="head" rel="icon" type="image/svg+xml" href="/data/chromium-timeline/favicon.svg" />
+  <link slot="head" rel="preload" href="/sharetech.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
   <link slot="head" rel="preload" href="/data/chromium-timeline/core.json" as="fetch" crossorigin="anonymous" />
+  <link slot="head" rel="preload" href="/data/chromium-timeline/events.json" as="fetch" crossorigin="anonymous" />
   <link slot="head" rel="preload" href="/data/chromium-timeline/dino-trex.png" as="image" />
-  <style slot="head">
-    html,
-    body {
-      background: #2a66ad;
-    }
-  </style>
 
   <main class="ct-stage">
-    <h1
-      style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap"
-    >
-      Chromium 2026 — The Year the Web Sped Up
-    </h1>
+    <h1 class="ct-sr-only">Chromium 2026 — The Year the Web Sped Up</h1>
     <div id="voxel-mount"></div>
   </main>
 

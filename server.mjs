@@ -103,6 +103,20 @@ function getEffectiveHost(headers) {
   return first.replace(/:\d+$/, "");
 }
 
+const CHROMIUM_TIMELINE_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self'",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'self'",
+  "require-trusted-types-for 'script'",
+].join("; ");
+
 /**
  * Applies baseline HTTP security headers and Cloud Run preview noindex headers.
  *
@@ -116,12 +130,20 @@ export function applySecurityHeaders(req, res, pathname) {
   res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
 
-  const { csp, xFrameOptions } = getFramingHeaders(pathname);
-  if (csp) {
-    res.setHeader("Content-Security-Policy", csp);
-  }
-  if (xFrameOptions) {
-    res.setHeader("X-Frame-Options", xFrameOptions);
+  const isChromiumTimeline = pathname === "/made/chromium-timeline" || pathname.startsWith("/made/chromium-timeline/");
+  if (isChromiumTimeline && pathname !== "/made/chromium-timeline/feature.json") {
+    res.setHeader("Content-Security-Policy", CHROMIUM_TIMELINE_CSP);
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+  } else {
+    const { csp, xFrameOptions } = getFramingHeaders(pathname);
+    if (csp) {
+      res.setHeader("Content-Security-Policy", csp);
+    }
+    if (xFrameOptions) {
+      res.setHeader("X-Frame-Options", xFrameOptions);
+    }
   }
 
   if (getEffectiveHost(req.headers).endsWith(".run.app")) {
@@ -165,6 +187,9 @@ function getStaticCacheControl(pathname) {
   }
   if (pathname === "/sharetech.woff2" || pathname.startsWith("/img/")) {
     return "public, max-age=86400";
+  }
+  if (pathname.startsWith("/data/chromium-timeline/")) {
+    return "public, max-age=3600";
   }
   return "public, max-age=0, must-revalidate";
 }

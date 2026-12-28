@@ -1,21 +1,16 @@
 /**
- * Arcade-tuned Chrome Dino 2026 Release Stack Jumper!
- *  - Runs directly on the Shipped stack lane (zero phantom-air collisions!)
- *  - Tight 0.55s full-arc physics + variable jump height (`releaseJump()`) so 14-day M153–M159 hurdles play rhythmically!
- *  - Safe 1.2s launch runway before M144's first skyscraper
- *  - +20% M153 "2-Week Cadence Turbo" speed-up mid-lap!
- *  - Viral feature-named Game Over obstacles ("Bonked by JPEG XL in Chrome M155!")
+ * Arcade-tuned Chrome Dino 2026 Release Stack Jumper:
+ *  - Constant arc-length ground speed along the Shipped lane across straights and curves
+ *  - Variable jump height (`releaseJump()`) + fast-fall for tight 14-day M153–M159 hurdles
+ *  - Feature-named Game Over cards
  */
 
 import { pickMilestoneHeadlineFeature } from "./_stories";
-import { dayToU, dinoTrackPoint, type MilestoneStation } from "./_transit-layout";
+import { dayToU, dinoTrackPoint, findExpressStartDay, type MilestoneStation } from "./_transit-layout";
 import type { Feature } from "./_types";
 
 export interface DinoObstacle {
   mstone: number;
-  x: number;
-  halfWidth: number;
-  height: number;
   shippedCount: number;
   headlineFeature: Feature | null;
 }
@@ -23,7 +18,6 @@ export interface DinoObstacle {
 export interface DinoGameSnapshot {
   active: boolean;
   gameOver: boolean;
-  dinoX: number;
   dinoY: number;
   squashX: number;
   squashY: number;
@@ -37,8 +31,6 @@ export interface DinoGameSnapshot {
 }
 
 const STORAGE_KEY = "chromium-transit-dino-hi";
-// Constant true world-space ground speed along the Shipped lane (eliminates curve speed distortion!).
-// peakY = 51^2 / (2*158) = 8.23u, hang = 0.646s -> steady ~8.7u horizontal arc on straights AND inside curves!
 const GRAVITY = 158;
 const JUMP_VELOCITY = 51.0;
 const FAST_FALL_GRAVITY = 310;
@@ -60,14 +52,6 @@ function saveHighScore(score: number): void {
   } catch {
     // Ignore storage unavailability
   }
-}
-
-function findExpressStartDay(stations: readonly MilestoneStation[]): number {
-  for (let i = 1; i < stations.length; i++) {
-    const m = stations[i].milestone;
-    if (m.cadenceDays <= 16 || m.mstone >= 153) return m.stableDay;
-  }
-  return 1e9;
 }
 
 export class DinoBarGame {
@@ -114,7 +98,6 @@ export class DinoBarGame {
     if (stations && stations.length > 0) {
       const firstHurdle = stations.find((st) => st.shippedFeatures.length > 0);
       if (firstHurdle) {
-        // Give a crisp ~1.25s launch runway before M144's first tower!
         return Math.min(startDay - 10, firstHurdle.milestone.stableDay - 26);
       }
     }
@@ -138,11 +121,8 @@ export class DinoBarGame {
     this.jumpBufferTimer = 0.14;
   }
 
-  /** Variable jump height: releasing jump early cuts upward velocity for tight 14-day M153–M159 short hops! */
   releaseJump(): void {
-    if (this.vy > 12) {
-      this.vy *= 0.45;
-    }
+    if (this.vy > 12) this.vy *= 0.45;
   }
 
   setDucking(duck: boolean): void {
@@ -203,7 +183,7 @@ export class DinoBarGame {
     }
 
     const expressDay = findExpressStartDay(stations);
-    const inTurbo = playheadDay >= expressDay;
+    const inTurbo = expressDay !== null && playheadDay >= expressDay;
     let justHitTurbo = false;
     if (inTurbo && !this.announcedTurboThisLap) {
       this.announcedTurboThisLap = true;
@@ -211,7 +191,6 @@ export class DinoBarGame {
     }
     this.turboActive = inTurbo;
 
-    // Arc-length parameterized constant world speed along the Shipped lane (no slowing/speeding on curves or M153!).
     const curU = dayToU(playheadDay, startDay, endDay);
     const epsU = 0.002;
     const p0 = dinoTrackPoint(curU, true);
@@ -230,7 +209,6 @@ export class DinoBarGame {
 
     const didJump = this.updateVerticalPhysics(dt);
     this.score += dt * (inTurbo ? 24 : 18);
-    // Runs directly on STAGE_Z.shipped so Dino physically leaps over every brick tower!
     const dinoPt = dinoTrackPoint(dayToU(nextDay, startDay, endDay), true);
     let clearedMstone: number | null = null;
     let didBonk = false;
@@ -248,9 +226,6 @@ export class DinoBarGame {
         didBonk = true;
         this.hitStation = {
           mstone: st.milestone.mstone,
-          x: st.x,
-          halfWidth: hitHalfW,
-          height: st.pileHeight,
           shippedCount: st.shippedFeatures.length,
           headlineFeature: pickMilestoneHeadlineFeature(st),
         };
@@ -273,12 +248,10 @@ export class DinoBarGame {
     return { nextDay, didJump, clearedMstone, didBonk, justHitTurbo };
   }
 
-  snapshot(playheadDay: number, startDay: number, endDay: number, clearedMstone: number | null): DinoGameSnapshot {
-    const dinoPt = dinoTrackPoint(dayToU(playheadDay, startDay, endDay), true);
+  snapshot(clearedMstone: number | null): DinoGameSnapshot {
     return {
       active: this.active,
       gameOver: this.gameOver,
-      dinoX: dinoPt.x,
       dinoY: this.dinoY,
       squashX: this.squashX,
       squashY: this.squashY,

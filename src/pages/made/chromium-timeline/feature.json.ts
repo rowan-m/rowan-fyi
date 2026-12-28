@@ -3,12 +3,20 @@ export const prerender = false;
 import type { APIRoute } from "astro";
 import type { LiveActivityItem, LiveFeatureDetail, LiveSignal } from "./_types";
 
-const FEATURE_ID_RE = /^\d{1,20}$/;
-const URL_RE = /https?:\/\/[^\s),;]+/;
+const FEATURE_ID_RE = /^[1-9]\d{0,15}$/;
+const URL_RE = /https?:\/\/[^\s),;<>"{}|\\^`[\]]+/;
 const CACHE_TTL_MS = 60 * 60 * 1000;
-const MAX_CACHE_ENTRIES = 256;
+const DEGRADED_TTL_MS = 60 * 1000;
+const NEG_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 650;
+const MAX_NEG_CACHE_ENTRIES = 256;
+const MAX_RESPONSE_BYTES = 512 * 1024;
+const MAX_CONCURRENT_UPSTREAM = 10;
+const RATE_WINDOW_MS = 60 * 1000;
+const RATE_LIMIT_PER_WINDOW = 60;
 const API_OWNER_GATE_TYPES = new Set([1, 2, 3, 4, 5]);
-const JSON_CONTENT_TYPE = "application/json";
+const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
+const GROUPS_ORIGIN = "https://groups.google.com";
 
 const STAGE_LABELS = new Map<number, string>([
   [120, "I2P"],
@@ -39,27 +47,136 @@ interface CacheEntry {
   payload: LiveFeatureDetail;
 }
 
-const detailCache = new Map<string, CacheEntry>();
+interface UpstreamOutcome {
+  status: 200 | 404 | 502;
+  payload?: LiveFeatureDetail;
+  ttlSec?: number;
+}
 
-function pruneCache(): void {
+const detailCache = new Map<string, CacheEntry>();
+const notFoundCache = new Map<string, number>();
+const inFlight = new Map<string, Promise<UpstreamOutcome>>();
+let activeUpstreamFetches = 0;
+let rateWindowStart = Date.now();
+let rateWindowCount = 0;
+
+function baseHeaders(cacheControl: string, extra?: Record<string, string>): Record<string, string> {
+  return {
+    "Content-Type": JSON_CONTENT_TYPE,
+    "Cache-Control": cacheControl,
+    Vary: "Sec-Fetch-Site",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    ...extra,
+  };
+}
+
+function jsonResponse(body: unknown, status: number, cacheControl: string, extra?: Record<string, string>): Response {
+  return new Response(JSON.stringify(body), { status, headers: baseHeaders(cacheControl, extra) });
+}
+
+function allowUpstreamRequest(): boolean {
   const now = Date.now();
-  for (const [key, entry] of detailCache) {
-    if (entry.expiresAt <= now) detailCache.delete(key);
+  if (now - rateWindowStart >= RATE_WINDOW_MS) {
+    rateWindowStart = now;
+    rateWindowCount = 0;
   }
-  while (detailCache.size >= MAX_CACHE_ENTRIES) {
-    const oldest = detailCache.keys().next().value;
+  if (rateWindowCount >= RATE_LIMIT_PER_WINDOW || activeUpstreamFetches >= MAX_CONCURRENT_UPSTREAM) {
+    return false;
+  }
+  rateWindowCount++;
+  return true;
+}
+
+function pruneMap<V>(map: Map<string, V>, maxEntries: number, isExpired: (v: V) => boolean): void {
+  for (const [key, entry] of map) {
+    if (isExpired(entry)) map.delete(key);
+  }
+  while (map.size >= maxEntries) {
+    const oldest = map.keys().next().value;
     if (!oldest) break;
-    detailCache.delete(oldest);
+    map.delete(oldest);
+  }
+}
+
+function readCachedDetail(id: string): { payload: LiveFeatureDetail; ttlSec: number } | null {
+  const entry = detailCache.get(id);
+  if (!entry) return null;
+  const remainingMs = entry.expiresAt - Date.now();
+  if (remainingMs <= 0) {
+    detailCache.delete(id);
+    return null;
+  }
+  // Refresh insertion order for true LRU eviction
+  detailCache.delete(id);
+  detailCache.set(id, entry);
+  return { payload: entry.payload, ttlSec: Math.max(1, Math.floor(remainingMs / 1000)) };
+}
+
+export function sanitizeExternalUrl(raw: unknown, requiredOrigin?: string): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    if (parsed.username || parsed.password) return null;
+    if (requiredOrigin && parsed.origin !== requiredOrigin) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+async function readBoundedText(res: Response): Promise<string | null> {
+  const contentLen = Number(res.headers.get("content-length") || "0");
+  if (Number.isFinite(contentLen) && contentLen > MAX_RESPONSE_BYTES) {
+    await res.body?.cancel();
+    return null;
+  }
+  if (!res.body) {
+    const txt = await res.text();
+    return txt.length <= MAX_RESPONSE_BYTES ? txt : null;
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      bytes += value.byteLength;
+      if (bytes > MAX_RESPONSE_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+    return text;
+  } catch {
+    await reader.cancel().catch(() => {});
+    return null;
   }
 }
 
 async function fetchChromeStatusJson(path: string): Promise<unknown> {
   const res = await fetch(`https://chromestatus.com/api/v0${path}`, {
-    headers: { Accept: JSON_CONTENT_TYPE, "User-Agent": "rowan.fyi/chromium-timeline" },
-    signal: AbortSignal.timeout(8000),
+    headers: { Accept: "application/json", "User-Agent": "rowan.fyi/chromium-timeline" },
+    redirect: "error",
+    signal: AbortSignal.timeout(7000),
   });
-  if (!res.ok) return null;
-  let text = await res.text();
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    return null;
+  }
+  const rawText = await readBoundedText(res);
+  if (!rawText) return null;
+  let text = rawText;
   if (text.startsWith(")]}'")) {
     const nl = text.indexOf("\n");
     text = nl >= 0 ? text.slice(nl + 1) : text.slice(4);
@@ -69,17 +186,21 @@ async function fetchChromeStatusJson(path: string): Promise<unknown> {
 
 function shortEmail(raw: unknown): string {
   if (typeof raw !== "string" || !raw) return "reviewer";
-  return raw.split("@", 1)[0] || "reviewer";
+  return (raw.split("@", 1)[0] || "reviewer").slice(0, 64);
 }
 
-function parseSignal(browsers: Record<string, unknown>, key: string): LiveSignal | null {
-  const br = browsers[key];
+function getBrowserEntry(browsers: Record<string, unknown>, key: "ff" | "safari"): unknown {
+  return key === "ff" ? browsers.ff : browsers.safari;
+}
+
+function parseSignal(browsers: Record<string, unknown>, key: "ff" | "safari"): LiveSignal | null {
+  const br = getBrowserEntry(browsers, key);
   if (!br || typeof br !== "object") return null;
   const view = (br as Record<string, unknown>).view;
   if (!view || typeof view !== "object") return null;
   const v = view as Record<string, unknown>;
-  const text = typeof v.text === "string" ? v.text : "";
-  const url = typeof v.url === "string" && v.url.startsWith("http") ? v.url : null;
+  const text = typeof v.text === "string" ? v.text.trim().slice(0, 80) : "";
+  const url = sanitizeExternalUrl(v.url);
   if (!text && !url) return null;
   return { text: text || "No signal", url };
 }
@@ -88,14 +209,14 @@ function indexGates(gatesRaw: unknown): Map<number, GateMeta> {
   const gateById = new Map<number, GateMeta>();
   const gates = (gatesRaw as { gates?: unknown[] } | null)?.gates;
   if (!Array.isArray(gates)) return gateById;
-  for (const g of gates) {
+  for (const g of gates.slice(0, 48)) {
     if (!g || typeof g !== "object") continue;
     const obj = g as Record<string, unknown>;
     if (typeof obj.id !== "number") continue;
     gateById.set(obj.id, {
       type: typeof obj.gate_type === "number" ? obj.gate_type : 0,
-      team: typeof obj.team_name === "string" ? obj.team_name : "Review",
-      name: typeof obj.gate_name === "string" ? obj.gate_name : "Gate",
+      team: typeof obj.team_name === "string" ? obj.team_name.trim().slice(0, 64) : "Review",
+      name: typeof obj.gate_name === "string" ? obj.gate_name.trim().slice(0, 64) : "Gate",
     });
   }
   return gateById;
@@ -106,12 +227,12 @@ function extractVoteItems(votesRaw: unknown, gateById: Map<number, GateMeta>): L
   const votes = (votesRaw as { votes?: unknown[] } | null)?.votes;
   if (!Array.isArray(votes)) return items;
 
-  for (const v of votes) {
+  for (const v of votes.slice(0, 120)) {
     if (!v || typeof v !== "object") continue;
     const obj = v as Record<string, unknown>;
     const state = typeof obj.state === "number" ? obj.state : 0;
     const setOn = typeof obj.set_on === "string" ? obj.set_on.slice(0, 10) : "";
-    if (!setOn) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(setOn)) continue;
 
     const gate = typeof obj.gate_id === "number" ? gateById.get(obj.gate_id) : undefined;
     if (gate && API_OWNER_GATE_TYPES.has(gate.type) && state === 5) {
@@ -136,12 +257,13 @@ function extractCommentItems(commentsRaw: unknown): LiveActivityItem[] {
   const comments = (commentsRaw as { comments?: unknown[] } | null)?.comments;
   if (!Array.isArray(comments)) return items;
 
-  for (const c of comments) {
+  for (const c of comments.slice(0, 120)) {
     if (!c || typeof c !== "object") continue;
     const obj = c as Record<string, unknown>;
     const content = typeof obj.content === "string" ? obj.content.trim() : "";
     const created = typeof obj.created === "string" ? obj.created.slice(0, 10) : "";
-    if (!created || !content || content === "Feature entry created" || content.startsWith('An "N/A"')) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(created) || !content || content === "Feature entry created") continue;
+    if (content.startsWith('An "N/A"')) continue;
     items.push({ date: created, kind: "comment", author: shortEmail(obj.author), text: content.slice(0, 140) });
   }
   return items;
@@ -151,10 +273,11 @@ function extractBlinkDevUrls(stages: unknown[]): { stage: string; url: string }[
   const result: { stage: string; url: string }[] = [];
   const seen = new Set<string>();
   for (const s of stages) {
+    if (result.length >= 8) break;
     if (!s || typeof s !== "object") continue;
     const so = s as Record<string, unknown>;
-    const turl = typeof so.intent_thread_url === "string" ? so.intent_thread_url.trim() : "";
-    if (!turl.startsWith("https://groups.google.com/") || seen.has(turl)) continue;
+    const turl = sanitizeExternalUrl(so.intent_thread_url, GROUPS_ORIGIN);
+    if (!turl || seen.has(turl)) continue;
     seen.add(turl);
     const stype = typeof so.stage_type === "number" ? so.stage_type : 0;
     result.push({ stage: STAGE_LABELS.get(stype) ?? "Intent", url: turl });
@@ -162,7 +285,16 @@ function extractBlinkDevUrls(stages: unknown[]): { stage: string; url: string }[
   return result;
 }
 
-function buildFeatureDetailPayload(
+function truncateSummary(raw: unknown, maxLen: number): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (trimmed.length <= maxLen) return trimmed;
+  const cut = trimmed.slice(0, maxLen);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > maxLen * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
+export function buildFeatureDetailPayload(
   id: number,
   d: Record<string, unknown>,
   gatesRaw: unknown,
@@ -179,25 +311,26 @@ function buildFeatureDetailPayload(
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 20);
 
+  const explainerUrls: string[] = [];
+  if (Array.isArray(d.explainer_links)) {
+    for (const rawLink of d.explainer_links) {
+      if (explainerUrls.length >= 3) break;
+      const safe = sanitizeExternalUrl(rawLink);
+      if (safe) explainerUrls.push(safe);
+    }
+  }
+
   return {
     id,
-    summary: typeof d.summary === "string" ? d.summary.trim().slice(0, 500) : "",
-    blinkComponents: Array.isArray(d.blink_components)
-      ? d.blink_components.filter((x): x is string => typeof x === "string")
-      : [],
-    starCount: typeof d.star_count === "number" ? d.star_count : 0,
-    specUrl: typeof d.spec_link === "string" && d.spec_link.startsWith("http") ? d.spec_link : null,
-    explainerUrls: Array.isArray(d.explainer_links)
-      ? d.explainer_links.filter((x): x is string => typeof x === "string" && x.startsWith("http")).slice(0, 3)
-      : [],
-    bugUrl: typeof d.bug_url === "string" && d.bug_url.startsWith("http") ? d.bug_url : null,
-    tagReviewUrl: tagMatch ? tagMatch[0] : null,
+    summary: truncateSummary(d.summary, 500),
+    specUrl: sanitizeExternalUrl(d.spec_link),
+    explainerUrls,
+    bugUrl: sanitizeExternalUrl(d.bug_url),
+    tagReviewUrl: tagMatch ? sanitizeExternalUrl(tagMatch[0]) : null,
     blinkDevUrls: extractBlinkDevUrls(stages),
     signals: {
       firefox: parseSignal(browsers, "ff"),
       safari: parseSignal(browsers, "safari"),
-      webdev: parseSignal(browsers, "webdev"),
-      baseline: null,
     },
     recentActivity,
     source: "live",
@@ -206,40 +339,35 @@ function buildFeatureDetailPayload(
 
 export function validateFeatureId(raw: string | null): string | null {
   if (!raw || !FEATURE_ID_RE.test(raw)) return null;
-  return raw;
+  const num = Number(raw);
+  return Number.isSafeInteger(num) ? raw : null;
 }
 
-export const GET: APIRoute = async ({ url }) => {
-  const id = validateFeatureId(url.searchParams.get("id"));
-  if (!id) {
-    return new Response(JSON.stringify({ error: "Invalid feature id" }), {
-      status: 400,
-      headers: { "Content-Type": JSON_CONTENT_TYPE, "Cache-Control": "no-store" },
-    });
-  }
-
-  const cached = detailCache.get(id);
-  if (cached && cached.expiresAt > Date.now()) {
-    return new Response(JSON.stringify(cached.payload), {
-      status: 200,
-      headers: { "Content-Type": JSON_CONTENT_TYPE, "Cache-Control": "public, max-age=3600" },
-    });
-  }
-
+async function fetchUpstreamDetail(id: string): Promise<UpstreamOutcome> {
+  activeUpstreamFetches++;
   try {
-    const [detailRaw, gatesRaw, votesRaw, commentsRaw] = await Promise.all([
+    const [detailRes, gatesRes, votesRes, commentsRes] = await Promise.allSettled([
       fetchChromeStatusJson(`/features/${id}`),
       fetchChromeStatusJson(`/features/${id}/gates`),
       fetchChromeStatusJson(`/features/${id}/votes`),
       fetchChromeStatusJson(`/features/${id}/approvals/comments`),
     ]);
 
-    if (!detailRaw || typeof detailRaw !== "object") {
-      return new Response(JSON.stringify({ error: "Feature not found" }), {
-        status: 404,
-        headers: { "Content-Type": JSON_CONTENT_TYPE, "Cache-Control": "no-store" },
-      });
+    const detailRaw = detailRes.status === "fulfilled" ? detailRes.value : null;
+    if (detailRes.status === "rejected") {
+      return { status: 502 };
     }
+    if (!detailRaw || typeof detailRaw !== "object") {
+      pruneMap(notFoundCache, MAX_NEG_CACHE_ENTRIES, (exp) => exp <= Date.now());
+      notFoundCache.set(id, Date.now() + NEG_CACHE_TTL_MS);
+      return { status: 404 };
+    }
+
+    const gatesRaw = gatesRes.status === "fulfilled" ? gatesRes.value : null;
+    const votesRaw = votesRes.status === "fulfilled" ? votesRes.value : null;
+    const commentsRaw = commentsRes.status === "fulfilled" ? commentsRes.value : null;
+    const degraded =
+      gatesRes.status === "rejected" || votesRes.status === "rejected" || commentsRes.status === "rejected";
 
     const payload = buildFeatureDetailPayload(
       Number(id),
@@ -248,17 +376,54 @@ export const GET: APIRoute = async ({ url }) => {
       votesRaw,
       commentsRaw,
     );
-    pruneCache();
-    detailCache.set(id, { expiresAt: Date.now() + CACHE_TTL_MS, payload });
+    const ttlMs = degraded ? DEGRADED_TTL_MS : CACHE_TTL_MS;
+    pruneMap(detailCache, MAX_CACHE_ENTRIES, (e) => e.expiresAt <= Date.now());
+    detailCache.set(id, { expiresAt: Date.now() + ttlMs, payload });
 
-    return new Response(JSON.stringify(payload), {
-      status: 200,
-      headers: { "Content-Type": JSON_CONTENT_TYPE, "Cache-Control": "public, max-age=3600" },
-    });
-  } catch {
-    return new Response(JSON.stringify({ error: "Upstream ChromeStatus unavailable" }), {
-      status: 502,
-      headers: { "Content-Type": JSON_CONTENT_TYPE, "Cache-Control": "no-store" },
-    });
+    return { status: 200, payload, ttlSec: Math.floor(ttlMs / 1000) };
+  } finally {
+    activeUpstreamFetches--;
   }
+}
+
+export const GET: APIRoute = async ({ request, url }) => {
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite === "cross-site") {
+    return jsonResponse({ error: "Cross-site requests are not allowed" }, 403, "no-store");
+  }
+
+  const id = validateFeatureId(url.searchParams.get("id"));
+  if (!id) {
+    return jsonResponse({ error: "Invalid feature id" }, 400, "no-store");
+  }
+
+  const cached = readCachedDetail(id);
+  if (cached) {
+    return jsonResponse(cached.payload, 200, `public, max-age=${cached.ttlSec}`);
+  }
+
+  const negExp = notFoundCache.get(id);
+  if (negExp && negExp > Date.now()) {
+    return jsonResponse({ error: "Feature not found" }, 404, "public, max-age=60");
+  }
+
+  let job = inFlight.get(id);
+  if (!job) {
+    if (!allowUpstreamRequest()) {
+      return jsonResponse({ error: "Too many requests" }, 429, "no-store", { "Retry-After": "15" });
+    }
+    job = fetchUpstreamDetail(id).finally(() => {
+      inFlight.delete(id);
+    });
+    inFlight.set(id, job);
+  }
+
+  const outcome = await job;
+  if (outcome.status === 200 && outcome.payload) {
+    return jsonResponse(outcome.payload, 200, `public, max-age=${outcome.ttlSec ?? 60}`);
+  }
+  if (outcome.status === 404) {
+    return jsonResponse({ error: "Feature not found" }, 404, "public, max-age=60");
+  }
+  return jsonResponse({ error: "Upstream ChromeStatus unavailable" }, 502, "no-store");
 };

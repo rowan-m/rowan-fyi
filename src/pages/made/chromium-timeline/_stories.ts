@@ -1,10 +1,9 @@
 /**
  * Curated 2026 Chrome + Blink editorial storytelling layer:
  *  - Live "Race Broadcast" beats tied to verified feature IDs in core.json
- *  - 6 developer-native Story Lenses (replacing the 19-option "Miscellaneous" junk drawer)
- *  - Per-milestone headline feature picker (powers viral feature-named Dino Game Over cards!)
+ *  - 6 developer-native Story Lenses
+ *  - Per-milestone headline feature picker for Dino Game Over cards
  *  - Feature journey verdicts (Speedrun / Marathon / Hot Debate / Removal)
- *  - Year-End "World Clear" 2026 Receipt stats & true 4-week vs 2-week weekly velocity calculation
  */
 
 import { DAY_MS } from "./_data";
@@ -14,14 +13,13 @@ import type { Feature } from "./_types";
 export interface BroadcastBeat {
   id: string;
   mstone: number;
-  dayOffsetHint: number; // relative offset from milestone stableDay (0 = on release day)
+  dayOffsetHint: number;
   featureId: number | null;
   badge: string;
   headline: string;
-  accent?: "express" | "removal" | "default";
+  accent?: "express";
 }
 
-/** Curated, data-verified 2026 Chrome + Blink moments that chime in as the timeline plays. */
 export const BROADCAST_BEATS: readonly BroadcastBeat[] = [
   {
     id: "m144-temporal",
@@ -170,37 +168,12 @@ export const BROADCAST_BEATS: readonly BroadcastBeat[] = [
   },
 ];
 
-/** Curated headliner IDs prioritized for Story Lens, Dino Bonk Punchlines, and Quick-Jump! */
 export const HEADLINER_IDS: ReadonlySet<number> = new Set([
-  5668291307634688, // Temporal
-  5125006551416832, // <geolocation>
-  5163792014245888, // Trusted Types
-  5814067399491584, // Sanitizer API
-  5181996801982464, // Scroll Triggered Animations
-  5202380930678784, // Cache sharing
-  5109852273377280, // Element-scoped view transitions
-  4841046007742464, // CSS contrast-color()
-  5134603979063296, // Prompt API
-  5110744177836032, // CSS at-rule feature detection
-  5157805733183488, // CSS Gap Decorations
-  5637601087193088, // Focusgroup
-  4926233538330624, // <usermedia>
-  5189864286978048, // CPU Performance API
-  5175745573945344, // Connection Allowlists
-  6552486106234880, // Remove Protected Audience
-  5076349064708096, // Remove Shared Storage
-  5309598397497344, // Rust XML
-  5108373464547328, // Responsively-sized iframe
-  5114042131808256, // JPEG XL
-  5099333963874304, // Digital Credentials
-  5324559251275776, // CSS random()
-  6366274495053824, // Remove FencedFrame
-  5172548013916160, // HTML-in-canvas
-  5183481574850560, // Web Install API
-  5152834368700416, // <install>
-  5112398709129216, // Prerendering cross-origin iframes
-  5149560434589696, // CSS Grid-Lanes (Masonry)
-  5117755740913664, // WebMCP
+  5668291307634688, 5125006551416832, 5163792014245888, 5814067399491584, 5181996801982464, 5202380930678784,
+  5109852273377280, 4841046007742464, 5134603979063296, 5110744177836032, 5157805733183488, 5637601087193088,
+  4926233538330624, 5189864286978048, 5175745573945344, 6552486106234880, 5076349064708096, 5309598397497344,
+  5108373464547328, 5114042131808256, 5099333963874304, 5324559251275776, 6366274495053824, 5172548013916160,
+  5183481574850560, 5152834368700416, 5112398709129216, 5149560434589696, 5117755740913664,
 ]);
 
 export interface StoryLens {
@@ -260,12 +233,9 @@ export function matchCategoryOrLens(feature: Feature, filterValue: string): bool
   return feature.category === filterValue;
 }
 
-/** Picks the most recognizable feature inside a Milestone pile for Dino Game Over punchlines. */
 export function pickMilestoneHeadlineFeature(station: MilestoneStation): Feature | null {
   if (!station.shippedFeatures.length) return null;
-  const curated = station.shippedFeatures.find((f) => HEADLINER_IDS.has(f.id));
-  if (curated) return curated;
-  return station.shippedFeatures[0];
+  return station.shippedFeatures.find((f) => HEADLINER_IDS.has(f.id)) ?? station.shippedFeatures[0];
 }
 
 export interface FeatureVerdict {
@@ -296,50 +266,15 @@ export function computeFeatureVerdict(f: Feature): FeatureVerdict {
   return { label: "🏁 Active in flight", tone: "default" };
 }
 
-export interface VelocityComparison {
-  preRatePerWeek: number;
-  postRatePerWeek: number;
-  pctChange: number;
-  hasShift: boolean;
-}
-
-/** Computes truthful weekly feature velocity before vs after the M153 2-week cadence shift! */
-export function computeVelocityStats(stations: readonly MilestoneStation[]): VelocityComparison {
-  let preCount = 0;
-  let preDays = 0;
-  let postCount = 0;
-  let postDays = 0;
-
-  for (const st of stations) {
-    if (st.milestone.cadenceDays <= 16 || st.milestone.mstone >= 153) {
-      postCount += st.shippedFeatures.length;
-      postDays += st.milestone.cadenceDays;
-    } else {
-      preCount += st.shippedFeatures.length;
-      preDays += st.milestone.cadenceDays;
-    }
-  }
-
-  const preRatePerWeek = preDays > 0 ? (preCount / preDays) * 7 : 0;
-  const postRatePerWeek = postDays > 0 ? (postCount / postDays) * 7 : 0;
-  const hasShift = preDays >= 28 && postDays >= 28 && preRatePerWeek > 0;
-  const pctChange = hasShift ? Math.round(((postRatePerWeek - preRatePerWeek) / preRatePerWeek) * 100) : 0;
-
-  return { preRatePerWeek, postRatePerWeek, pctChange, hasShift };
-}
-
-/** Resolves which curated Broadcast Beat is active at `playheadDay` given the current slice's milestones. */
+/** Resolves which curated Broadcast Beat is active at `playheadDay` using a pre-indexed milestone day map. */
 export function resolveActiveBroadcast(
   playheadDay: number,
-  stations: readonly MilestoneStation[],
+  stationDayByMstone: ReadonlyMap<number, number>,
   featureById: ReadonlyMap<number, Feature>,
 ): { beat: BroadcastBeat; feature: Feature | null } | null {
-  const mstoneDay = new Map<number, number>();
-  for (const st of stations) mstoneDay.set(st.milestone.mstone, st.milestone.stableDay);
-
   let best: { beat: BroadcastBeat; triggerDay: number } | null = null;
   for (const beat of BROADCAST_BEATS) {
-    const baseDay = mstoneDay.get(beat.mstone);
+    const baseDay = stationDayByMstone.get(beat.mstone);
     if (baseDay === undefined) continue;
     const triggerDay = baseDay + beat.dayOffsetHint;
     if (playheadDay >= triggerDay && (!best || triggerDay >= best.triggerDay)) {

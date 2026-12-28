@@ -92,11 +92,15 @@ describe("server.mjs", () => {
 
     await mkdir(path.join(clientDir, "_astro"), { recursive: true });
     await mkdir(path.join(clientDir, "img"), { recursive: true });
+    await mkdir(path.join(clientDir, "data", "chromium-timeline"), { recursive: true });
+    await mkdir(path.join(clientDir, "made", "chromium-timeline"), { recursive: true });
     await mkdir(path.join(clientDir, ".well-known"), { recursive: true });
     await writeFile(path.join(clientDir, "index.html"), "<!doctype html><h1>Hello rowan.fyi</h1>");
     await writeFile(path.join(clientDir, "_astro", "app.1234.js"), "console.log('immutable');");
     await writeFile(path.join(clientDir, "sharetech.woff2"), Buffer.from("woff2-bytes"));
     await writeFile(path.join(clientDir, "img", "icon.svg"), "<svg></svg>");
+    await writeFile(path.join(clientDir, "data", "chromium-timeline", "core.json"), '{"v":3}');
+    await writeFile(path.join(clientDir, "made", "chromium-timeline", "index.html"), "<!doctype html><main></main>");
     await writeFile(
       path.join(clientDir, ".well-known", "site.standard.publication"),
       "at://did:plc:abc/site.standard.publication/123\n",
@@ -132,13 +136,24 @@ describe("server.mjs", () => {
     expect(asset.headers["content-encoding"]).toBe("gzip");
     expect(zlib.gunzipSync(asset.body).toString("utf8")).toContain("immutable");
 
-    // 1-day cache header on font & /img/*
+    // 1-day cache header on font & /img/*; 1-hour cache on /data/chromium-timeline/*
     const font = await rawRequest(srv.baseUrl, "/sharetech.woff2");
     expect(font.status).toBe(200);
     expect(font.headers["cache-control"]).toBe("public, max-age=86400");
     const img = await rawRequest(srv.baseUrl, "/img/icon.svg");
     expect(img.status).toBe(200);
     expect(img.headers["cache-control"]).toBe("public, max-age=86400");
+    const timelineData = await rawRequest(srv.baseUrl, "/data/chromium-timeline/core.json");
+    expect(timelineData.status).toBe(200);
+    expect(timelineData.headers["cache-control"]).toBe("public, max-age=3600");
+
+    // Strict CSP + COOP + CORP on /made/chromium-timeline/
+    const timelinePage = await rawRequest(srv.baseUrl, "/made/chromium-timeline/");
+    expect(timelinePage.status).toBe(200);
+    expect(timelinePage.headers["content-security-policy"]).toContain("require-trusted-types-for 'script'");
+    expect(timelinePage.headers["content-security-policy"]).toContain("connect-src 'self'");
+    expect(timelinePage.headers["cross-origin-opener-policy"]).toBe("same-origin-allow-popups");
+    expect(timelinePage.headers["cross-origin-resource-policy"]).toBe("same-origin");
 
     // /.well-known/site.standard.publication served as text/plain; charset=utf-8 without redirect
     const pub = await rawRequest(srv.baseUrl, "/.well-known/site.standard.publication");

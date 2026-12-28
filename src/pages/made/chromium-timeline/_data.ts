@@ -6,7 +6,9 @@ import type {
   EventType,
   Feature,
   FeatureType,
+  LiveActivityItem,
   LiveFeatureDetail,
+  LiveSignal,
   LoadProgress,
   Milestone,
   StageEntry,
@@ -17,6 +19,15 @@ import type {
 } from "./_types";
 
 export const DAY_MS = 86_400_000;
+export const MIN_RANGE_DATE = "2024-01-01";
+export const MAX_RANGE_DATE = "2026-12-31";
+const MIN_RANGE_MS = Date.parse(`${MIN_RANGE_DATE}T00:00:00Z`);
+const MAX_RANGE_MS = Date.parse(`${MAX_RANGE_DATE}T00:00:00Z`);
+const MAX_SLICE_SPAN_MS = 1461 * DAY_MS;
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const FEATURE_ID_RE = /^[1-9]\d{0,15}$/;
+const GITHUB_SLUG_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 export const STAGE_ORDER: readonly StageKey[] = [
   "incubating",
@@ -54,7 +65,7 @@ export const STAGE_LINES: Record<StageKey, LineVisual> = {
   incubating: {
     label: "Incubating",
     short: "Incubating",
-    colorDay: "#64748B",
+    colorDay: "#475569",
     colorNight: "#94A3B8",
     hexDay: 0x64748b,
     hexNight: 0x94a3b8,
@@ -62,7 +73,7 @@ export const STAGE_LINES: Record<StageKey, LineVisual> = {
   prototype: {
     label: "Prototyping",
     short: "Prototyping",
-    colorDay: "#0284C7",
+    colorDay: "#036099",
     colorNight: "#38BDF8",
     hexDay: 0x0284c7,
     hexNight: 0x38bdf8,
@@ -70,7 +81,7 @@ export const STAGE_LINES: Record<StageKey, LineVisual> = {
   origin_trial: {
     label: "Origin Trial",
     short: "Origin Trial",
-    colorDay: "#D97706",
+    colorDay: "#B45309",
     colorNight: "#FBBF24",
     hexDay: 0xd97706,
     hexNight: 0xfbbf24,
@@ -78,7 +89,7 @@ export const STAGE_LINES: Record<StageKey, LineVisual> = {
   shipping: {
     label: "Intent to Ship",
     short: "Intent to Ship",
-    colorDay: "#DC2626",
+    colorDay: "#B21818",
     colorNight: "#F87171",
     hexDay: 0xdc2626,
     hexNight: 0xf87171,
@@ -86,7 +97,7 @@ export const STAGE_LINES: Record<StageKey, LineVisual> = {
   approved: {
     label: "Approved (3× LGTM)",
     short: "Approved",
-    colorDay: "#0D9488",
+    colorDay: "#0F766E",
     colorNight: "#2DD4BF",
     hexDay: 0x0d9488,
     hexNight: 0x2dd4bf,
@@ -94,66 +105,29 @@ export const STAGE_LINES: Record<StageKey, LineVisual> = {
   shipped: {
     label: "Shipped",
     short: "Shipped",
-    colorDay: "#15803D",
+    colorDay: "#146330",
     colorNight: "#4ADE80",
     hexDay: 0x15803d,
     hexNight: 0x4ade80,
   },
 };
 
-export interface EventVisual {
-  label: string;
-  short: string;
-  colorDay: string;
-  colorNight: string;
-  hexDay: number;
-  hexNight: number;
-}
+const NICE_DATE_FMT = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
 
-export const EVENT_VISUALS: Record<EventType, EventVisual> = {
-  lgtm: {
-    label: "API Owner LGTM",
-    short: "LGTM",
-    colorDay: "#00782A",
-    colorNight: "#34D399",
-    hexDay: 0x00782a,
-    hexNight: 0x34d399,
-  },
-  gate_review: {
-    label: "Gate Review",
-    short: "Gate",
-    colorDay: "#535353",
-    colorNight: "#BDBDBD",
-    hexDay: 0x535353,
-    hexNight: 0xbdbdbd,
-  },
-  blink_dev: {
-    label: "blink-dev Reply",
-    short: "blink-dev",
-    colorDay: "#003688",
-    colorNight: "#60A5FA",
-    hexDay: 0x003688,
-    hexNight: 0x60a5fa,
-  },
-  github_issue: {
-    label: "GitHub Issue / PR",
-    short: "GitHub",
-    colorDay: "#C96A00",
-    colorNight: "#FBBF24",
-    hexDay: 0xc96a00,
-    hexNight: 0xfbbf24,
-  },
-  github_comment: {
-    label: "GitHub Comment",
-    short: "GH Note",
-    colorDay: "#C96A00",
-    colorNight: "#FBBF24",
-    hexDay: 0xc96a00,
-    hexNight: 0xfbbf24,
-  },
-};
+const MONTH_YEAR_FMT = new Intl.DateTimeFormat("en-GB", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
 
-/** Modern Web Guidance `break-up-long-tasks`: yields to main thread using scheduler.yield() with setTimeout fallback. */
+const MONTHS_3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"] as const;
+
+/** Yields to the main thread using `scheduler.yield()` with a `setTimeout` fallback. */
 export async function yieldToMain(): Promise<void> {
   const win =
     typeof window !== "undefined" ? (window as Window & { scheduler?: { yield?: () => Promise<void> } }) : null;
@@ -185,15 +159,12 @@ export function formatIsoDate(ms: number): string {
 }
 
 export function formatNiceDate(ms: number): string {
-  return new Date(ms).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+  return NICE_DATE_FMT.format(ms);
 }
 
-const MONTHS_3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"] as const;
+export function formatMonthYearUpper(ms: number): string {
+  return MONTH_YEAR_FMT.format(ms).toUpperCase();
+}
 
 export function formatShortMon3(ms: number): string {
   const d = new Date(ms);
@@ -204,52 +175,89 @@ export function formatKb(bytes: number): string {
   return `${(bytes / 1024).toFixed(0)} KB`;
 }
 
-export function isSafeHttpUrl(url: string | null | undefined): url is string {
-  if (!url) return false;
+export function normalizeSafeUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.length > 512) return null;
   try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    if (parsed.username || parsed.password) return null;
+    return parsed.href;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function isSafeHttpUrl(url: string | null | undefined): url is string {
+  return normalizeSafeUrl(url) !== null;
+}
+
+function parseClampedDateParam(raw: string | null, fallback: string): { iso: string; ms: number } {
+  if (raw && ISO_DATE_RE.test(raw)) {
+    const ms = parseMs(raw);
+    if (Number.isFinite(ms)) {
+      const clamped = Math.max(MIN_RANGE_MS, Math.min(MAX_RANGE_MS, ms));
+      return { iso: formatIsoDate(clamped), ms: clamped };
+    }
+  }
+  return { iso: fallback, ms: parseMs(fallback) };
 }
 
 export function readUrlState(defaultStart = "2026-01-01", defaultEnd = "2026-12-28"): UrlState {
   const params = new URLSearchParams(window.location.search);
-  const start = params.get("start") || defaultStart;
-  const end = params.get("end") || defaultEnd;
+  let s = parseClampedDateParam(params.get("start"), defaultStart);
+  let e = parseClampedDateParam(params.get("end"), defaultEnd);
+  if (s.ms >= e.ms) {
+    s = { iso: defaultStart, ms: parseMs(defaultStart) };
+    e = { iso: defaultEnd, ms: parseMs(defaultEnd) };
+  }
+
   const rawFid = params.get("feature");
-  const parsedFid = rawFid ? Number(rawFid) : Number.NaN;
-  const featureId = Number.isFinite(parsedFid) ? parsedFid : null;
+  let featureId: number | null = null;
+  if (rawFid && FEATURE_ID_RE.test(rawFid)) {
+    const parsed = Number(rawFid);
+    if (Number.isSafeInteger(parsed)) featureId = parsed;
+  }
+
   const category = params.get("cat") || "all";
   const rawAt = params.get("at");
-  const at = rawAt && /^\d{4}-\d{2}-\d{2}$/.test(rawAt) ? rawAt : null;
+  const at = rawAt && ISO_DATE_RE.test(rawAt) && Number.isFinite(parseMs(rawAt)) ? rawAt : null;
   const view = params.get("view") === "flat" ? "flat" : "3d";
-  const theme = params.get("theme") === "night" ? "night" : "day";
+  const rawTheme = params.get("theme");
+  const theme = rawTheme === "night" || rawTheme === "day" ? rawTheme : null;
   const dinoGame = params.get("dino") === "play";
-  return { start, end, featureId, category, at, view, theme, dinoGame };
+  return { start: s.iso, end: e.iso, featureId, category, at, view, theme, dinoGame };
 }
 
-export function writeUrlState({ start, end, featureId, category }: UrlState): void {
+export function writeUrlState({ start, end, featureId, category, view, theme }: UrlState): void {
   const params = new URLSearchParams();
   if (start) params.set("start", start);
   if (end) params.set("end", end);
   if (featureId) params.set("feature", String(featureId));
   if (category && category !== "all") params.set("cat", category);
+  if (view === "flat") params.set("view", "flat");
+  if (theme === "night" || theme === "day") params.set("theme", theme);
   const qs = params.toString();
   const next = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
-  window.history.replaceState(null, "", next);
+  try {
+    window.history.replaceState(null, "", next);
+  } catch {
+    // Ignore SecurityError in opaque/sandboxed contexts
+  }
 }
 
 async function fetchJsonWithProgress<T>(
   url: string,
-  fallbackBytes: number,
+  uncompressedEstBytes: number,
   onBytes: (loaded: number, total: number) => void,
 ): Promise<T> {
-  const res = await fetch(url);
+  const res = await fetch(url, { credentials: "same-origin", signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
+  const isEncoded = Boolean(res.headers.get("content-encoding"));
   const headerLen = Number(res.headers.get("content-length") || "0");
-  const estimatedTotal = headerLen > 0 ? headerLen : fallbackBytes;
+  // When gzip/br encoded, Content-Length is compressed bytes while reader yields decompressed bytes.
+  const estimatedTotal = !isEncoded && headerLen > 0 ? headerLen : uncompressedEstBytes;
 
   if (!res.body) {
     const text = await res.text();
@@ -258,92 +266,35 @@ async function fetchJsonWithProgress<T>(
   }
 
   const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const decoder = new TextDecoder();
+  let text = "";
   let loaded = 0;
 
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
     if (value) {
-      chunks.push(value);
       loaded += value.byteLength;
+      text += decoder.decode(value, { stream: true });
       onBytes(loaded, Math.max(estimatedTotal, loaded));
     }
   }
-
-  const merged = new Uint8Array(loaded);
-  let pos = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, pos);
-    pos += chunk.byteLength;
-  }
-  return JSON.parse(new TextDecoder().decode(merged)) as T;
-}
-
-async function fetchLiveMilestones(baseMs: number): Promise<Milestone[] | null> {
-  try {
-    const res = await fetch("https://chromiumdash.appspot.com/fetch_milestone_schedule?mstone=132&n=32", {
-      signal: AbortSignal.timeout(5500),
-    });
-    if (!res.ok) return null;
-    const raw = (await res.json()) as {
-      mstones?: { mstone?: number; branch_point?: string; stable_date?: string }[];
-    };
-    const list = (raw.mstones ?? [])
-      .filter(
-        (m): m is { mstone: number; branch_point?: string; stable_date: string } =>
-          typeof m.mstone === "number" && typeof m.stable_date === "string" && m.stable_date.length >= 10,
-      )
-      .sort((a, b) => a.mstone - b.mstone);
-    if (!list.length) return null;
-
-    return list.map((m, idx) => {
-      const stable = m.stable_date.slice(0, 10);
-      const branch = typeof m.branch_point === "string" ? m.branch_point.slice(0, 10) : null;
-      const stableMs = parseMs(stable);
-      const branchMs = branch ? parseMs(branch) : Number.NaN;
-      const prevMs = idx > 0 ? parseMs(list[idx - 1].stable_date.slice(0, 10)) : stableMs - 28 * DAY_MS;
-      const cadenceDays = Math.max(7, Math.round((stableMs - prevMs) / DAY_MS));
-      return {
-        mstone: m.mstone,
-        branch,
-        stable,
-        branchMs,
-        stableMs,
-        branchDay: branch ? msToDayOffset(baseMs, branchMs) : Number.NaN,
-        stableDay: msToDayOffset(baseMs, stableMs),
-        cadenceDays,
-      };
-    });
-  } catch {
-    return null;
-  }
+  text += decoder.decode();
+  return JSON.parse(text) as T;
 }
 
 export function hydrateCompactData(
   core: CompactCorePayload,
   eventsPayload: CompactEventsPayload | null,
-  liveMilestones: Milestone[] | null,
 ): TimelineDataset {
   const baseMs = parseMs(core.base);
 
-  const milestones: Milestone[] =
-    liveMilestones && liveMilestones.length > 0
-      ? liveMilestones
-      : core.ms.map(([mstone, branchOff, stableOff, cadenceDays]) => {
-          const stableMs = dayOffsetToMs(baseMs, stableOff);
-          const branchMs = branchOff === null ? Number.NaN : dayOffsetToMs(baseMs, branchOff);
-          return {
-            mstone,
-            branch: branchOff === null ? null : formatIsoDate(branchMs),
-            stable: formatIsoDate(stableMs),
-            branchMs,
-            stableMs,
-            branchDay: branchOff ?? Number.NaN,
-            stableDay: stableOff,
-            cadenceDays,
-          };
-        });
+  const milestones: Milestone[] = core.ms.map(([mstone, , stableOff, cadenceDays]) => ({
+    mstone,
+    stableMs: dayOffsetToMs(baseMs, stableOff),
+    stableDay: stableOff,
+    cadenceDays,
+  }));
 
   const eventsByFid = new Map<number, CompactEventsPayload["e"][number][1]>();
   if (eventsPayload) {
@@ -365,21 +316,12 @@ export function hydrateCompactData(
 
     const rawEvents = eventsByFid.get(rec.i) ?? [];
     const events: TimelineEvent[] = rawEvents
-      .map((tuple, idx) => {
+      .map((tuple) => {
         const day = tuple[0];
         const tMs = dayOffsetToMs(baseMs, day);
         const type = EVENT_BY_IDX[tuple[1]] ?? "gate_review";
         const count = tuple.length >= 3 && typeof tuple[2] === "number" ? tuple[2] : 1;
-        return {
-          id: `${rec.i}-${idx}`,
-          featureId: rec.i,
-          featureName: rec.n,
-          tMs,
-          day,
-          date: formatIsoDate(tMs),
-          type,
-          count,
-        };
+        return { tMs, day, type, count };
       })
       .sort((a, b) => a.tMs - b.tMs);
 
@@ -392,8 +334,8 @@ export function hydrateCompactData(
     const [lgtms, gateReviews, blinkDevReplies, githubTotal] = rec.k;
 
     let githubUrl: string | null = null;
-    if (rec.g) githubUrl = `https://github.com/${rec.g}`;
-    else if (rec.u && isSafeHttpUrl(rec.u)) githubUrl = rec.u;
+    if (rec.g && GITHUB_SLUG_RE.test(rec.g)) githubUrl = `https://github.com/${rec.g}`;
+    else if (rec.u) githubUrl = normalizeSafeUrl(rec.u);
 
     return {
       id: rec.i,
@@ -404,7 +346,6 @@ export function hydrateCompactData(
       shippedDate: shippedStage ? shippedStage.date : null,
       shippedMs: shippedStage ? shippedStage.tMs : null,
       shippedDay: shippedStage ? shippedStage.day : null,
-      otMilestones: rec.ot ?? null,
       currentStage: stages.length ? stages[stages.length - 1].stage : "incubating",
       firstMs,
       firstDay,
@@ -420,21 +361,18 @@ export function hydrateCompactData(
         totalActivity: lgtms + gateReviews + blinkDevReplies + githubTotal,
       },
       chromestatusUrl: `https://chromestatus.com/feature/${rec.i}`,
-      blinkDevUrl: rec.b && isSafeHttpUrl(rec.b) ? rec.b : null,
+      blinkDevUrl: normalizeSafeUrl(rec.b),
       githubUrl,
     };
   });
 
   const featureById = new Map<number, Feature>(features.map((f) => [f.id, f]));
-  const categories = [...core.cats].sort((a, b) => a.localeCompare(b));
+  const categories = core.cats.toSorted((a, b) => a.localeCompare(b));
 
   return {
     baseMs,
-    generatedAt: core.gen,
     defaultRange: core.range,
-    coverage: core.cov,
     milestones,
-    milestonesSource: liveMilestones ? "live" : "cached",
     features,
     featureById,
     categories,
@@ -443,77 +381,128 @@ export function hydrateCompactData(
 
 let loadedDatasetPromise: Promise<TimelineDataset> | null = null;
 
+/** Loads `core.json` and `events.json` concurrently (zero external blocking fetches). */
 export function loadTimelineProgressive(onProgress: (p: LoadProgress) => void): Promise<TimelineDataset> {
   if (loadedDatasetPromise) return loadedDatasetPromise;
 
-  loadedDatasetPromise = (async () => {
-    const baseMsFallback = parseMs("2024-01-01");
-    onProgress({
-      step: 1,
-      totalSteps: 3,
-      percent: 8,
-      label: "Step 1/3 · Fetching live Chrome release schedule",
-      detail: "chromiumdash.appspot.com",
-    });
+  const p = (async () => {
+    const coreEst = 141_000;
+    const eventsEst = 141_000;
+    let coreLoaded = 0;
+    let coreTotal = coreEst;
+    let evLoaded = 0;
+    let evTotal = eventsEst;
 
-    const liveMilestonesPromise = fetchLiveMilestones(baseMsFallback);
-    const corePromise = fetchJsonWithProgress<CompactCorePayload>(
-      "/data/chromium-timeline/core.json",
-      145_000,
-      (loaded, total) => {
-        const frac = Math.min(1, loaded / Math.max(1, total));
-        onProgress({
-          step: 2,
-          totalSteps: 3,
-          percent: Math.round(16 + frac * 42),
-          label: "Step 2/3 · Loading 2026 feature index",
-          detail: `${formatKb(loaded)} / ${formatKb(total)}`,
-        });
-      },
-    );
+    const emitNetProgress = () => {
+      const loaded = coreLoaded + evLoaded;
+      const total = coreTotal + evTotal;
+      const frac = Math.min(1, loaded / Math.max(1, total));
+      onProgress({
+        percent: Math.round(8 + frac * 64),
+        label: "Step 1/2 · Loading 2026 ChromeStatus data",
+        detail: `${formatKb(loaded)} / ${formatKb(total)}`,
+      });
+    };
 
-    const [liveMilestones, core] = await Promise.all([liveMilestonesPromise, corePromise]);
-    await yieldToMain();
+    emitNetProgress();
 
-    const eventsPayload = await fetchJsonWithProgress<CompactEventsPayload>(
-      "/data/chromium-timeline/events.json",
-      143_000,
-      (loaded, total) => {
-        const frac = Math.min(1, loaded / Math.max(1, total));
-        onProgress({
-          step: 3,
-          totalSteps: 3,
-          percent: Math.round(60 + frac * 34),
-          label: "Step 3/3 · Streaming LGTM, blink-dev & GitHub events",
-          detail: `${formatKb(loaded)} / ${formatKb(total)}`,
-        });
-      },
-    );
+    const [core, eventsPayload] = await Promise.all([
+      fetchJsonWithProgress<CompactCorePayload>("/data/chromium-timeline/core.json", coreEst, (l, t) => {
+        coreLoaded = l;
+        coreTotal = t;
+        emitNetProgress();
+      }),
+      fetchJsonWithProgress<CompactEventsPayload>("/data/chromium-timeline/events.json", eventsEst, (l, t) => {
+        evLoaded = l;
+        evTotal = t;
+        emitNetProgress();
+      }),
+    ]);
 
     onProgress({
-      step: 3,
-      totalSteps: 3,
-      percent: 96,
-      label: "Step 3/3 · Building Mode 7 circuit & sprite buffers",
+      percent: 78,
+      label: "Step 2/2 · Building circuit & seasonal map",
       detail: `${core.f.length} features`,
     });
     await yieldToMain();
 
-    const dataset = hydrateCompactData(core, eventsPayload, liveMilestones);
-    onProgress({
-      step: 3,
-      totalSteps: 3,
-      percent: 100,
-      label: "Ready",
-      detail: `${dataset.features.length} features · ${dataset.milestonesSource === "live" ? "live schedule" : "cached"}`,
-    });
-    return dataset;
-  })();
+    return hydrateCompactData(core, eventsPayload);
+  })().catch((err: unknown) => {
+    loadedDatasetPromise = null;
+    throw err;
+  });
 
-  return loadedDatasetPromise;
+  loadedDatasetPromise = p;
+  return p;
 }
 
 const liveDetailCache = new Map<number, Promise<LiveFeatureDetail>>();
+
+function parseLiveSignal(raw: unknown): LiveSignal | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const text = typeof obj.text === "string" ? obj.text : "";
+  const url = typeof obj.url === "string" ? normalizeSafeUrl(obj.url) : null;
+  return text || url ? { text: text || "No signal", url } : null;
+}
+
+function parseBlinkDevUrls(raw: unknown): { stage: string; url: string }[] {
+  const result: { stage: string; url: string }[] = [];
+  if (!Array.isArray(raw)) return result;
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const safe = typeof rec.url === "string" ? normalizeSafeUrl(rec.url) : null;
+    if (safe) result.push({ stage: typeof rec.stage === "string" ? rec.stage : "Intent", url: safe });
+  }
+  return result;
+}
+
+function parseExplainerUrls(raw: unknown): string[] {
+  const result: string[] = [];
+  if (!Array.isArray(raw)) return result;
+  for (const u of raw) {
+    const safe = typeof u === "string" ? normalizeSafeUrl(u) : null;
+    if (safe) result.push(safe);
+  }
+  return result;
+}
+
+function parseRecentActivity(raw: unknown): LiveActivityItem[] {
+  const result: LiveActivityItem[] = [];
+  if (!Array.isArray(raw)) return result;
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.date !== "string" || typeof rec.text !== "string") continue;
+    const kind = rec.kind === "lgtm" || rec.kind === "gate" || rec.kind === "comment" ? rec.kind : "comment";
+    const author = typeof rec.author === "string" ? rec.author : "reviewer";
+    result.push({ date: rec.date, kind, author, text: rec.text });
+  }
+  return result;
+}
+
+function parseLiveDetailResponse(raw: unknown, fallback: LiveFeatureDetail): LiveFeatureDetail {
+  if (!raw || typeof raw !== "object") return fallback;
+  const d = raw as Record<string, unknown>;
+  const signals = (d.signals && typeof d.signals === "object" ? d.signals : {}) as Record<string, unknown>;
+  const blinkDevUrls = parseBlinkDevUrls(d.blinkDevUrls);
+  return {
+    id: fallback.id,
+    summary: typeof d.summary === "string" ? d.summary : "",
+    specUrl: typeof d.specUrl === "string" ? normalizeSafeUrl(d.specUrl) : null,
+    explainerUrls: parseExplainerUrls(d.explainerUrls),
+    bugUrl: typeof d.bugUrl === "string" ? normalizeSafeUrl(d.bugUrl) : null,
+    tagReviewUrl: typeof d.tagReviewUrl === "string" ? normalizeSafeUrl(d.tagReviewUrl) : null,
+    blinkDevUrls: blinkDevUrls.length ? blinkDevUrls : fallback.blinkDevUrls,
+    signals: {
+      firefox: parseLiveSignal(signals.firefox),
+      safari: parseLiveSignal(signals.safari),
+    },
+    recentActivity: parseRecentActivity(d.recentActivity),
+    source: "live",
+  };
+}
 
 export function loadLiveFeatureDetail(feature: Feature): Promise<LiveFeatureDetail> {
   const existing = liveDetailCache.get(feature.id);
@@ -523,107 +512,102 @@ export function loadLiveFeatureDetail(feature: Feature): Promise<LiveFeatureDeta
     const fallback: LiveFeatureDetail = {
       id: feature.id,
       summary: "",
-      blinkComponents: [],
-      starCount: 0,
       specUrl: null,
       explainerUrls: [],
       bugUrl: null,
       tagReviewUrl: null,
       blinkDevUrls: feature.blinkDevUrl ? [{ stage: "Intent", url: feature.blinkDevUrl }] : [],
-      signals: { firefox: null, safari: null, webdev: null, baseline: null },
+      signals: { firefox: null, safari: null },
       recentActivity: [],
       source: "fallback",
     };
 
     try {
-      const res = await fetch(`/made/chromium-timeline/feature.json?id=${feature.id}`);
-      if (res.ok) {
-        return (await res.json()) as LiveFeatureDetail;
+      const res = await fetch(`/made/chromium-timeline/feature.json?id=${encodeURIComponent(String(feature.id))}`, {
+        credentials: "omit",
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) {
+        liveDetailCache.delete(feature.id);
+        return fallback;
       }
+      const parsed = parseLiveDetailResponse(await res.json(), fallback);
+      if (parsed.source !== "live") liveDetailCache.delete(feature.id);
+      return parsed;
     } catch {
-      // Fallback returned below
+      liveDetailCache.delete(feature.id);
+      return fallback;
     }
-    return fallback;
   })();
 
   liveDetailCache.set(feature.id, p);
   return p;
 }
 
-export function getStageAtTime(feature: Feature, tMs: number): StageKey | null {
-  const stages = feature.stages;
-  if (!stages.length || tMs < stages[0].tMs) return null;
-  let active: StageKey = stages[0].stage;
-  for (let i = 1; i < stages.length; i++) {
-    if (stages[i].tMs <= tMs) active = stages[i].stage;
-    else break;
-  }
-  return active;
-}
+export function sliceDataset(
+  data: TimelineDataset,
+  rawStartMs: number,
+  rawEndMs: number,
+  category = "all",
+): DatasetSlice {
+  const safeStart = Number.isFinite(rawStartMs)
+    ? Math.max(MIN_RANGE_MS, Math.min(MAX_RANGE_MS, rawStartMs))
+    : parseMs(data.defaultRange.start);
+  const rawSafeEnd = Number.isFinite(rawEndMs)
+    ? Math.max(MIN_RANGE_MS, Math.min(MAX_RANGE_MS, rawEndMs))
+    : parseMs(data.defaultRange.end);
+  const startMs = safeStart < rawSafeEnd ? safeStart : parseMs(data.defaultRange.start);
+  const endMs = Math.min(
+    startMs + MAX_SLICE_SPAN_MS,
+    safeStart < rawSafeEnd ? rawSafeEnd : parseMs(data.defaultRange.end),
+  );
 
-export function getMilestoneAtTime(milestones: readonly Milestone[], tMs: number): Milestone | null {
-  let latest: Milestone | null = null;
-  for (const m of milestones) {
-    if (m.stableMs <= tMs) latest = m;
-    else break;
-  }
-  return latest;
-}
-
-export function sliceDataset(data: TimelineDataset, startMs: number, endMs: number, category = "all"): DatasetSlice {
   const milestones = data.milestones.filter(
     (m) => m.stableMs >= startMs - 14 * DAY_MS && m.stableMs <= endMs + 14 * DAY_MS,
   );
-  const inRangeMstones = new Set(
-    milestones.filter((m) => m.stableMs >= startMs && m.stableMs <= endMs).map((m) => m.mstone),
-  );
-  const minRangeMstone = inRangeMstones.size > 0 ? Math.min(...inRangeMstones) : 0;
+  const minValidMstone = milestones.length > 0 ? Math.min(...milestones.map((m) => m.mstone)) - 2 : 0;
 
-  const features: Feature[] = [];
+  const features = data.features.filter((f) => {
+    if (!matchCategoryOrLens(f, category)) return false;
+    if (f.firstMs > endMs) return false;
+    if (f.shippedMs !== null && f.shippedMs < startMs) return false;
+    if (f.shippedMilestone !== null && minValidMstone > 0 && f.shippedMilestone < minValidMstone) return false;
+    return f.lastActiveMs >= startMs;
+  });
+
   const allEvents: TimelineEvent[] = [];
-
-  for (const f of data.features) {
-    if (!matchCategoryOrLens(f, category)) continue;
-
-    // Purge pre-range already-shipped ghosts (e.g. 2021-2025 launches that only got a 2026 comment)
-    if (f.shippedMs !== null && f.shippedMs < startMs) continue;
-    // Quarantine dirty legacy-milestone records whose milestone predates the selected window (e.g. M80/M89/M143)
-    if (
-      f.shippedMs !== null &&
-      f.shippedMs >= startMs &&
-      f.shippedMs <= endMs &&
-      f.shippedMilestone !== null &&
-      minRangeMstone > 0 &&
-      f.shippedMilestone < minRangeMstone
-    ) {
-      continue;
-    }
-
-    const hasStageInRange = f.stages.some((s) => s.tMs >= startMs && s.tMs <= endMs);
-    const hasEventInRange = f.events.some((e) => e.tMs >= startMs && e.tMs <= endMs);
-    const activeThroughRange =
-      f.firstMs <= endMs && (f.shippedMs === null || f.shippedMs >= startMs) && f.lastActiveMs >= startMs - 45 * DAY_MS;
-
-    if (!hasStageInRange && !hasEventInRange && !activeThroughRange) continue;
-    features.push(f);
-
-    for (const e of f.events) {
-      if (e.tMs >= startMs && e.tMs <= endMs) {
-        allEvents.push(e);
-      }
+  for (const f of features) {
+    for (const ev of f.events) {
+      if (ev.tMs >= startMs && ev.tMs <= endMs) allEvents.push(ev);
     }
   }
-
   allEvents.sort((a, b) => a.tMs - b.tMs);
 
   return {
     baseMs: data.baseMs,
-    startMs,
-    endMs,
     startDay: msToDayOffset(data.baseMs, startMs),
     endDay: msToDayOffset(data.baseMs, endMs),
     milestones,
     features,
     allEvents,
   };
+}
+
+export function getStageAtTime(feature: Feature, tMs: number): StageKey | null {
+  if (!feature.stages.length || tMs < feature.stages[0].tMs) return null;
+  let current: StageKey = feature.stages[0].stage;
+  for (let i = 1; i < feature.stages.length; i++) {
+    if (feature.stages[i].tMs <= tMs) current = feature.stages[i].stage;
+    else break;
+  }
+  return current;
+}
+
+export function getMilestoneAtTime(milestones: readonly Milestone[], tMs: number): Milestone | null {
+  let active: Milestone | null = null;
+  for (const m of milestones) {
+    if (m.stableMs <= tMs) active = m;
+    else break;
+  }
+  return active;
 }
