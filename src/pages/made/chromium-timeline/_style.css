@@ -240,12 +240,12 @@ a:hover {
   font-size: 10.5px;
 }
 
-/* 3-Speed H-Gate Car Gear Shift */
+/* Horizontal 3-Speed Car Gear Shift */
 .ct-gearshift {
   position: relative;
   display: inline-block;
-  width: 66px;
-  height: 36px;
+  width: 84px;
+  height: 28px;
   flex-shrink: 0;
   box-shadow: 2px 2px 0 var(--shadow);
 }
@@ -259,6 +259,9 @@ a:hover {
 }
 .ct-gear-slot {
   position: absolute;
+  top: 0;
+  height: 100%;
+  width: 33.333%;
   border: 0;
   padding: 0;
   margin: 0;
@@ -271,27 +274,50 @@ a:hover {
 }
 .ct-gear-1 {
   left: 0;
-  top: 0;
-  width: 33px;
-  height: 18px;
 }
 .ct-gear-2 {
-  left: 0;
-  bottom: 0;
-  width: 33px;
-  height: 18px;
+  left: 33.333%;
 }
 .ct-gear-3 {
-  right: 0;
-  top: 0;
-  width: 33px;
-  height: 22px;
+  left: 66.666%;
+}
+
+/* Minimised Selection Bar (keeps feature selected while watching the race!) */
+.ct-drawer-head-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.ct-mini-bar {
+  position: fixed;
+  right: 12px;
+  top: 114px;
+  z-index: 44;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(328px, calc(100vw - 24px));
+  padding: 5px 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.ct-mini-bar.hidden {
+  display: none;
+}
+.ct-mini-title {
+  font-weight: 700;
+  color: var(--ink-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 /* Native <dialog> About Modal */
 .ct-about-dialog {
-  width: min(470px, calc(100vw - 20px));
-  max-height: min(84dvh, 620px);
+  width: min(480px, calc(100vw - 20px));
+  max-height: min(88dvh, 720px);
   margin: auto;
   padding: 0;
   color: var(--ink-strong);
@@ -1218,11 +1244,12 @@ a:hover {
 
   .ct-dino-hud {
     max-width: calc(100vw - 12px);
-    white-space: normal;
-    flex-wrap: wrap;
+    white-space: nowrap;
+    flex-wrap: nowrap;
     justify-content: center;
+    gap: 6px;
     font-size: 10px;
-    padding: 5px 8px;
+    padding: 4px 8px;
   }
 
   .ct-dock {
@@ -1238,17 +1265,17 @@ a:hover {
   }
 
   .ct-gearshift {
-    width: 58px;
-    height: 32px;
+    width: 72px;
+    height: 26px;
   }
-  .ct-gear-1,
-  .ct-gear-2 {
-    width: 29px;
-    height: 16px;
-  }
-  .ct-gear-3 {
-    width: 29px;
-    height: 20px;
+
+  .ct-mini-bar {
+    top: auto;
+    left: 6px;
+    right: 6px;
+    bottom: calc(96px + env(safe-area-inset-bottom));
+    max-width: none;
+    justify-content: space-between;
   }
 
   .ct-playhead-readout {

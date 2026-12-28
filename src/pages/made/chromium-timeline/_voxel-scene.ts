@@ -58,6 +58,7 @@ import {
   createGpuPopupsMesh,
   createGpuShadowsMesh,
   createGpuShockwavesMesh,
+  createGpuSpotlightCarMesh,
   createGpuSpotlightRibbon,
   createGpuWeatherMesh,
   createMode7WaterMaterial,
@@ -69,6 +70,7 @@ import {
   type GpuPopupsHandle,
   type GpuShadowsHandle,
   type GpuShockwavesHandle,
+  type GpuSpotlightCarHandle,
   type GpuSpotlightRibbonHandle,
   type GpuWeatherHandle,
   type Mode7FloorHandle,
@@ -410,6 +412,7 @@ export class VoxelTransitScene {
   private weatherHandle: GpuWeatherHandle | null = null;
   private shockwavesHandle: GpuShockwavesHandle | null = null;
   private spotlightRibbon: GpuSpotlightRibbonHandle | null = null;
+  private spotlightCar: GpuSpotlightCarHandle | null = null;
   private spotlightCursor: THREE.Sprite | null = null;
   private readonly dinoHandle: GpuDinoBillboardHandle;
 
@@ -564,7 +567,7 @@ export class VoxelTransitScene {
     this.disposeDynamicHandles();
 
     this.trailsHandle = createGpuActiveTrailsMesh(layout, this.isNight);
-    this.featuresHandle = createGpuFeatureSpritesMesh(layout, this.featureAtlas);
+    this.featuresHandle = createGpuFeatureSpritesMesh(layout, this.featureAtlas, this.isNight);
     this.shadowsHandle = createGpuShadowsMesh(layout);
     this.stacksHandle = createGpuFeatureStacksMesh(layout, this.isNight);
     this.popupsHandle = createGpuPopupsMesh(layout, this.eventAtlas);
@@ -863,6 +866,11 @@ export class VoxelTransitScene {
       this.spotlightRibbon.dispose();
       this.spotlightRibbon = null;
     }
+    if (this.spotlightCar) {
+      this.spotlightGroup.remove(this.spotlightCar.mesh);
+      this.spotlightCar.dispose();
+      this.spotlightCar = null;
+    }
     this.spotlightCursor = null;
     disposeGroup(this.spotlightGroup);
   }
@@ -911,6 +919,12 @@ export class VoxelTransitScene {
     cursor.renderOrder = 22;
     this.spotlightCursor = cursor;
     this.spotlightGroup.add(cursor);
+
+    // Dedicated 100%-opaque 4-direction car sprite on top of dimmed traffic (never looks transparent!)
+    this.spotlightCar = createGpuSpotlightCarMesh(this.featureAtlas);
+    this.spotlightCar.uniforms.uTypeIdx.value = packed.vehicleTypeIdx;
+    this.spotlightGroup.add(this.spotlightCar.mesh);
+
     this.updateSpotlightCursor(0);
   }
 
@@ -919,17 +933,32 @@ export class VoxelTransitScene {
     const packed = this.layout.packedByFid.get(this.spotlightFeatureId);
     if (!packed) {
       this.spotlightCursor.visible = false;
+      if (this.spotlightCar) this.spotlightCar.mesh.visible = false;
       return;
     }
     const pos = evaluateTrainWorldPos(packed, this.playheadDay, this.layout.startDay, this.layout.endDay);
     if (!pos.visible && !pos.docked) {
       this.spotlightCursor.visible = false;
+      if (this.spotlightCar) this.spotlightCar.mesh.visible = false;
       return;
     }
     const bob = Math.sin(elapsedSec * 7.0) * 0.45;
-    const baseLift = pos.docked ? pos.y + 2.3 : pos.y + 3.2;
+    const baseLift = pos.docked ? pos.y + 2.7 : pos.y + 3.4;
     this.spotlightCursor.visible = true;
     this.spotlightCursor.position.set(pos.x, baseLift + bob, pos.z);
+
+    if (this.spotlightCar) {
+      const clampedDay = Math.max(this.layout.startDay, Math.min(this.layout.endDay, this.playheadDay));
+      const fr = courseFrame(dayToU(clampedDay, this.layout.startDay, this.layout.endDay));
+      const stageColors = buildStageColorUniforms(this.isNight);
+      this.spotlightCar.mesh.visible = true;
+      this.spotlightCar.uniforms.uAtlas.value = this.featureAtlas;
+      this.spotlightCar.uniforms.uPos.value.set(pos.x, pos.y, pos.z);
+      this.spotlightCar.uniforms.uTangentXZ.value.set(fr.tx, fr.tz);
+      this.spotlightCar.uniforms.uTypeIdx.value = packed.vehicleTypeIdx;
+      this.spotlightCar.uniforms.uStageCol.value.copy(stageColors[pos.stageIdx] ?? stageColors[0]);
+      this.spotlightCar.uniforms.uScale.value = pos.docked || pos.staging ? 2.9 : 3.35;
+    }
   }
 
   private applyTrafficOpacity(): void {
@@ -1005,7 +1034,11 @@ export class VoxelTransitScene {
 
     this.dinoHandle.uniforms.uNightMode.value = isNight ? 1 : 0;
     if (this.weatherHandle) this.weatherHandle.uniforms.uIsNight.value = isNight ? 1 : 0;
-    if (this.featuresHandle) this.featuresHandle.uniforms.uAtlas.value = this.featureAtlas;
+    if (this.featuresHandle) {
+      this.featuresHandle.uniforms.uAtlas.value = this.featureAtlas;
+      this.featuresHandle.uniforms.uStageColors.value = buildStageColorUniforms(isNight);
+    }
+    if (this.spotlightCar) this.spotlightCar.uniforms.uAtlas.value = this.featureAtlas;
     if (this.popupsHandle) this.popupsHandle.uniforms.uAtlas.value = this.eventAtlas;
     if (this.propsHandle) this.propsHandle.uniforms.uAtlas.value = this.propsAtlas;
     if (this.trailsHandle) {
@@ -1147,33 +1180,42 @@ export class VoxelTransitScene {
       }
     }
 
-    // Cycle smoothly between 4 broadcast race-cam angles every ~8s so the camera feels alive and cinematic!
+    // Generous broadcast Action Cam distance (scales wider on portrait mobile so the whole pack & track stay in frame!)
+    const portraitScale = this.camera.aspect < 0.85 ? 1.38 : 1.0;
     const shotIdx = Math.floor(elapsedSec / 8.5) % 4;
-    const sway = Math.sin(elapsedSec * 0.45) * 4.5;
+    const sway = Math.sin(elapsedSec * 0.45) * 6.0;
     if (shotIdx === 0) {
-      // 1. Low Chase Cam riding right behind the peloton looking down the circuit
+      // 1. Mid-range Chase Cam behind the peloton showing rear taillights & upcoming circuit
       this.targetCamPos.set(
-        anchorX - fr.tx * 42 + fr.nx * (6 + sway * 0.6),
-        22,
-        anchorZ - fr.tz * 42 + fr.nz * (6 + sway * 0.6),
+        anchorX - fr.tx * 76 * portraitScale + fr.nx * (18 + sway * 0.5) * portraitScale,
+        40 * portraitScale,
+        anchorZ - fr.tz * 76 * portraitScale + fr.nz * (18 + sway * 0.5) * portraitScale,
       );
-      this.targetLookAt.set(anchorX + fr.tx * 14, anchorY + 1.4, anchorZ + fr.tz * 14);
+      this.targetLookAt.set(anchorX + fr.tx * 22, anchorY + 1.4, anchorZ + fr.tz * 22);
     } else if (shotIdx === 1) {
-      // 2. Sunny Southern Heli Tracking Sweep framing cars, Milestone stacks, and mountain horizon
-      this.targetCamPos.set(anchorX - fr.tx * 12 + fr.nx * 54 + sway, 28, anchorZ - fr.tz * 12 + fr.nz * 54);
-      this.targetLookAt.set(anchorX + fr.tx * 6, anchorY + 1.8, anchorZ + fr.tz * 6);
-    } else if (shotIdx === 2) {
-      // 3. Ahead-of-the-pack Apex Cam watching the peloton & trails charge toward the lens
+      // 2. Sunny Southern Heli Tracking Sweep framing cars, Milestone stacks, parked cars & mountains
       this.targetCamPos.set(
-        anchorX + fr.tx * 44 + fr.nx * (22 + sway * 0.5),
-        23,
-        anchorZ + fr.tz * 44 + fr.nz * (22 + sway * 0.5),
+        anchorX - fr.tx * 18 * portraitScale + fr.nx * 92 * portraitScale + sway,
+        48 * portraitScale,
+        anchorZ - fr.tz * 18 * portraitScale + fr.nz * 92 * portraitScale,
       );
-      this.targetLookAt.set(anchorX - fr.tx * 6, anchorY + 1.6, anchorZ - fr.tz * 6);
+      this.targetLookAt.set(anchorX + fr.tx * 8, anchorY + 1.8, anchorZ + fr.tz * 8);
+    } else if (shotIdx === 2) {
+      // 3. Ahead-of-the-pack Apex Cam watching headlights & trails charge into the curve
+      this.targetCamPos.set(
+        anchorX + fr.tx * 78 * portraitScale + fr.nx * (42 + sway * 0.5) * portraitScale,
+        42 * portraitScale,
+        anchorZ + fr.tz * 78 * portraitScale + fr.nz * (42 + sway * 0.5) * portraitScale,
+      );
+      this.targetLookAt.set(anchorX - fr.tx * 8, anchorY + 1.6, anchorZ - fr.tz * 8);
     } else {
-      // 4. Elevated Broadcast Crane showcasing the weave of permanent trails & parked cars
-      this.targetCamPos.set(anchorX - fr.tx * 28 + fr.nx * 44, 42, anchorZ - fr.tz * 28 + fr.nz * 44);
-      this.targetLookAt.set(anchorX + fr.tx * 10, anchorY + 1.0, anchorZ + fr.tz * 10);
+      // 4. Elevated Broadcast Crane showcasing the weave of permanent trails & parked roadside cars
+      this.targetCamPos.set(
+        anchorX - fr.tx * 46 * portraitScale + fr.nx * 76 * portraitScale,
+        62 * portraitScale,
+        anchorZ - fr.tz * 46 * portraitScale + fr.nz * 76 * portraitScale,
+      );
+      this.targetLookAt.set(anchorX + fr.tx * 12, anchorY + 1.0, anchorZ + fr.tz * 12);
     }
     this.camLerpActive = true;
   }
@@ -1252,11 +1294,15 @@ export class VoxelTransitScene {
       this.updateDynamicCountBadges();
 
       if (this.dinoGameActive) {
-        // Tangent-leading arcade chase camera: generous look-ahead so M153–M159 2-week hurdles are crystal clear!
-        const aheadX = dinoPt.x + dinoPt.frame.tx * 15;
-        const aheadZ = dinoPt.z + dinoPt.frame.tz * 15;
-        this.targetCamPos.set(aheadX - dinoPt.frame.tx * 3, 27, aheadZ + 52);
-        this.targetLookAt.set(aheadX + dinoPt.frame.tx * 5, 3.6, aheadZ - 4);
+        // Aspect-aware arcade chase camera so Dino stays cleanly visible in the left quarter on BOTH desktop AND portrait mobile!
+        const isPortrait = this.camera.aspect < 0.85;
+        const leadDist = isPortrait ? 4.5 : 15;
+        const camZ = isPortrait ? 68 : 52;
+        const camY = 27;
+        const aheadX = dinoPt.x + dinoPt.frame.tx * leadDist;
+        const aheadZ = dinoPt.z + dinoPt.frame.tz * leadDist;
+        this.targetCamPos.set(aheadX - dinoPt.frame.tx * (isPortrait ? 1.2 : 3), camY, aheadZ + camZ);
+        this.targetLookAt.set(aheadX + dinoPt.frame.tx * (isPortrait ? 1.2 : 5), 3.6, aheadZ - 2);
         this.camLerpActive = true;
       } else if (this.actionCamActive) {
         this.updateActionCamTarget(elapsedSec, playheadDay);

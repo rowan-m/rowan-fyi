@@ -22,6 +22,7 @@ import {
   dayToU,
   dinoTrackPoint,
   evaluateTrainWorldPos,
+  featureTypeToVehicleIdx,
   getSeasonBlendAtMs,
 } from "./_transit-layout";
 import type { CompactCorePayload, CompactEventsPayload } from "./_types";
@@ -202,12 +203,20 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     expect(jumpingPos.airborne).toBe(true);
     expect(jumpingPos.y).toBeGreaterThan(1.5);
 
-    // Zero-gap handoff right at launchDay (day 981) -> cleanly docked & parked next to M153 pile!
+    // Zero-gap handoff right at launchDay (day 981) -> cleanly docked & parked on roadside shoulder next to M153!
     const dockedPos = evaluateTrainWorldPos(packed101, 982, slice.startDay, slice.endDay);
     expect(dockedPos.docked).toBe(true);
     expect(dockedPos.visible).toBe(true);
     const m153Pt = coursePoint(dayToU(981, slice.startDay, slice.endDay), STAGE_Z.shipped);
-    expect(Math.hypot(dockedPos.x - m153Pt.x, dockedPos.z - m153Pt.z)).toBeLessThan(8.0);
+    expect(Math.hypot(dockedPos.x - m153Pt.x, dockedPos.z - m153Pt.z)).toBeLessThan(9.0);
+
+    // Feature-type vehicle mapping assigns distinct 4-direction car silhouettes per feature type
+    expect(featureTypeToVehicleIdx("new")).toBe(0);
+    expect(featureTypeToVehicleIdx("existing")).toBe(1);
+    expect(featureTypeToVehicleIdx("psa")).toBe(2);
+    expect(featureTypeToVehicleIdx("deprecation")).toBe(3);
+    expect(packed101.vehicleTypeIdx).toBe(0);
+    expect(packed202.vehicleTypeIdx).toBe(3);
 
     // Feature 202 starts at day 800 -> waits in northern pit-lane paddock at day 790 before merging!
     const stagingPos = evaluateTrainWorldPos(packed202, 790, slice.startDay, slice.endDay);

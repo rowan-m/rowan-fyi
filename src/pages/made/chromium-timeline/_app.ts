@@ -20,7 +20,7 @@ import {
 import { DinoBarGame } from "./_dino-game";
 import { createTransitShell, hasSeenAboutModal, mountQuantifiedLoader, type TransitShellHandle } from "./_panels";
 import { RetroSfx } from "./_snes-assets";
-import { computeVelocityStats, resolveActiveBroadcast, type VelocityComparison } from "./_stories";
+import { resolveActiveBroadcast } from "./_stories";
 import { buildTransitWorldLayout, type TransitWorldLayout } from "./_transit-layout";
 import { VoxelTransitScene } from "./_voxel-scene";
 import type { DatasetSlice, Feature, StageKey, TimelineDataset } from "./_types";
@@ -49,7 +49,6 @@ interface CoordinatorState {
   slice: DatasetSlice;
   layout: TransitWorldLayout;
   totalShippedInRange: number;
-  velocity: VelocityComparison;
   expressStartDay: number;
   isNight: boolean;
   prefersReducedMotion: boolean;
@@ -122,22 +121,7 @@ function updateHudIfDayChanged(s: CoordinatorState, force = false): void {
   s.shell.setStageCounts(counts, s.layout.stagePeaks);
 
   if (!s.game.active) {
-    const isExpressEra = clampedDay >= s.expressStartDay;
-    const dayIdx = Math.max(
-      0,
-      Math.min(s.layout.dailyMovesPerWeek.length - 1, Math.floor(clampedDay - s.layout.startDay)),
-    );
-    const movesPerWeek = s.layout.dailyMovesPerWeek[dayIdx] ?? 0;
-    s.shell.setHudStats(
-      counts.shipped,
-      s.totalShippedInRange,
-      mLabel,
-      monthLabel,
-      s.velocity,
-      isExpressEra,
-      movesPerWeek,
-      s.layout.peakMovesPerWeek,
-    );
+    s.shell.setHudStats(counts.shipped, s.totalShippedInRange, mLabel, monthLabel);
     const activeBeat = resolveActiveBroadcast(clampedDay, s.layout.stations, s.data.featureById);
     s.shell.setBroadcast(activeBeat);
   }
@@ -466,6 +450,7 @@ export function initChromiumTransit(): void {
       }
 
       const shouldShowAbout = !hasSeenAboutModal() && !initial.at && !initial.featureId && !initial.dinoGame;
+      const defaultMobileActionCam = window.innerWidth <= 780 && initial.view !== "flat" && !initial.dinoGame;
 
       const state: CoordinatorState = {
         data,
@@ -479,13 +464,12 @@ export function initChromiumTransit(): void {
         slice,
         layout,
         totalShippedInRange: countTotalShippedInRange(layout),
-        velocity: computeVelocityStats(layout.stations),
         expressStartDay,
         isNight: initial.theme === "night",
         prefersReducedMotion,
         playing: !prefersReducedMotion && !initial.at && !shouldShowAbout,
         gearIdx: 0, // Start in 1ST gear (previous 0.25x pace)
-        actionCam: false,
+        actionCam: defaultMobileActionCam,
         playheadDay: startPlayhead,
         lastHudDay: -99999,
         elapsedSec: 0,
@@ -504,7 +488,6 @@ export function initChromiumTransit(): void {
         state.slice = sliceDataset(data, parseMs(newStart), parseMs(newEnd), newCat);
         state.layout = buildTransitWorldLayout(state.slice);
         state.totalShippedInRange = countTotalShippedInRange(state.layout);
-        state.velocity = computeVelocityStats(state.layout.stations);
         state.expressStartDay = findExpressDay(state.layout);
         state.playheadDay = state.playing ? state.slice.startDay : state.slice.endDay;
         state.scene.setLayout(state.layout);
@@ -572,6 +555,7 @@ export function initChromiumTransit(): void {
           });
         },
         onCameraReset: () => state.scene.resetCamera(),
+        onDrawerMinimiseChange: (minimised) => state.scene.setDrawerOpen(!minimised),
         onAboutFirstDismiss: () => {
           if (!state.prefersReducedMotion && !state.game.active) {
             state.playing = true;
@@ -589,6 +573,13 @@ export function initChromiumTransit(): void {
       if (state.isNight) state.scene.setNightMode(true);
       if (initial.view === "flat") state.scene.setViewMode(true, true);
       state.scene.setLayout(layout);
+      if (state.actionCam) {
+        state.shell.setActionCamActive(true);
+        state.scene.setActionCam(true, () => {
+          state.actionCam = false;
+          state.shell.setActionCamActive(false);
+        });
+      }
       state.scene.updatePlayhead(state.playheadDay, 0, state.playing);
       state.shell.setFeaturesForSearch(slice.features);
       state.shell.setSeismograph(layout.activityBins, computeExpressFrac(layout, expressStartDay), state.isNight);

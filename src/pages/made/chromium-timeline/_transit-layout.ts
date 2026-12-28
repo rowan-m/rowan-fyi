@@ -204,6 +204,14 @@ export function featureTypeToBrickKind(ft: FeatureType): number {
   return 0;
 }
 
+/** Maps FeatureType to 16-bit vehicle silhouette column: 0=Coupe (New), 1=Hatchback (Existing), 2=Van (PSA), 3=Tow Truck (Removal). */
+export function featureTypeToVehicleIdx(ft: FeatureType): number {
+  if (ft === "deprecation") return 3;
+  if (ft === "psa" || ft === "enterprise") return 2;
+  if (ft === "existing") return 1;
+  return 0;
+}
+
 export interface MilestoneStation {
   milestone: Milestone;
   u: number;
@@ -257,6 +265,8 @@ export interface PackedFeatureLayout {
   index: number;
   times: [number, number, number, number, number, number];
   stageIds: [number, number, number, number, number, number];
+  /** Vehicle silhouette column (0=New Coupe, 1=Update Hatchback, 2=PSA Van, 3=Removal Tow Truck). */
+  vehicleTypeIdx: number;
   /** Exact day vehicle hands off to its 3D StackedBrickSpec (zero gap!) or -1e9 if unshipped. */
   shipHandoffDay: number;
   /** Parking bay world coordinates beside the shipping Milestone tower (mirroring the north staging shoulder). */
@@ -524,17 +534,21 @@ function buildMilestoneBricks(
       const launchDay = st.milestone.stableDay + rank * BRICK_STAGGER_DAYS;
       const landDay = launchDay + SHIP_SURGE_DAYS;
 
-      // Exact zero-gap handoff: brick launches and car pulls into its winner's paddock bay beside the Milestone!
+      // Pull over cleanly along the roadside verge parallel to the track edge next to the Milestone (like incoming pit cars!)
       p.shipHandoffDay = launchDay;
-      const parkCols = st.shippedFeatures.length > 20 ? 6 : 4;
-      const pCol = rank % parkCols;
-      const pRow = Math.floor(rank / parkCols);
-      // Keep parking bays clear of the Great River crossing between M148 and M149
+      const total = st.shippedFeatures.length;
+      const isTight = st.milestone.cadenceDays <= 16;
+      const shoulderRows = total > 18 ? 2 : 1;
+      const perRow = Math.ceil(total / shoulderRows);
+      const pRow = Math.floor(rank / perRow);
+      const pSlot = rank % perRow;
+      const maxSpan = isTight ? 7.2 : 13.5;
+      const stepT = perRow > 1 ? Math.min(1.65, maxSpan / (perRow - 1)) : 0;
       let riverBias = 0;
-      if (st.u < RIVER_CROSS_U && RIVER_CROSS_U - st.u < 0.14) riverBias = -3.8;
-      else if (st.u > RIVER_CROSS_U && st.u - RIVER_CROSS_U < 0.14) riverBias = 3.2;
-      const parkT = (pCol - (parkCols - 1) * 0.5) * 1.55 + riverBias;
-      const parkN = 4.6 + pRow * 1.38;
+      if (st.u < RIVER_CROSS_U && RIVER_CROSS_U - st.u < 0.14) riverBias = -4.2;
+      else if (st.u > RIVER_CROSS_U && st.u - RIVER_CROSS_U < 0.14) riverBias = 3.6;
+      const parkT = (pSlot - (perRow - 1) * 0.5) * stepT + riverBias + computeLaneJitter(f.id + 71) * 0.25;
+      const parkN = 4.2 + pRow * 2.0 + Math.abs(p.laneJitter) * 0.75;
       p.parkX = st.x + st.tx * parkT + st.nx * parkN;
       p.parkZ = st.z + st.tz * parkT + st.nz * parkN;
 
@@ -715,6 +729,7 @@ export function buildTransitWorldLayout(slice: DatasetSlice): TransitWorldLayout
     const item: PackedFeatureLayout = {
       feature: f,
       index: i,
+      vehicleTypeIdx: featureTypeToVehicleIdx(f.featureType),
       times,
       stageIds,
       shipHandoffDay,

@@ -13,7 +13,7 @@
 import { DAY_MS, STAGE_LINES, formatNiceDate, isSafeHttpUrl, loadLiveFeatureDetail } from "./_data";
 import type { DinoGameSnapshot } from "./_dino-game";
 import { OFFICIAL_DINO_SPRITE_URL } from "./_snes-assets";
-import { STORY_LENSES, computeFeatureVerdict, type BroadcastBeat, type VelocityComparison } from "./_stories";
+import { STORY_LENSES, computeFeatureVerdict, type BroadcastBeat } from "./_stories";
 import { TRUNK_DISPLAY_ORDER, type ActivityBin, type MilestoneStation } from "./_transit-layout";
 import type { Feature, LiveFeatureDetail, LoadProgress, StageKey, TimelineDataset, UrlState } from "./_types";
 
@@ -83,62 +83,56 @@ function copyTextWithFlash(text: string, btn: HTMLButtonElement, doneLabel: stri
   }
 }
 
-/* ==================== 3-SPEED H-GATE CAR GEAR SHIFT WIDGET ==================== */
+/* ==================== HORIZONTAL 3-SPEED CAR GEAR SHIFT WIDGET ==================== */
 
 interface GearShiftHandle {
   root: HTMLElement;
   setGear: (gearIdx: number) => void;
 }
 
-const GEAR_KNOB_POS: readonly [number, number][] = [
-  [17, 10], // 1st (top-left)
-  [17, 26], // 2nd (bottom-left)
-  [49, 10], // 3rd (top-right)
-];
+const GEAR_KNOB_X: readonly number[] = [16, 42, 68];
 
 function createGearShiftWidget(onGearChange: (gearIdx: number) => void): GearShiftHandle {
   const svg = svgEl("svg", {
     class: "ct-shifter-svg",
-    viewBox: "0 0 66 36",
-    width: 66,
-    height: 36,
+    viewBox: "0 0 84 28",
+    width: 84,
+    height: 28,
     "aria-hidden": "true",
   });
 
-  // Recessed metallic H-gate track connecting 1 (top-left), 2 (bottom-left), and 3 (top-right)
+  // Recessed horizontal metallic shift gate with 3 notched detents (1 — 2 — 3)
   svg.append(
-    svgEl("rect", { x: 1, y: 1, width: 64, height: 34, fill: "#1b2230", stroke: "var(--border)", "stroke-width": 2 }),
+    svgEl("rect", { x: 1, y: 1, width: 82, height: 26, fill: "#1b2230", stroke: "var(--border)", "stroke-width": 2 }),
     svgEl("path", {
-      d: "M 17 10 V 26 M 17 18 H 49 M 49 10 V 18",
+      d: "M 16 12 H 68 M 16 8 V 16 M 42 8 V 16 M 68 8 V 16",
       fill: "none",
       stroke: "#090d16",
-      "stroke-width": 5,
+      "stroke-width": 4.5,
       "stroke-linecap": "round",
-      "stroke-linejoin": "round",
     }),
     svgEl("path", {
-      d: "M 17 10 V 26 M 17 18 H 49 M 49 10 V 18",
+      d: "M 16 12 H 68 M 16 8 V 16 M 42 8 V 16 M 68 8 V 16",
       fill: "none",
       stroke: "#4b5a73",
-      "stroke-width": 1.4,
+      "stroke-width": 1.3,
       "stroke-linecap": "round",
-      "stroke-linejoin": "round",
     }),
   );
 
-  // Subtle metallic gate gear numerals etched into the plate
-  const gateCoords: readonly [number, number, string][] = [
-    [7, 13, "1"],
-    [7, 29, "2"],
-    [59, 13, "3"],
+  // Crisp gear labels beneath each detent notch
+  const gearLabels: readonly [number, string][] = [
+    [16, "1"],
+    [42, "2"],
+    [68, "3"],
   ];
-  for (const [gx, gy, label] of gateCoords) {
+  for (const [gx, label] of gearLabels) {
     const t = svgEl("text", {
       x: gx,
-      y: gy,
+      y: 24.5,
       "text-anchor": "middle",
       fill: "#94a3b8",
-      "font-size": 8.5,
+      "font-size": 7.5,
       "font-weight": 700,
       "font-family": "ui-monospace, monospace",
     });
@@ -146,29 +140,16 @@ function createGearShiftWidget(onGearChange: (gearIdx: number) => void): GearShi
     svg.append(t);
   }
 
-  // Glossy crimson shift knob that glides into the selected gate slot
-  const knobGroup = svgEl("g", { class: "ct-shifter-knob", transform: "translate(17 10)" });
+  // Glossy crimson shift knob gliding horizontally along the slot
+  const knobGroup = svgEl("g", { class: "ct-shifter-knob", transform: "translate(16 11)" });
   knobGroup.append(
-    svgEl("circle", { cx: 0, cy: 1.5, r: 6.2, fill: "rgba(0,0,0,0.45)" }),
-    svgEl("circle", { cx: 0, cy: 0, r: 6.0, fill: "#dc2626", stroke: "#0b101d", "stroke-width": 1.4 }),
-    svgEl("circle", { cx: -1.8, cy: -1.8, r: 1.8, fill: "#fecaca" }),
+    svgEl("circle", { cx: 0, cy: 1.4, r: 5.8, fill: "rgba(0,0,0,0.45)" }),
+    svgEl("circle", { cx: 0, cy: 0, r: 5.5, fill: "#dc2626", stroke: "#0b101d", "stroke-width": 1.4 }),
+    svgEl("circle", { cx: -1.6, cy: -1.6, r: 1.6, fill: "#fecaca" }),
   );
   svg.append(knobGroup);
 
-  const gearBadge = svgEl("text", {
-    x: 52,
-    y: 30,
-    "text-anchor": "middle",
-    fill: "#facc15",
-    "font-size": 8.5,
-    "font-weight": 700,
-    "font-family": "ui-monospace, monospace",
-  });
-  gearBadge.textContent = "1ST";
-  svg.append(gearBadge);
-
   const labels = ["1st gear (slow)", "2nd gear (medium)", "3rd gear (fast)"] as const;
-  const shortTags = ["1ST", "2ND", "3RD"] as const;
   const slotClasses = ["ct-gear-slot ct-gear-1", "ct-gear-slot ct-gear-2", "ct-gear-slot ct-gear-3"] as const;
   const btns = labels.map((aria, idx) => {
     const b = el("button", {
@@ -191,9 +172,7 @@ function createGearShiftWidget(onGearChange: (gearIdx: number) => void): GearShi
     root,
     setGear(gearIdx) {
       const clamped = Math.max(0, Math.min(2, gearIdx));
-      const [kx, ky] = GEAR_KNOB_POS[clamped];
-      knobGroup.setAttribute("transform", `translate(${kx} ${ky})`);
-      gearBadge.textContent = shortTags[clamped];
+      knobGroup.setAttribute("transform", `translate(${GEAR_KNOB_X[clamped]} 11)`);
       btns.forEach((b, i) => {
         b.classList.toggle("active", i === clamped);
         b.setAttribute("aria-pressed", i === clamped ? "true" : "false");
@@ -259,24 +238,27 @@ function createAboutDialog(onFirstDismiss: () => void): {
         closeX,
       ]),
       el("div", { className: "ct-about-body" }, [
-        el("p", {}, ["A year of Chrome and Blink web platform development, turned into a 16-bit racing circuit."]),
+        el("p", {}, ["This page plots public Chrome and Blink feature data from 2026 onto a timeline."]),
         el("p", {}, [
-          "Every car on the track is a real feature from ",
+          "Each vehicle is a feature from ",
           safeLink("ChromeStatus", "https://chromestatus.com/"),
-          ", changing lanes as intents, Origin Trials, and API Owner LGTMs land. When a feature ships, it stacks onto its Chrome milestone tower and parks alongside it. Hover or click any car, parked vehicle, tower, or banner to inspect the threads and specs behind it.",
+          ". Its shape shows the feature type (new feature, update, PSA, or removal), and its stripe and roof light show its current stage: incubating, prototyping, origin trial, intent to ship, approved, or shipped. Features wait beside the start of the track before they begin, change lanes as intents and API Owner LGTMs land, and stack onto their milestone tower and pull over beside the road once they ship.",
+        ]),
+        el("p", {}, [
+          "Select any vehicle, milestone tower, or headline banner to see its timeline and links to ChromeStatus, blink-dev, and GitHub. You can minimise that panel to keep a feature highlighted while the timeline plays.",
         ]),
         el("ul", { className: "ct-about-list" }, [
           el("li", {}, [
-            el("strong", {}, ["Shift gears (1, 2, 3)"]),
-            " in the bottom dock to speed up or slow down the year.",
+            el("strong", {}, ["Speed (1, 2, 3): "]),
+            "change playback speed with the gear selector in the bottom bar.",
           ]),
           el("li", {}, [
-            el("strong", {}, ["Action Cam (C)"]),
-            " follows the pack (or a selected feature) around the circuit.",
+            el("strong", {}, ["Action Cam (C): "]),
+            "follow the active features, or a selected feature, along the track. Drag the map to switch back to manual control.",
           ]),
           el("li", {}, [
-            el("strong", {}, ["Jump (↑)"]),
-            " starts the Chrome Dino mini-game over 2026's actual release towers, including the switch to two-week releases at M153.",
+            el("strong", {}, ["Jump (↑): "]),
+            "play the Chrome Dino mini-game over 2026's milestone towers.",
           ]),
         ]),
         el("div", { className: "ct-about-signals" }, [
@@ -286,7 +268,7 @@ function createAboutDialog(onFirstDismiss: () => void): {
           el("span", { className: "ct-sig-chip" }, ["⚙ GitHub"]),
         ]),
         el("p", { className: "ct-about-foot-note" }, [
-          "Built from public ChromeStatus, Chromium Dash, blink-dev, and GitHub data. Code on ",
+          "Built from public data on ChromeStatus, Chromium Dash, blink-dev, and GitHub. Source on ",
           safeLink("GitHub", "https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/chromium-timeline"),
           ".",
         ]),
@@ -642,6 +624,7 @@ export interface TransitShellCallbacks {
   onViewModeToggle: (flat: boolean) => void;
   onActionCamToggle: (active: boolean) => void;
   onCameraReset: () => void;
+  onDrawerMinimiseChange: (minimised: boolean) => void;
   onAboutFirstDismiss: () => void;
   onStartDinoGame: () => void;
   onDinoRetry: () => void;
@@ -657,16 +640,7 @@ export interface TransitShellHandle {
   setActiveGear: (gearIdx: number) => void;
   setActionCamActive: (active: boolean) => void;
   openAbout: (isFirstLaunch?: boolean) => void;
-  setHudStats: (
-    shipped: number,
-    totalShippedInRange: number,
-    mstoneLabel: string,
-    monthLabel: string,
-    velocity: VelocityComparison,
-    isExpressEra: boolean,
-    movesPerWeek: number,
-    peakMovesPerWeek: number,
-  ) => void;
+  setHudStats: (shipped: number, totalShippedInRange: number, mstoneLabel: string, monthLabel: string) => void;
   setBroadcast: (active: { beat: BroadcastBeat; feature: Feature | null } | null) => void;
   setSeismograph: (bins: readonly ActivityBin[], expressFrac: number | null, isNight: boolean) => void;
   setStageCounts: (counts: Record<StageKey, number>, peaks: Record<StageKey, number>) => void;
@@ -937,18 +911,19 @@ export function createTransitShell(
     if (currentBroadcastFeature) cb.onSelectFeature(currentBroadcastFeature);
   });
 
-  const dinoStatusText = el("span", {}, ["★ JUMP: SPACE / ↑ · SHORT-HOP: TAP · FAST-FALL: ↓"]);
+  const defaultDinoPrompt = () =>
+    window.innerWidth <= 780 ? "★ TAP: JUMP · HOLD: HIGH" : "★ SPACE / ↑: JUMP · TAP: SHORT-HOP · ↓: FAST-FALL";
+  const dinoStatusText = el("span", {}, [defaultDinoPrompt()]);
   const dinoMuteBtn = el("button", { type: "button", className: CLS_BTN_XS }, ["♪ SFX"]);
   const dinoExitBtn = el("button", { type: "button", className: CLS_BTN_XS }, ["Exit"]);
   const dinoHud = el("div", { className: "ct-cartridge ct-dino-hud" }, [dinoStatusText, dinoMuteBtn, dinoExitBtn]);
 
-  /* ---- 3. TOP-RIGHT SNES RACING DASHBOARD CLUSTER (2 LIVE NEEDLE DIALS) ---- */
+  /* ---- 3. TOP-RIGHT SHIPPED GAUGE CLUSTER ---- */
   const hudTitle = el("div", { className: "ct-dash-header" }, ["M144 · JAN 2026"]);
   const shippedDial = createRacingDial("SHIPPED", "var(--accent-green)", false);
-  const paceDial = createRacingDial("MOVES/WK", "var(--accent-blue)", true);
   const hudBox = el("div", { className: "ct-cartridge ct-hud", id: "ct-scoreboard", "aria-live": "off" }, [
     hudTitle,
-    el("div", { className: "ct-dash-dials" }, [shippedDial.root, paceDial.root]),
+    el("div", { className: "ct-dash-dials" }, [shippedDial.root]),
   ]);
 
   /* ---- 4. VIRAL FEATURE-NAMED DINO GAME OVER CARD ---- */
@@ -968,12 +943,22 @@ export function createTransitShell(
     ],
   );
 
-  /* ---- 5. RIGHT 328PX QUEST CARD & HOVER TOOLTIP ---- */
+  /* ---- 5. RIGHT 328PX QUEST CARD, MINIMISED SELECTION BAR & HOVER TOOLTIP ---- */
   const drawer = el("aside", {
     className: "ct-cartridge ct-drawer hidden",
     inert: true,
     "aria-label": "Feature and release details",
   });
+  const miniTitle = el("span", { className: "ct-mini-title" }, [""]);
+  const miniExpandBtn = el("button", { type: "button", className: CLS_BTN_XS, title: "Show feature details" }, [
+    "▲ Details",
+  ]);
+  const miniCloseBtn = el("button", { type: "button", className: CLS_BTN_XS, "aria-label": "Clear selection" }, ["✕"]);
+  const miniBar = el("div", { className: "ct-cartridge ct-mini-bar hidden", inert: true }, [
+    miniTitle,
+    miniExpandBtn,
+    miniCloseBtn,
+  ]);
   const tooltip = el("div", { className: "ct-cartridge ct-tooltip" });
 
   /* ---- 6. BOTTOM-CENTER FLOATING TRANSPORT DOCK + 3-GEAR SHIFTER + POWER BAR STAGE GAUGES ---- */
@@ -1046,7 +1031,7 @@ export function createTransitShell(
     hudBox,
   ]);
 
-  document.body.append(topHudRow, gameOverCard, drawer, tooltip, dock, about.dialog);
+  document.body.append(topHudRow, gameOverCard, drawer, miniBar, tooltip, dock, about.dialog);
 
   /* ---- WIRING ---- */
   playDinoBtn.addEventListener("click", () => {
@@ -1124,11 +1109,37 @@ export function createTransitShell(
     copyTextWithFlash(msg, shareScoreBtn, "✓ Copied!");
   });
 
+  const hideMiniBar = () => {
+    miniBar.classList.add("hidden");
+    miniBar.setAttribute("inert", "");
+  };
+
+  const minimiseDrawer = (title: string) => {
+    drawer.classList.add("hidden");
+    drawer.setAttribute("inert", "");
+    miniTitle.textContent = title;
+    miniBar.removeAttribute("inert");
+    miniBar.classList.remove("hidden");
+    cb.onDrawerMinimiseChange(true);
+  };
+
+  const restoreDrawer = () => {
+    hideMiniBar();
+    drawer.removeAttribute("inert");
+    drawer.classList.remove("hidden");
+    cb.onDrawerMinimiseChange(false);
+  };
+
   const closeDrawer = () => {
+    hideMiniBar();
     drawer.classList.add("hidden");
     drawer.setAttribute("inert", "");
     cb.onClearSelection();
   };
+
+  miniExpandBtn.addEventListener("click", restoreDrawer);
+  miniTitle.addEventListener("click", restoreDrawer);
+  miniCloseBtn.addEventListener("click", closeDrawer);
 
   /* ---- TOOLTIP ---- */
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1215,7 +1226,17 @@ export function createTransitShell(
       return;
     }
 
-    const closeBtn = el("button", { type: "button", className: CLS_BTN_XS }, ["✕"]);
+    const minBtn = el(
+      "button",
+      { type: "button", className: CLS_BTN_XS, title: "Minimise panel while keeping feature selected" },
+      ["—"],
+    );
+    minBtn.addEventListener("click", () => minimiseDrawer(feature.name));
+    const closeBtn = el(
+      "button",
+      { type: "button", className: CLS_BTN_XS, "aria-label": "Close and clear selection" },
+      ["✕"],
+    );
     closeBtn.addEventListener("click", closeDrawer);
 
     const statusLine = feature.shippedMilestone
@@ -1239,7 +1260,7 @@ export function createTransitShell(
         el("div", { className: "ct-drawer-kicker" }, [`${feature.category} · ${statusLine}`]),
         el("h2", { className: "ct-drawer-title" }, [feature.name]),
       ]),
-      closeBtn,
+      el("div", { className: "ct-drawer-head-btns" }, [minBtn, closeBtn]),
     ]);
 
     const statGrid = el("div", { className: "ct-stat-grid" }, [
@@ -1298,6 +1319,7 @@ export function createTransitShell(
       liveBox,
     ]);
 
+    hideMiniBar();
     drawer.replaceChildren(head, body);
     drawer.removeAttribute("inert");
     drawer.classList.remove("hidden");
@@ -1318,7 +1340,10 @@ export function createTransitShell(
   /* ---- MILESTONE RELEASE TOWER BOARD ---- */
   const openStationBoard = (station: MilestoneStation) => {
     delete drawer.dataset.activeFid;
-    const closeBtn = el("button", { type: "button", className: CLS_BTN_XS }, ["✕"]);
+    hideMiniBar();
+    const minBtn = el("button", { type: "button", className: CLS_BTN_XS, title: "Minimise panel" }, ["—"]);
+    minBtn.addEventListener("click", () => minimiseDrawer(`Chrome M${station.milestone.mstone}`));
+    const closeBtn = el("button", { type: "button", className: CLS_BTN_XS, "aria-label": "Close" }, ["✕"]);
     closeBtn.addEventListener("click", closeDrawer);
 
     let newCnt = 0;
@@ -1338,7 +1363,7 @@ export function createTransitShell(
           `Chrome M${station.milestone.mstone} (${station.shippedFeatures.length})`,
         ]),
       ]),
-      closeBtn,
+      el("div", { className: "ct-drawer-head-btns" }, [minBtn, closeBtn]),
     ]);
 
     const breakdown = el("div", { className: "ct-verdict ct-verdict-default" }, [
@@ -1392,7 +1417,6 @@ export function createTransitShell(
     const scoreFrac =
       snap.highScore > 0 ? Math.min(1, snap.score / Math.max(500, snap.highScore)) : Math.min(1, snap.score / 1000);
     shippedDial.set(scoreFrac, sc, "SCORE", false);
-    paceDial.set(snap.turboActive ? 0.92 : 0.62, snap.turboActive ? "2W ⚡" : "4W", "PACE", snap.turboActive);
 
     if (justHitTurbo) {
       lastClearedBanner = "⚡ M153 2-WEEK CADENCE! (+150 PTS · TAP FOR SHORT-HOPS)";
@@ -1402,7 +1426,7 @@ export function createTransitShell(
       lastClearedBanner = `★ CLEARED M${snap.clearedMstone} (+${pts})!`;
       dinoStatusText.textContent = lastClearedBanner;
     } else if (!lastClearedBanner) {
-      dinoStatusText.textContent = "★ SPACE / ↑: JUMP · TAP: SHORT-HOP · ↓: FAST-FALL";
+      dinoStatusText.textContent = defaultDinoPrompt();
     }
 
     if (snap.gameOver && snap.hitStation) {
@@ -1430,25 +1454,10 @@ export function createTransitShell(
     openAbout(isFirstLaunch = false) {
       about.open(isFirstLaunch);
     },
-    setHudStats(
-      shipped,
-      totalShippedInRange,
-      mstoneLabel,
-      monthLabel,
-      velocity,
-      isExpressEra,
-      movesPerWeek,
-      peakMovesPerWeek,
-    ) {
+    setHudStats(shipped, totalShippedInRange, mstoneLabel, monthLabel) {
       hudTitle.textContent = `${mstoneLabel} · ${monthLabel}`;
       const shipFrac = totalShippedInRange > 0 ? shipped / totalShippedInRange : 0;
       shippedDial.set(shipFrac, String(shipped), "SHIPPED", false);
-
-      // Live revving tachometer driven by rolling 10-day stage transitions + ships per week!
-      const rpmFrac = Math.min(1, movesPerWeek / Math.max(1, peakMovesPerWeek));
-      const inRedline = rpmFrac >= 0.72 || (velocity.hasShift && isExpressEra && rpmFrac >= 0.55);
-      const rpmLabel = velocity.hasShift && isExpressEra ? `⚡2W +${velocity.pctChange}%` : "MOVES/WK";
-      paceDial.set(rpmFrac, `${Math.round(movesPerWeek)}/w`, rpmLabel, inRedline);
     },
     setBroadcast(active) {
       if (!active) {

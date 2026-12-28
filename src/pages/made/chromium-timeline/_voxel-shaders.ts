@@ -181,8 +181,7 @@ const SHARED_CURVE_AND_EVAL_GLSL = /* glsl */ `
     }
 
     float microLag = aFeatMeta.y;
-    float activeEndDay = aFeatMeta.z;
-    float nextDay = nextRaw < 1e8 ? nextRaw : activeEndDay;
+    float nextDay = nextRaw < 1e8 ? nextRaw : uEndDay;
 
     bool stageChanged = activeIdx > 0 && prevStage != curStage;
     float stageGap = max(1.8, nextDay - enteredDay);
@@ -256,7 +255,7 @@ function attachFeatureAttributes(geom: THREE.BufferGeometry, layout: TransitWorl
     const i3 = i * 3;
     aFeatMeta[i3] = i;
     aFeatMeta[i3 + 1] = p.microLagDays;
-    aFeatMeta[i3 + 2] = p.activeEndDay;
+    aFeatMeta[i3 + 2] = p.vehicleTypeIdx;
 
     aParkPos[i * 2] = p.parkX;
     aParkPos[i * 2 + 1] = p.parkZ;
@@ -562,13 +561,14 @@ export function createGpuActiveTrailsMesh(layout: TransitWorldLayout, isNight: b
   };
 }
 
-/* ==================== 3. CURVE-BANKING 24x24 MICRO MACHINES BILLBOARD VEHICLES (1 DRAW CALL) ==================== */
+/* ==================== 3. 4-DIRECTION FEATURE-TYPE VEHICLES WITH STAGE-COLORED ACCENT (1 DRAW CALL) ==================== */
 
 export interface GpuFeaturesHandle {
   mesh: THREE.InstancedMesh;
   material: THREE.ShaderMaterial;
   uniforms: {
     uAtlas: { value: THREE.Texture };
+    uStageColors: { value: THREE.Color[] };
     uPlayheadDay: { value: number };
     uStartDay: { value: number };
     uEndDay: { value: number };
@@ -585,68 +585,132 @@ const FEATURES_VERT_SHADER = /* glsl */ `
   attribute vec4 aTime45ShipLane;
   attribute vec4 aStage0123;
   attribute vec2 aStage45;
-  attribute vec3 aFeatMeta;
+  attribute vec3 aFeatMeta; // x=featIdx, y=microLagDays, z=vehicleTypeIdx (0..3)
   attribute vec2 aParkPos;
 
   uniform float uPlayheadDay;
   uniform float uStartDay;
   uniform float uEndDay;
   uniform float uAnimFrame;
+  uniform vec3 uStageColors[6];
   uniform float uSelectedIdx;
   uniform float uDimOthers;
   uniform float uTrafficOpacity;
 
   varying vec2 vUv;
+  varying vec3 vStageCol;
   varying float vAlpha;
-  varying float vFlash;
 
   ${SHARED_CURVE_AND_EVAL_GLSL}
 
+  vec3 lookupStageColor(int idx) {
+    if (idx == 0) return uStageColors[0];
+    if (idx == 1) return uStageColors[1];
+    if (idx == 2) return uStageColors[2];
+    if (idx == 3) return uStageColors[3];
+    if (idx == 4) return uStageColors[4];
+    return uStageColors[5];
+  }
+
   void main() {
+    bool isSelected = abs(aFeatMeta.x - uSelectedIdx) < 0.25;
+    // When a feature is selected, a dedicated 100%-opaque spotlight car mesh renders it on top of dimmed traffic!
+    if (uDimOthers > 0.5 && isSelected) {
+      vAlpha = 0.0;
+      vUv = vec2(0.0);
+      vStageCol = vec3(1.0);
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      return;
+    }
+
     FeatureEval fe = evalFeature(uPlayheadDay);
     if (!fe.visible) {
       vAlpha = 0.0;
       vUv = vec2(0.0);
-      vFlash = 0.0;
+      vStageCol = vec3(1.0);
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       return;
     }
 
     float spawnScale = fe.staging
-      ? smoothstep(0.0, 2.5, uPlayheadDay - (aTime0123.x - PIT_WAIT)) * 0.78
-      : (fe.parked ? 0.72 : smoothstep(0.0, 2.0, uPlayheadDay - aTime0123.x));
-    bool isSelected = abs(aFeatMeta.x - uSelectedIdx) < 0.25;
-    float dormantScale = (fe.dormant && !isSelected) ? 0.68 : 1.0;
+      ? smoothstep(0.0, 2.5, uPlayheadDay - (aTime0123.x - PIT_WAIT)) * 0.80
+      : (fe.parked ? 0.86 : smoothstep(0.0, 2.0, uPlayheadDay - aTime0123.x));
 
-    float baseSz = 2.65 * spawnScale * dormantScale * (1.0 + fe.airborneFrac * 0.22) * (isSelected ? 1.28 : 1.0);
+    float baseSz = 2.65 * spawnScale * (1.0 + fe.airborneFrac * 0.22);
     float sx = baseSz * fe.squashX;
     float sy = baseSz * fe.squashY;
 
     vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
     vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
 
-    // Natural SNES curve-aligned banking: project circuit tangent onto camera screen axes!
-    vec3 tan3 = vec3(fe.tangentXZ.x, 0.0, fe.tangentXZ.y);
-    float curveTilt = clamp(atan(dot(tan3, camUp), max(0.25, dot(tan3, camRight))) * 0.55, -0.32, 0.32);
-    float totalTilt = curveTilt + fe.tiltRad;
+    // Super Mario Kart style 4-way directional sprite selection (Right / Left / Front / Back)!
+    vec2 toCam = normalize(cameraPosition.xz - fe.pos.xz + vec2(0.0001));
+    vec2 fwd = normalize(fe.tangentXZ);
+    vec2 rightNormal = vec2(-fwd.y, fwd.x);
+    float fwdDot = dot(toCam, fwd);
+    float sideDot = dot(toCam, rightNormal);
+
+    float dirRow = 0.0; // 0=Right, 1=Left, 2=Front, 3=Back (canvas top->bottom)
+    bool isSideView = true;
+    if (abs(fwdDot) > abs(sideDot) * 1.12) {
+      dirRow = fwdDot > 0.0 ? 2.0 : 3.0;
+      isSideView = false;
+    } else {
+      dirRow = sideDot >= 0.0 ? 0.0 : 1.0;
+    }
+
+    // Subtle 2-step engine bounce while driving (steady when parked or staging!)
+    float bobY = (fe.staging || fe.parked) ? 0.0 : mod(uAnimFrame + floor(aFeatMeta.x), 2.0) * 0.07;
+
+    // Natural SNES curve banking on side profiles only (front/back stay level on the road!)
+    float totalTilt = 0.0;
+    if (isSideView) {
+      vec3 tan3 = vec3(fe.tangentXZ.x, 0.0, fe.tangentXZ.y);
+      float curveTilt = clamp(atan(dot(tan3, camUp), max(0.25, dot(tan3, camRight))) * 0.48, -0.28, 0.28);
+      totalTilt = curveTilt + fe.tiltRad;
+    }
 
     float c = cos(totalTilt);
     float s = sin(totalTilt);
     vec2 local = vec2(position.x * sx, (position.y + 0.44) * sy);
     vec2 rot = vec2(local.x * c - local.y * s, local.x * s + local.y * c);
-    vec3 worldPos = fe.pos + camRight * rot.x + camUp * rot.y;
+    vec3 worldPos = fe.pos + vec3(0.0, bobY, 0.0) + camRight * rot.x + camUp * rot.y;
 
-    float col = float(fe.stageIdx);
-    float frame = (fe.dormant || fe.staging || fe.parked) ? 0.0 : mod(uAnimFrame + floor(aFeatMeta.x), 2.0);
-    float vOff = frame < 0.5 ? 0.5 : 0.0;
-    vUv = vec2((col + uv.x) / 6.0, vOff + uv.y * 0.5);
+    // WebGL UV v=1 is canvas top (row 0 = Right), v=0 is canvas bottom (row 3 = Back)
+    float typeCol = aFeatMeta.z;
+    float vBase = (3.0 - dirRow) * 0.25;
+    vUv = vec2((typeCol + uv.x) * 0.25, vBase + uv.y * 0.25);
 
-    vFlash = isSelected ? 0.14 : 0.0;
-    float baseA = (fe.dormant && !isSelected) ? 0.52 : ((fe.staging || fe.parked) && !isSelected ? 0.88 : 1.0);
-    if (uDimOthers > 0.5 && !isSelected) baseA = 0.16;
-    vAlpha = isSelected ? 1.0 : baseA * uTrafficOpacity;
+    vStageCol = lookupStageColor(fe.stageIdx);
+    float baseA = fe.staging ? 0.94 : (fe.parked ? 0.98 : 1.0);
+    if (uDimOthers > 0.5) baseA = 0.16;
+    vAlpha = baseA * uTrafficOpacity;
 
     gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+  }
+`;
+
+const VEHICLE_FRAG_SHADER = /* glsl */ `
+  uniform sampler2D uAtlas;
+  varying vec2 vUv;
+  varying vec3 vStageCol;
+  varying float vAlpha;
+
+  void main() {
+    if (vAlpha <= 0.015) discard;
+    vec4 tex = texture2D(uAtlas, vUv);
+    if (tex.a < 0.45) discard;
+
+    vec3 rgb = tex.rgb;
+    // Detect magenta sentinel pixels (M=#ff00ff stripe/beacon, P=#ff77ff glowing roof lamp highlight)
+    // Note: texture2D converts sRGB -> linear automatically, so pure magenta has high R & B and low G!
+    if (rgb.r > 0.72 && rgb.b > 0.72 && rgb.g < 0.45) {
+      float hiMix = smoothstep(0.05, 0.28, rgb.g);
+      rgb = mix(vStageCol, min(vec3(1.0), vStageCol * 1.45 + vec3(0.28)), hiMix);
+    }
+
+    gl_FragColor = vec4(rgb, tex.a * vAlpha);
+    #include <colorspace_fragment>
   }
 `;
 
@@ -666,13 +730,18 @@ const SPRITE_FRAG_SHADER = /* glsl */ `
   }
 `;
 
-export function createGpuFeatureSpritesMesh(layout: TransitWorldLayout, atlas: THREE.Texture): GpuFeaturesHandle {
+export function createGpuFeatureSpritesMesh(
+  layout: TransitWorldLayout,
+  atlas: THREE.Texture,
+  isNight: boolean,
+): GpuFeaturesHandle {
   const count = Math.max(1, layout.packed.length);
   const geom = new THREE.PlaneGeometry(1, 1);
   attachFeatureAttributes(geom, layout);
 
   const uniforms = {
     uAtlas: { value: atlas },
+    uStageColors: { value: buildStageColorUniforms(isNight) },
     uPlayheadDay: { value: layout.startDay },
     uStartDay: { value: layout.startDay },
     uEndDay: { value: layout.endDay },
@@ -684,7 +753,7 @@ export function createGpuFeatureSpritesMesh(layout: TransitWorldLayout, atlas: T
 
   const mat = new THREE.ShaderMaterial({
     vertexShader: FEATURES_VERT_SHADER,
-    fragmentShader: SPRITE_FRAG_SHADER,
+    fragmentShader: VEHICLE_FRAG_SHADER,
     uniforms,
     transparent: true,
     depthTest: true,
@@ -697,6 +766,90 @@ export function createGpuFeatureSpritesMesh(layout: TransitWorldLayout, atlas: T
   return {
     mesh,
     material: mat,
+    uniforms,
+    dispose() {
+      geom.dispose();
+      mat.dispose();
+    },
+  };
+}
+
+/** Dedicated 100%-opaque 4-direction spotlight car mesh so the selected feature NEVER turns transparent! */
+export interface GpuSpotlightCarHandle {
+  mesh: THREE.Mesh;
+  uniforms: {
+    uAtlas: { value: THREE.Texture };
+    uPos: { value: THREE.Vector3 };
+    uTangentXZ: { value: THREE.Vector2 };
+    uTypeIdx: { value: number };
+    uStageCol: { value: THREE.Color };
+    uScale: { value: number };
+  };
+  dispose: () => void;
+}
+
+const SPOTLIGHT_CAR_VERT_SHADER = /* glsl */ `
+  uniform vec3 uPos;
+  uniform vec2 uTangentXZ;
+  uniform float uTypeIdx;
+  uniform vec3 uStageCol;
+  uniform float uScale;
+
+  varying vec2 vUv;
+  varying vec3 vStageCol;
+  varying float vAlpha;
+
+  void main() {
+    vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+    vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+
+    vec2 toCam = normalize(cameraPosition.xz - uPos.xz + vec2(0.0001));
+    vec2 fwd = normalize(uTangentXZ);
+    vec2 rightNormal = vec2(-fwd.y, fwd.x);
+    float fwdDot = dot(toCam, fwd);
+    float sideDot = dot(toCam, rightNormal);
+
+    float dirRow = 0.0;
+    if (abs(fwdDot) > abs(sideDot) * 1.12) {
+      dirRow = fwdDot > 0.0 ? 2.0 : 3.0;
+    } else {
+      dirRow = sideDot >= 0.0 ? 0.0 : 1.0;
+    }
+
+    vec3 worldPos = uPos + camRight * (position.x * uScale) + camUp * ((position.y + 0.44) * uScale);
+    float vBase = (3.0 - dirRow) * 0.25;
+    vUv = vec2((uTypeIdx + uv.x) * 0.25, vBase + uv.y * 0.25);
+    vStageCol = uStageCol;
+    vAlpha = 1.0;
+
+    gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+  }
+`;
+
+export function createGpuSpotlightCarMesh(atlas: THREE.Texture): GpuSpotlightCarHandle {
+  const geom = new THREE.PlaneGeometry(1, 1);
+  const uniforms = {
+    uAtlas: { value: atlas },
+    uPos: { value: new THREE.Vector3() },
+    uTangentXZ: { value: new THREE.Vector2(1, 0) },
+    uTypeIdx: { value: 0 },
+    uStageCol: { value: new THREE.Color(0x22c55e) },
+    uScale: { value: 3.4 },
+  };
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: SPOTLIGHT_CAR_VERT_SHADER,
+    fragmentShader: VEHICLE_FRAG_SHADER,
+    uniforms,
+    transparent: false,
+    depthTest: true,
+    depthWrite: true,
+  });
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.visible = false;
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 15;
+  return {
+    mesh,
     uniforms,
     dispose() {
       geom.dispose();
