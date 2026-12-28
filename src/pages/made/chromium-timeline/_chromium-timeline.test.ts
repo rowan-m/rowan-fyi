@@ -9,7 +9,7 @@ import {
   sliceDataset,
 } from "./_data";
 import { DinoBarGame } from "./_dino-game";
-import { computeVelocityStats, matchCategoryOrLens, resolveActiveBroadcast } from "./_stories";
+import { STORY_LENSES, computeVelocityStats, matchCategoryOrLens, resolveActiveBroadcast } from "./_stories";
 import {
   BRICK_LAYER_STEP,
   STAGE_Z,
@@ -20,6 +20,7 @@ import {
   computePaceExp,
   coursePoint,
   dayToU,
+  dinoTrackPoint,
   evaluateTrainWorldPos,
   getSeasonBlendAtMs,
 } from "./_transit-layout";
@@ -172,7 +173,8 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     expect(getStageAtTime(f, parseMs("2026-08-15"))).toBe("approved");
     expect(getStageAtTime(f, parseMs("2026-09-15"))).toBe("shipped");
 
-    expect(matchCategoryOrLens(f, "lens:debated")).toBe(true);
+    expect(matchCategoryOrLens(f, "lens:css")).toBe(true);
+    expect(STORY_LENSES.some((l) => l.id === "lens:debated")).toBe(false);
     expect(matchCategoryOrLens(f, "lens:removals")).toBe(false);
     expect(matchCategoryOrLens(data.featureById.get(202)!, "lens:removals")).toBe(true);
     expect(getMilestoneAtTime(slicedAll.milestones, parseMs("2026-09-10"))?.mstone).toBe(153);
@@ -200,11 +202,12 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     expect(jumpingPos.airborne).toBe(true);
     expect(jumpingPos.y).toBeGreaterThan(1.5);
 
-    // Zero-gap handoff right at launchDay (day 981) -> cleanly docked on M153 pile!
+    // Zero-gap handoff right at launchDay (day 981) -> cleanly docked & parked next to M153 pile!
     const dockedPos = evaluateTrainWorldPos(packed101, 982, slice.startDay, slice.endDay);
     expect(dockedPos.docked).toBe(true);
+    expect(dockedPos.visible).toBe(true);
     const m153Pt = coursePoint(dayToU(981, slice.startDay, slice.endDay), STAGE_Z.shipped);
-    expect(Math.hypot(dockedPos.x - m153Pt.x, dockedPos.z - m153Pt.z)).toBeLessThan(0.5);
+    expect(Math.hypot(dockedPos.x - m153Pt.x, dockedPos.z - m153Pt.z)).toBeLessThan(8.0);
 
     // Feature 202 starts at day 800 -> waits in northern pit-lane paddock at day 790 before merging!
     const stagingPos = evaluateTrainWorldPos(packed202, 790, slice.startDay, slice.endDay);
@@ -303,6 +306,19 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     const tower32Height = 8 * BRICK_LAYER_STEP + 0.18;
     expect(maxFull).toBeGreaterThan(tower32Height + 2.0);
     expect(maxShort).toBeLessThan(maxFull * 0.78);
+
+    // Constant true world-space speed across straights, inside curves, and M153 2-week era!
+    const speedCheckGame = new DinoBarGame();
+    const samples = [slice.startDay + 30, slice.startDay + 120, slice.startDay + 260];
+    const dists: number[] = [];
+    for (const d0 of samples) {
+      speedCheckGame.start(d0, slice.startDay);
+      const pA = dinoTrackPoint(dayToU(d0, slice.startDay, slice.endDay), true);
+      const d1 = speedCheckGame.step(0.05, d0, slice.startDay, slice.endDay, []).nextDay;
+      const pB = dinoTrackPoint(dayToU(d1, slice.startDay, slice.endDay), true);
+      dists.push(Math.hypot(pB.x - pA.x, pB.z - pA.z));
+    }
+    expect(Math.max(...dists) - Math.min(...dists)).toBeLessThan(0.08);
   });
 
   it("normalizes stage peaks, computes dynamic moves/week, and keeps unshipped cars advancing continuously", () => {

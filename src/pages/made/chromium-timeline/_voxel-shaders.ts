@@ -29,6 +29,7 @@ import {
   CURVE_Z_BIAS,
   HALF_SPAN_X,
   LANE_SPREAD_Z,
+  PARK_DRIVE_DAYS,
   PIT_MERGE_DAYS,
   PIT_WAIT_DAYS,
   STAGE_Z_ARRAY,
@@ -57,6 +58,7 @@ const SHARED_CURVE_AND_EVAL_GLSL = /* glsl */ `
   const float LANE_Z = ${LANE_SPREAD_Z.toFixed(2)};
   const float PIT_WAIT = ${PIT_WAIT_DAYS.toFixed(2)};
   const float PIT_MERGE = ${PIT_MERGE_DAYS.toFixed(2)};
+  const float PARK_DRIVE = ${PARK_DRIVE_DAYS.toFixed(2)};
   const float PI = 3.14159265;
 
   float dayToU(float d) {
@@ -102,6 +104,7 @@ const SHARED_CURVE_AND_EVAL_GLSL = /* glsl */ `
     bool visible;
     bool dormant;
     bool staging;
+    bool parked;
     vec3 pos;
     vec2 tangentXZ;
     int stageIdx;
@@ -116,6 +119,7 @@ const SHARED_CURVE_AND_EVAL_GLSL = /* glsl */ `
     res.visible = false;
     res.dormant = false;
     res.staging = false;
+    res.parked = false;
     res.pos = vec3(0.0);
     res.tangentXZ = vec2(1.0, 0.0);
     res.stageIdx = 0;
@@ -161,6 +165,18 @@ const SHARED_CURVE_AND_EVAL_GLSL = /* glsl */ `
 
     float shipHandoff = aTime45ShipLane.z;
     if (shipHandoff > -1e8 && evalDay >= shipHandoff) {
+      // Pull cleanly off the Shipped lane into the winner's paddock beside the shipping Milestone!
+      CourseFrame fr = evalCourseFrame(dayToU(max(uStartDay, shipHandoff)));
+      vec2 stXZ = fr.center + fr.normal * stageToOff(5);
+      float parkFrac = smoothstep(shipHandoff, shipHandoff + PARK_DRIVE, evalDay);
+      vec2 xz = mix(stXZ, aParkPos.xy, parkFrac);
+      float wy = 0.36 + sin(parkFrac * PI) * 0.65;
+      res.visible = true;
+      res.parked = true;
+      res.pos = vec3(xz.x, wy, xz.y);
+      res.tangentXZ = fr.tangent;
+      res.stageIdx = 5;
+      res.tiltRad = 0.14 * (1.0 - parkFrac);
       return res;
     }
 
@@ -214,6 +230,7 @@ function attachFeatureAttributes(geom: THREE.BufferGeometry, layout: TransitWorl
   const aStage0123 = new Float32Array(count * 4);
   const aStage45 = new Float32Array(count * 2);
   const aFeatMeta = new Float32Array(count * 3);
+  const aParkPos = new Float32Array(count * 2);
 
   for (let i = 0; i < layout.packed.length; i++) {
     const p = layout.packed[i];
@@ -240,6 +257,9 @@ function attachFeatureAttributes(geom: THREE.BufferGeometry, layout: TransitWorl
     aFeatMeta[i3] = i;
     aFeatMeta[i3 + 1] = p.microLagDays;
     aFeatMeta[i3 + 2] = p.activeEndDay;
+
+    aParkPos[i * 2] = p.parkX;
+    aParkPos[i * 2 + 1] = p.parkZ;
   }
 
   geom.setAttribute("aTime0123", new THREE.InstancedBufferAttribute(aTime0123, 4));
@@ -247,6 +267,7 @@ function attachFeatureAttributes(geom: THREE.BufferGeometry, layout: TransitWorl
   geom.setAttribute("aStage0123", new THREE.InstancedBufferAttribute(aStage0123, 4));
   geom.setAttribute("aStage45", new THREE.InstancedBufferAttribute(aStage45, 2));
   geom.setAttribute("aFeatMeta", new THREE.InstancedBufferAttribute(aFeatMeta, 3));
+  geom.setAttribute("aParkPos", new THREE.InstancedBufferAttribute(aParkPos, 2));
 }
 
 /* ==================== 1. ANIMATED MODE 7 WATER + HORIZON FOG FLOOR MATERIAL ==================== */
@@ -338,8 +359,8 @@ export function createMode7WaterMaterial(tex: THREE.Texture, isNight: boolean, f
     uTime: { value: 0 },
     uIsNight: { value: isNight ? 1 : 0 },
     uFogColor: { value: new THREE.Color(fogColorHex) },
-    uFogNear: { value: 360 },
-    uFogFar: { value: 640 },
+    uFogNear: { value: 820 },
+    uFogFar: { value: 1480 },
   };
 
   const material = new THREE.ShaderMaterial({
@@ -565,6 +586,7 @@ const FEATURES_VERT_SHADER = /* glsl */ `
   attribute vec4 aStage0123;
   attribute vec2 aStage45;
   attribute vec3 aFeatMeta;
+  attribute vec2 aParkPos;
 
   uniform float uPlayheadDay;
   uniform float uStartDay;
@@ -592,7 +614,7 @@ const FEATURES_VERT_SHADER = /* glsl */ `
 
     float spawnScale = fe.staging
       ? smoothstep(0.0, 2.5, uPlayheadDay - (aTime0123.x - PIT_WAIT)) * 0.78
-      : smoothstep(0.0, 2.0, uPlayheadDay - aTime0123.x);
+      : (fe.parked ? 0.72 : smoothstep(0.0, 2.0, uPlayheadDay - aTime0123.x));
     bool isSelected = abs(aFeatMeta.x - uSelectedIdx) < 0.25;
     float dormantScale = (fe.dormant && !isSelected) ? 0.68 : 1.0;
 
@@ -615,12 +637,12 @@ const FEATURES_VERT_SHADER = /* glsl */ `
     vec3 worldPos = fe.pos + camRight * rot.x + camUp * rot.y;
 
     float col = float(fe.stageIdx);
-    float frame = (fe.dormant || fe.staging) ? 0.0 : mod(uAnimFrame + floor(aFeatMeta.x), 2.0);
+    float frame = (fe.dormant || fe.staging || fe.parked) ? 0.0 : mod(uAnimFrame + floor(aFeatMeta.x), 2.0);
     float vOff = frame < 0.5 ? 0.5 : 0.0;
     vUv = vec2((col + uv.x) / 6.0, vOff + uv.y * 0.5);
 
     vFlash = isSelected ? 0.14 : 0.0;
-    float baseA = (fe.dormant && !isSelected) ? 0.52 : (fe.staging && !isSelected ? 0.84 : 1.0);
+    float baseA = (fe.dormant && !isSelected) ? 0.52 : ((fe.staging || fe.parked) && !isSelected ? 0.88 : 1.0);
     if (uDimOthers > 0.5 && !isSelected) baseA = 0.16;
     vAlpha = isSelected ? 1.0 : baseA * uTrafficOpacity;
 
@@ -704,6 +726,7 @@ const SHADOWS_VERT_SHADER = /* glsl */ `
   attribute vec4 aStage0123;
   attribute vec2 aStage45;
   attribute vec3 aFeatMeta;
+  attribute vec2 aParkPos;
 
   uniform float uPlayheadDay;
   uniform float uStartDay;
@@ -727,7 +750,8 @@ const SHADOWS_VERT_SHADER = /* glsl */ `
     }
 
     bool isSelected = abs(aFeatMeta.x - uSelectedIdx) < 0.25;
-    float dormantScale = (fe.dormant && !isSelected) ? 0.68 : 1.0;
+    float parkedScale = (fe.staging || fe.parked) && !isSelected ? 0.72 : 1.0;
+    float dormantScale = (fe.dormant && !isSelected) ? 0.68 : parkedScale;
     float heightFactor = clamp(1.0 - fe.pos.y * 0.055, 0.4, 1.0);
     float rx = 2.05 * dormantScale * heightFactor * (isSelected ? 1.25 : 1.0);
     float rz = 1.2 * dormantScale * heightFactor * (isSelected ? 1.25 : 1.0);
@@ -1038,7 +1062,7 @@ export interface GpuPopupsHandle {
 
 const POPUPS_VERT_SHADER = /* glsl */ `
   attribute vec3 aOrigin;
-  attribute vec4 aMeta; // x=day, y=iconCol (0=lgtm,1=blink,2=gh,3=gate), z=seed, w=featIdx
+  attribute vec4 aMeta; // x=day, y=iconCol (0=lgtm,1=blink,2=gh,3=gate), z=seed (+2.0 if global burst), w=featIdx
 
   uniform float uPlayheadDay;
   uniform float uSelectedIdx;
@@ -1052,10 +1076,11 @@ const POPUPS_VERT_SHADER = /* glsl */ `
   void main() {
     bool isSelected = abs(aMeta.w - uSelectedIdx) < 0.25;
     bool isLgtm = aMeta.y < 0.5;
+    bool isGlobalBurst = aMeta.z >= 1.5;
 
-    // Global view shows crisp brief LGTM checkmarks only (no confetti noise!).
+    // Global view shows crisp LGTM checkmarks plus rate-limited high-activity GitHub & blink-dev bursts (zero confetti!).
     // Spotlight mode unlocks ALL LGTM, blink-dev, GitHub, and Gate signals for the chosen feature!
-    if (!isSelected && (!isLgtm || uDimOthers > 0.5)) {
+    if (!isSelected && ((!isLgtm && !isGlobalBurst) || uDimOthers > 0.5)) {
       vAlpha = 0.0;
       vUv = vec2(0.0);
       vFlash = 0.0;
@@ -1063,7 +1088,7 @@ const POPUPS_VERT_SHADER = /* glsl */ `
       return;
     }
 
-    float lifeDays = isSelected ? 4.4 : 2.8;
+    float lifeDays = isSelected ? 4.4 : (isLgtm ? 2.8 : 2.3);
     float age = uPlayheadDay - aMeta.x;
     if (age < 0.0 || age > lifeDays) {
       vAlpha = 0.0;
@@ -1074,19 +1099,21 @@ const POPUPS_VERT_SHADER = /* glsl */ `
     }
 
     float frac = age / lifeDays;
-    float seed = aMeta.z;
-    float hopY = sin(frac * 3.14159265) * (isLgtm ? 3.8 : 2.8) + frac * 1.2;
+    float seed = fract(aMeta.z);
+    float hopY = sin(frac * 3.14159265) * (isLgtm ? 3.8 : 2.6) + frac * 1.1;
     float driftX = sin(seed * 19.7) * frac * 0.9;
     float driftZ = cos(seed * 13.3) * frac * 0.7;
 
-    float sz = (isLgtm ? 1.85 : 1.45) * (1.0 - frac * 0.3) * (isSelected ? 1.25 : 1.0);
+    float baseSz = isLgtm ? 1.8 : (isSelected ? 1.45 : 1.32);
+    float sz = baseSz * (1.0 - frac * 0.28) * (isSelected ? 1.22 : 1.0);
     vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
     vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
     vec3 center = aOrigin + vec3(driftX, hopY, driftZ);
     vec3 worldPos = center + camRight * (position.x * sz) + camUp * (position.y * sz);
 
     vUv = vec2((aMeta.y + uv.x) / 4.0, uv.y);
-    vAlpha = (1.0 - smoothstep(0.65, 1.0, frac)) * (isSelected ? 1.0 : uTrafficOpacity);
+    float alphaScale = isSelected ? 1.0 : ((isLgtm ? 1.0 : 0.84) * uTrafficOpacity);
+    vAlpha = (1.0 - smoothstep(0.65, 1.0, frac)) * alphaScale;
     vFlash = 0.0;
     gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
   }
@@ -1097,14 +1124,30 @@ export function createGpuPopupsMesh(layout: TransitWorldLayout, atlas: THREE.Tex
   const metas: number[] = [];
 
   for (const p of layout.packed) {
+    let lastGlobalGhDay = -999;
+    let lastGlobalBlinkDay = -999;
     for (const ev of p.feature.events) {
       if (ev.day < layout.startDay || ev.day > layout.endDay) continue;
-      // Never emit floating popups on already-docked stacks!
+      // Never emit floating popups on already-parked / docked cars!
       const pos = evaluateTrainWorldPos(p, ev.day, layout.startDay, layout.endDay);
-      if (!pos.visible) continue;
+      if (!pos.visible || pos.docked) continue;
+
+      let globalBurst = false;
+      if (
+        (ev.type === "github_issue" || ev.type === "github_comment") &&
+        ev.count >= 4 &&
+        ev.day - lastGlobalGhDay >= 28
+      ) {
+        globalBurst = true;
+        lastGlobalGhDay = ev.day;
+      } else if (ev.type === "blink_dev" && ev.count >= 3 && ev.day - lastGlobalBlinkDay >= 28) {
+        globalBurst = true;
+        lastGlobalBlinkDay = ev.day;
+      }
+
       origins.push(pos.x, Math.max(1.2, pos.y + 0.9), pos.z);
       const seed = ((p.feature.id * 31 + Math.round(ev.day * 7)) % 997) / 997;
-      metas.push(ev.day, EVENT_ICON_COL[ev.type], seed, p.index);
+      metas.push(ev.day, EVENT_ICON_COL[ev.type], globalBurst ? seed + 2.0 : seed, p.index);
     }
   }
 

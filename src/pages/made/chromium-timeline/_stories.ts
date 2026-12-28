@@ -60,8 +60,8 @@ export const BROADCAST_BEATS: readonly BroadcastBeat[] = [
     mstone: 146,
     dayOffsetHint: 11,
     featureId: 5202380930678784,
-    badge: "HOT",
-    headline: "Spiciest blink-dev debate: Cache Sharing (48 replies)",
+    badge: "M146",
+    headline: "Cache Sharing sparks 48 blink-dev replies",
   },
   {
     id: "m147-vt",
@@ -239,12 +239,6 @@ export const STORY_LENSES: readonly StoryLens[] = [
     blurb:
       "Deprecations & removals — including M153's Privacy Sandbox sunset (Protected Audience, Shared Storage, FencedFrame).",
     match: (f) => f.featureType === "deprecation",
-  },
-  {
-    id: "lens:debated",
-    label: "🔥 Spiciest Debates",
-    blurb: "The highest-heat blink-dev standards threads (14+ replies).",
-    match: (f) => f.counts.blinkDevReplies >= 14,
   },
   {
     id: "lens:marathons",

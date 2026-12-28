@@ -180,12 +180,6 @@ a:hover {
   margin: 0 2px;
 }
 
-.ct-zoom-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
 .ct-field,
 .ct-btn {
   height: 27px;
@@ -217,8 +211,7 @@ a:hover {
 }
 .ct-btn:focus-visible,
 .ct-field:focus-visible,
-.ct-pill:focus-visible,
-.ct-gear-btn:focus-visible {
+.ct-pill:focus-visible {
   outline: 2px solid var(--accent-blue);
   outline-offset: 1px;
 }
@@ -247,35 +240,140 @@ a:hover {
   font-size: 10.5px;
 }
 
-/* 3-Gear Racing Speed Shifter */
-.ct-gearbox {
-  display: inline-flex;
-  align-items: stretch;
-  border: 2px solid var(--border);
+/* 3-Speed H-Gate Car Gear Shift */
+.ct-gearshift {
+  position: relative;
+  display: inline-block;
+  width: 66px;
+  height: 36px;
+  flex-shrink: 0;
   box-shadow: 2px 2px 0 var(--shadow);
 }
-.ct-gear-btn {
-  height: 23px;
-  padding: 0 6px;
+.ct-shifter-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ct-shifter-knob {
+  transition: transform 0.14s cubic-bezier(0.25, 0.9, 0.35, 1.15);
+}
+.ct-gear-slot {
+  position: absolute;
   border: 0;
-  border-right: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--ink-muted);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
+  padding: 0;
+  margin: 0;
+  background: transparent;
   cursor: pointer;
 }
-.ct-gear-btn:last-child {
-  border-right: 0;
+.ct-gear-slot:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: -1px;
 }
-.ct-gear-btn:hover {
-  background: var(--bg-subtle);
+.ct-gear-1 {
+  left: 0;
+  top: 0;
+  width: 33px;
+  height: 18px;
+}
+.ct-gear-2 {
+  left: 0;
+  bottom: 0;
+  width: 33px;
+  height: 18px;
+}
+.ct-gear-3 {
+  right: 0;
+  top: 0;
+  width: 33px;
+  height: 22px;
+}
+
+/* Native <dialog> About Modal */
+.ct-about-dialog {
+  width: min(470px, calc(100vw - 20px));
+  max-height: min(84dvh, 620px);
+  margin: auto;
+  padding: 0;
   color: var(--ink-strong);
+  overflow: hidden;
 }
-.ct-gear-btn.active {
-  background: var(--accent-red);
-  color: #ffffff;
+.ct-about-dialog::backdrop {
+  background: rgba(10, 18, 34, 0.58);
+}
+.ct-about-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.ct-about-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px 10px;
+  border-bottom: 2px solid var(--border);
+  background: var(--bg-subtle);
+}
+.ct-about-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.ct-about-body {
+  padding: 12px 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.48;
+}
+.ct-about-body p {
+  margin: 0;
+}
+.ct-about-body a {
+  color: var(--accent-blue);
+  font-weight: 600;
+}
+.ct-about-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.ct-about-signals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  padding: 7px 9px;
+  background: var(--bg);
+  border: 1.5px solid var(--rule);
+}
+.ct-sig-chip {
+  padding: 1px 6px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--ink-strong);
+  font-weight: 700;
+}
+.ct-about-foot-note {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+.ct-about-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 2px solid var(--border);
+  background: var(--bg-subtle);
 }
 
 /* Explore Popover (Search, Story Lenses, Presets) */
@@ -353,8 +451,7 @@ a:hover {
   color: var(--ink-muted);
 }
 
-.ct-lens-grid,
-.ct-preset-grid {
+.ct-lens-grid {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
@@ -1073,17 +1170,132 @@ a:hover {
   .ct-broadcast {
     display: none;
   }
-  .ct-pwr-track {
-    display: none;
-  }
 }
 
 @media (max-width: 780px) {
   .ct-hide-sm,
-  .ct-footer-links {
-    display: none;
-  }
+  .ct-footer-links,
   .ct-hud {
     display: none;
+  }
+
+  .ct-top-hud-row {
+    top: max(6px, env(safe-area-inset-top));
+    left: 6px;
+    right: 6px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .ct-float-tl {
+    max-width: 100%;
+  }
+
+  .ct-tl-bar {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 4px 5px;
+  }
+
+  .ct-brand-text {
+    display: none;
+  }
+
+  .ct-tl-bar .ct-btn {
+    height: 26px;
+    padding: 0 6px;
+    font-size: 10.5px;
+  }
+
+  .ct-explore-popover {
+    width: calc(100vw - 12px);
+    max-height: 62dvh;
+    overflow-y: auto;
+  }
+
+  .ct-dino-hud {
+    max-width: calc(100vw - 12px);
+    white-space: normal;
+    flex-wrap: wrap;
+    justify-content: center;
+    font-size: 10px;
+    padding: 5px 8px;
+  }
+
+  .ct-dock {
+    bottom: max(6px, env(safe-area-inset-bottom));
+    width: calc(100vw - 12px);
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .ct-playback-row {
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+
+  .ct-gearshift {
+    width: 58px;
+    height: 32px;
+  }
+  .ct-gear-1,
+  .ct-gear-2 {
+    width: 29px;
+    height: 16px;
+  }
+  .ct-gear-3 {
+    width: 29px;
+    height: 20px;
+  }
+
+  .ct-playhead-readout {
+    min-width: 66px;
+    font-size: 10px;
+  }
+
+  .ct-legend-row {
+    overflow: visible;
+  }
+
+  .ct-legend-items {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px 8px;
+    overflow: visible;
+  }
+
+  .ct-pwr-item {
+    justify-content: space-between;
+    gap: 3px;
+    font-size: 9px;
+  }
+
+  .ct-pwr-lbl {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ct-pwr-track {
+    width: 18px;
+    height: 7px;
+    flex-shrink: 0;
+  }
+
+  .ct-pwr-val {
+    min-width: 16px;
+    text-align: right;
+  }
+
+  .ct-drawer {
+    top: auto;
+    left: 6px;
+    right: 6px;
+    bottom: calc(106px + env(safe-area-inset-bottom));
+    width: auto;
+    max-height: 52dvh;
   }
 }

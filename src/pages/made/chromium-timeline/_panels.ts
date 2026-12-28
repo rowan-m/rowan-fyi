@@ -10,7 +10,7 @@
  *  - Viral Feature-Named Dino Game Over Card
  */
 
-import { DATE_PRESETS, DAY_MS, STAGE_LINES, formatNiceDate, isSafeHttpUrl, loadLiveFeatureDetail } from "./_data";
+import { DAY_MS, STAGE_LINES, formatNiceDate, isSafeHttpUrl, loadLiveFeatureDetail } from "./_data";
 import type { DinoGameSnapshot } from "./_dino-game";
 import { OFFICIAL_DINO_SPRITE_URL } from "./_snes-assets";
 import { STORY_LENSES, computeFeatureVerdict, type BroadcastBeat, type VelocityComparison } from "./_stories";
@@ -81,6 +81,255 @@ function copyTextWithFlash(text: string, btn: HTMLButtonElement, doneLabel: stri
   } else {
     flash();
   }
+}
+
+/* ==================== 3-SPEED H-GATE CAR GEAR SHIFT WIDGET ==================== */
+
+interface GearShiftHandle {
+  root: HTMLElement;
+  setGear: (gearIdx: number) => void;
+}
+
+const GEAR_KNOB_POS: readonly [number, number][] = [
+  [17, 10], // 1st (top-left)
+  [17, 26], // 2nd (bottom-left)
+  [49, 10], // 3rd (top-right)
+];
+
+function createGearShiftWidget(onGearChange: (gearIdx: number) => void): GearShiftHandle {
+  const svg = svgEl("svg", {
+    class: "ct-shifter-svg",
+    viewBox: "0 0 66 36",
+    width: 66,
+    height: 36,
+    "aria-hidden": "true",
+  });
+
+  // Recessed metallic H-gate track connecting 1 (top-left), 2 (bottom-left), and 3 (top-right)
+  svg.append(
+    svgEl("rect", { x: 1, y: 1, width: 64, height: 34, fill: "#1b2230", stroke: "var(--border)", "stroke-width": 2 }),
+    svgEl("path", {
+      d: "M 17 10 V 26 M 17 18 H 49 M 49 10 V 18",
+      fill: "none",
+      stroke: "#090d16",
+      "stroke-width": 5,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+    }),
+    svgEl("path", {
+      d: "M 17 10 V 26 M 17 18 H 49 M 49 10 V 18",
+      fill: "none",
+      stroke: "#4b5a73",
+      "stroke-width": 1.4,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+    }),
+  );
+
+  // Subtle metallic gate gear numerals etched into the plate
+  const gateCoords: readonly [number, number, string][] = [
+    [7, 13, "1"],
+    [7, 29, "2"],
+    [59, 13, "3"],
+  ];
+  for (const [gx, gy, label] of gateCoords) {
+    const t = svgEl("text", {
+      x: gx,
+      y: gy,
+      "text-anchor": "middle",
+      fill: "#94a3b8",
+      "font-size": 8.5,
+      "font-weight": 700,
+      "font-family": "ui-monospace, monospace",
+    });
+    t.textContent = label;
+    svg.append(t);
+  }
+
+  // Glossy crimson shift knob that glides into the selected gate slot
+  const knobGroup = svgEl("g", { class: "ct-shifter-knob", transform: "translate(17 10)" });
+  knobGroup.append(
+    svgEl("circle", { cx: 0, cy: 1.5, r: 6.2, fill: "rgba(0,0,0,0.45)" }),
+    svgEl("circle", { cx: 0, cy: 0, r: 6.0, fill: "#dc2626", stroke: "#0b101d", "stroke-width": 1.4 }),
+    svgEl("circle", { cx: -1.8, cy: -1.8, r: 1.8, fill: "#fecaca" }),
+  );
+  svg.append(knobGroup);
+
+  const gearBadge = svgEl("text", {
+    x: 52,
+    y: 30,
+    "text-anchor": "middle",
+    fill: "#facc15",
+    "font-size": 8.5,
+    "font-weight": 700,
+    "font-family": "ui-monospace, monospace",
+  });
+  gearBadge.textContent = "1ST";
+  svg.append(gearBadge);
+
+  const labels = ["1st gear (slow)", "2nd gear (medium)", "3rd gear (fast)"] as const;
+  const shortTags = ["1ST", "2ND", "3RD"] as const;
+  const slotClasses = ["ct-gear-slot ct-gear-1", "ct-gear-slot ct-gear-2", "ct-gear-slot ct-gear-3"] as const;
+  const btns = labels.map((aria, idx) => {
+    const b = el("button", {
+      type: "button",
+      className: idx === 0 ? `${slotClasses[idx]} active` : slotClasses[idx],
+      "aria-label": aria,
+      "aria-pressed": idx === 0 ? "true" : "false",
+      title: `${aria} (key ${idx + 1})`,
+    });
+    b.addEventListener("click", () => onGearChange(idx));
+    return b;
+  });
+
+  const root = el("div", { className: "ct-gearshift", role: "group", "aria-label": "Playback speed gear shift" }, [
+    svg,
+    ...btns,
+  ]);
+
+  return {
+    root,
+    setGear(gearIdx) {
+      const clamped = Math.max(0, Math.min(2, gearIdx));
+      const [kx, ky] = GEAR_KNOB_POS[clamped];
+      knobGroup.setAttribute("transform", `translate(${kx} ${ky})`);
+      gearBadge.textContent = shortTags[clamped];
+      btns.forEach((b, i) => {
+        b.classList.toggle("active", i === clamped);
+        b.setAttribute("aria-pressed", i === clamped ? "true" : "false");
+      });
+    },
+  };
+}
+
+/* ==================== NATIVE <dialog> ABOUT MODAL (ROWAN'S VOICE + SHARE) ==================== */
+
+const ABOUT_SEEN_KEY = "chromium-timeline-about-seen";
+
+function markAboutSeen(): void {
+  try {
+    window.localStorage.setItem(ABOUT_SEEN_KEY, "1");
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+export function hasSeenAboutModal(): boolean {
+  try {
+    return window.localStorage.getItem(ABOUT_SEEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+async function triggerShareLink(btn: HTMLButtonElement): Promise<void> {
+  const shareUrl = window.location.href;
+  const shareTitle = "Chromium 2026 — The Year the Web Sped Up";
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title: shareTitle, url: shareUrl });
+      return;
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+    }
+  }
+  copyTextWithFlash(shareUrl, btn, "✓ Copied!");
+}
+
+function createAboutDialog(onFirstDismiss: () => void): {
+  dialog: HTMLDialogElement;
+  open: (isFirstLaunch: boolean) => void;
+  toggle: () => void;
+} {
+  let firstLaunchPending = false;
+
+  const closeX = el("button", { type: "button", className: CLS_BTN_XS, "aria-label": "Close about dialog" }, ["✕"]);
+  const primaryBtn = el("button", { type: "button", className: "ct-btn ct-btn-primary" }, ["▶ Start watching"]);
+  const shareBtn = el("button", { type: "button", className: CLS_BTN }, ["↗ Share"]);
+
+  const dialog = el(
+    "dialog",
+    { className: "ct-cartridge ct-about-dialog", closedby: "any", "aria-labelledby": "ct-about-title" },
+    [
+      el("div", { className: "ct-about-head" }, [
+        el("div", { style: "display:flex;align-items:center;gap:8px;" }, [
+          createOfficialDinoIcon(26),
+          el("h2", { id: "ct-about-title", className: "ct-about-title" }, ["Chromium 2026"]),
+        ]),
+        closeX,
+      ]),
+      el("div", { className: "ct-about-body" }, [
+        el("p", {}, ["A year of Chrome and Blink web platform development, turned into a 16-bit racing circuit."]),
+        el("p", {}, [
+          "Every car on the track is a real feature from ",
+          safeLink("ChromeStatus", "https://chromestatus.com/"),
+          ", changing lanes as intents, Origin Trials, and API Owner LGTMs land. When a feature ships, it stacks onto its Chrome milestone tower and parks alongside it. Hover or click any car, parked vehicle, tower, or banner to inspect the threads and specs behind it.",
+        ]),
+        el("ul", { className: "ct-about-list" }, [
+          el("li", {}, [
+            el("strong", {}, ["Shift gears (1, 2, 3)"]),
+            " in the bottom dock to speed up or slow down the year.",
+          ]),
+          el("li", {}, [
+            el("strong", {}, ["Action Cam (C)"]),
+            " follows the pack (or a selected feature) around the circuit.",
+          ]),
+          el("li", {}, [
+            el("strong", {}, ["Jump (↑)"]),
+            " starts the Chrome Dino mini-game over 2026's actual release towers, including the switch to two-week releases at M153.",
+          ]),
+        ]),
+        el("div", { className: "ct-about-signals" }, [
+          el("span", {}, ["On-track popups: "]),
+          el("span", { className: "ct-sig-chip" }, ["✓ LGTM"]),
+          el("span", { className: "ct-sig-chip" }, ["💬 blink-dev"]),
+          el("span", { className: "ct-sig-chip" }, ["⚙ GitHub"]),
+        ]),
+        el("p", { className: "ct-about-foot-note" }, [
+          "Built from public ChromeStatus, Chromium Dash, blink-dev, and GitHub data. Code on ",
+          safeLink("GitHub", "https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/chromium-timeline"),
+          ".",
+        ]),
+      ]),
+      el("div", { className: "ct-about-actions" }, [primaryBtn, shareBtn]),
+    ],
+  );
+
+  const dismiss = () => {
+    markAboutSeen();
+    if (dialog.open) dialog.close();
+  };
+
+  closeX.addEventListener("click", dismiss);
+  primaryBtn.addEventListener("click", dismiss);
+  shareBtn.addEventListener("click", () => {
+    void triggerShareLink(shareBtn);
+  });
+  dialog.addEventListener("close", () => {
+    markAboutSeen();
+    if (firstLaunchPending) {
+      firstLaunchPending = false;
+      onFirstDismiss();
+    }
+  });
+
+  const open = (isFirstLaunch: boolean) => {
+    firstLaunchPending = isFirstLaunch;
+    primaryBtn.textContent = isFirstLaunch ? "▶ Start watching" : "Close";
+    if (!dialog.open) {
+      if (typeof dialog.showModal === "function") dialog.showModal();
+      else dialog.setAttribute("open", "");
+    }
+  };
+
+  return {
+    dialog,
+    open,
+    toggle() {
+      if (dialog.open) dismiss();
+      else open(false);
+    },
+  };
 }
 
 /* ==================== SNES RACING DIAL GAUGE (DOM-SAFE INLINE SVG) ==================== */
@@ -391,8 +640,9 @@ export interface TransitShellCallbacks {
   onClearSelection: () => void;
   onThemeToggle: (isNight: boolean) => void;
   onViewModeToggle: (flat: boolean) => void;
-  onZoomFactor: (factor: number) => void;
+  onActionCamToggle: (active: boolean) => void;
   onCameraReset: () => void;
+  onAboutFirstDismiss: () => void;
   onStartDinoGame: () => void;
   onDinoRetry: () => void;
   onDinoExit: () => void;
@@ -405,6 +655,8 @@ export interface TransitShellHandle {
   scrubber: HTMLInputElement;
   playheadReadout: HTMLElement;
   setActiveGear: (gearIdx: number) => void;
+  setActionCamActive: (active: boolean) => void;
+  openAbout: (isFirstLaunch?: boolean) => void;
   setHudStats: (
     shipped: number,
     totalShippedInRange: number,
@@ -513,24 +765,6 @@ function buildExplorePopover(
     }),
   );
 
-  const presetRow = el(
-    "div",
-    { className: "ct-preset-grid" },
-    DATE_PRESETS.map((p) => {
-      const isInit = p.start === initialState.start && p.end === initialState.end;
-      const b = el("button", { type: "button", className: isInit ? "ct-pill active" : "ct-pill" }, [p.label]);
-      b.dataset.presetId = p.id;
-      b.addEventListener("click", () => {
-        startEl.value = p.start;
-        endEl.value = p.end;
-        for (const child of presetRow.children) child.classList.remove("active");
-        b.classList.add("active");
-        cb.onRangeChange(p.start, p.end);
-      });
-      return b;
-    }),
-  );
-
   const startEl = el("input", {
     type: "date",
     id: "ct-start",
@@ -547,13 +781,20 @@ function buildExplorePopover(
     max: "2026-12-31",
     "aria-label": "End date",
   });
+  const resetDatesBtn = el("button", { type: "button", className: CLS_BTN_XS, title: "Reset to full 2026 year" }, [
+    "2026",
+  ]);
   const emitCustomRange = () => {
     if (!startEl.value || !endEl.value || startEl.value >= endEl.value) return;
-    for (const child of presetRow.children) child.classList.remove("active");
     cb.onRangeChange(startEl.value, endEl.value);
   };
   startEl.addEventListener("change", emitCustomRange);
   endEl.addEventListener("change", emitCustomRange);
+  resetDatesBtn.addEventListener("click", () => {
+    startEl.value = data.defaultRange.start;
+    endEl.value = data.defaultRange.end;
+    cb.onRangeChange(data.defaultRange.start, data.defaultRange.end);
+  });
 
   const catEl = el("select", { className: "ct-field", id: "ct-category", "aria-label": "Filter by Blink area" }, [
     el("option", { value: "all" }, ["All Blink areas"]),
@@ -584,13 +825,16 @@ function buildExplorePopover(
   const popover = el("div", { className: "ct-explore-popover", role: "dialog", "aria-label": "Explore & filter" }, [
     el("div", { className: "ct-search-wrap" }, [searchInput, searchResults]),
     el("div", {}, [el("h3", { className: CLS_SECTION_LABEL }, ["Story Lenses"]), lensRow, lensBlurb]),
-    el("div", {}, [el("h3", { className: CLS_SECTION_LABEL }, ["Time Window"]), presetRow]),
-    el("details", { className: "ct-details" }, [
-      el("summary", { className: "ct-details-summary" }, ["Custom dates & Blink areas"]),
-      el("div", { style: "display:flex;flex-direction:column;gap:6px;padding-top:6px;" }, [
-        el("div", { className: "ct-date-pair" }, [startEl, el("span", {}, ["→"]), endEl]),
-        catEl,
+    el("div", {}, [
+      el("h3", { className: CLS_SECTION_LABEL }, ["Date Range"]),
+      el("div", { style: "display:flex;align-items:center;gap:6px;" }, [
+        el("div", { className: "ct-date-pair", style: "flex:1;" }, [startEl, el("span", {}, ["→"]), endEl]),
+        resetDatesBtn,
       ]),
+    ]),
+    el("details", { className: "ct-details" }, [
+      el("summary", { className: "ct-details-summary" }, ["Filter by Blink area"]),
+      el("div", { style: "padding-top:6px;" }, [catEl]),
     ]),
   ]);
 
@@ -616,12 +860,23 @@ export function createTransitShell(
   /* ---- 1. TOP-LEFT FLOATING CARTRIDGE ---- */
   const brandBtn = el("a", { className: "ct-brand", href: "/made/chromium-timeline/" }, [
     createOfficialDinoIcon(22),
-    el("span", {}, ["CHROMIUM 2026"]),
+    el("span", { className: "ct-brand-text" }, ["CHROMIUM 2026"]),
   ]);
   const playDinoBtn = el(
     "button",
     { type: "button", className: "ct-btn ct-btn-dino", id: "ct-dino-btn", title: "Jump 2026 Chrome releases (↑)" },
     ["🦖 Jump"],
+  );
+  const actionCamBtn = el(
+    "button",
+    {
+      type: "button",
+      className: CLS_BTN,
+      id: "ct-action-btn",
+      "aria-pressed": "false",
+      title: "Toggle Action Cam following the cars (C)",
+    },
+    ["🎥 Cam"],
   );
   const exploreBtn = el(
     "button",
@@ -638,9 +893,12 @@ export function createTransitShell(
     { type: "button", className: CLS_BTN, id: "ct-theme-btn", title: "Toggle Dark World Night Mode" },
     ["☾"],
   );
-  const zoomOutBtn = el("button", { type: "button", className: CLS_BTN, "aria-label": "Zoom out" }, ["−"]);
-  const zoomInBtn = el("button", { type: "button", className: CLS_BTN, "aria-label": "Zoom in" }, ["+"]);
-  const zoomResetBtn = el("button", { type: "button", className: CLS_BTN, title: "Reset camera" }, ["⌖"]);
+  const resetCamBtn = el("button", { type: "button", className: CLS_BTN, title: "Reset camera view" }, ["⌖"]);
+  const aboutBtn = el(
+    "button",
+    { type: "button", className: CLS_BTN, id: "ct-about-btn", title: "About Chromium 2026" },
+    ["?"],
+  );
 
   let popoverOpen = false;
   const setPopoverOpen = (open: boolean) => {
@@ -650,17 +908,19 @@ export function createTransitShell(
     exploreBtn.setAttribute("aria-expanded", String(open));
   };
   const explore = buildExplorePopover(data, initialState, cb, () => setPopoverOpen(false));
+  const about = createAboutDialog(() => cb.onAboutFirstDismiss());
 
   const floatTL = el("div", { className: "ct-float-tl" }, [
     el("div", { className: "ct-cartridge ct-tl-bar" }, [
       brandBtn,
       playDinoBtn,
+      actionCamBtn,
       exploreBtn,
-      el("span", { className: "ct-sep" }),
+      el("span", { className: "ct-sep ct-hide-sm" }),
       viewBtn,
       themeBtn,
-      el("span", { className: "ct-sep ct-hide-sm" }),
-      el("span", { className: "ct-zoom-group ct-hide-sm" }, [zoomOutBtn, zoomInBtn, zoomResetBtn]),
+      resetCamBtn,
+      aboutBtn,
     ]),
     explore.popover,
   ]);
@@ -724,22 +984,8 @@ export function createTransitShell(
     ["↺"],
   );
 
-  // 3-Gear Racing Gearbox (1ST = 0.25x equiv, 2ND = 0.5x equiv, 3RD = 1x equiv)
-  const gearLabels = ["1ST", "2ND", "3RD"] as const;
-  const gearBtns = gearLabels.map((lbl, idx) => {
-    const b = el(
-      "button",
-      {
-        type: "button",
-        className: idx === 0 ? "ct-gear-btn active" : "ct-gear-btn",
-        title: `Shift to ${lbl} gear (key ${idx + 1})`,
-      },
-      [lbl],
-    );
-    b.addEventListener("click", () => cb.onGearChange(idx));
-    return b;
-  });
-  const gearBox = el("div", { className: "ct-gearbox", role: "group", "aria-label": "Playback speed gear" }, gearBtns);
+  // 3-Speed H-Gate Car Gear Shift (1st = 0.25x equiv, 2nd = 0.5x equiv, 3rd = 1x equiv)
+  const gearShift = createGearShiftWidget((idx) => cb.onGearChange(idx));
 
   const seismoCanvas = el("canvas", { className: "ct-seismo", "aria-hidden": "true" });
   const scrubber = el("input", {
@@ -771,8 +1017,8 @@ export function createTransitShell(
       stageGaugeEls.set(k, { item, val: cntEl, fill: fillEl });
       return item;
     }),
-    el("span", { className: "ct-legend-sep" }, ["|"]),
-    el("span", { className: "ct-legend-item", title: "Brick colors on Milestone towers" }, [
+    el("span", { className: "ct-legend-sep ct-hide-sm" }, ["|"]),
+    el("span", { className: "ct-legend-item ct-hide-sm", title: "Brick colors on Milestone towers" }, [
       el("span", { className: "ct-brick-swatch", style: "background:#15803d;" }),
       "New",
       el("span", { className: "ct-brick-swatch", style: "background:#0284c7;margin-left:3px;" }),
@@ -790,7 +1036,7 @@ export function createTransitShell(
   ]);
 
   const dock = el("footer", { className: "ct-cartridge ct-dock" }, [
-    el("div", { className: "ct-playback-row" }, [playBtn, gearBox, restartBtn, scrubberWrap, playheadReadout]),
+    el("div", { className: "ct-playback-row" }, [playBtn, gearShift.root, restartBtn, scrubberWrap, playheadReadout]),
     el("div", { className: "ct-legend-row" }, [el("div", { className: "ct-legend-items" }, legendItems), footerLinks]),
   ]);
 
@@ -800,7 +1046,7 @@ export function createTransitShell(
     hudBox,
   ]);
 
-  document.body.append(topHudRow, gameOverCard, drawer, tooltip, dock);
+  document.body.append(topHudRow, gameOverCard, drawer, tooltip, dock, about.dialog);
 
   /* ---- WIRING ---- */
   playDinoBtn.addEventListener("click", () => {
@@ -839,9 +1085,22 @@ export function createTransitShell(
     cb.onThemeToggle(isNight);
   });
 
-  zoomInBtn.addEventListener("click", () => cb.onZoomFactor(0.76));
-  zoomOutBtn.addEventListener("click", () => cb.onZoomFactor(1.3));
-  zoomResetBtn.addEventListener("click", () => cb.onCameraReset());
+  let actionCamOn = false;
+  const setActionCamActive = (active: boolean) => {
+    actionCamOn = active;
+    actionCamBtn.classList.toggle("active", active);
+    actionCamBtn.setAttribute("aria-pressed", active ? "true" : "false");
+  };
+  actionCamBtn.addEventListener("click", () => {
+    setPopoverOpen(false);
+    setActionCamActive(!actionCamOn);
+    cb.onActionCamToggle(actionCamOn);
+  });
+  resetCamBtn.addEventListener("click", () => cb.onCameraReset());
+  aboutBtn.addEventListener("click", () => {
+    setPopoverOpen(false);
+    about.toggle();
+  });
 
   let sfxMuted = false;
   dinoMuteBtn.addEventListener("click", () => {
@@ -1136,7 +1395,7 @@ export function createTransitShell(
     paceDial.set(snap.turboActive ? 0.92 : 0.62, snap.turboActive ? "2W ⚡" : "4W", "PACE", snap.turboActive);
 
     if (justHitTurbo) {
-      lastClearedBanner = "⚡ M153 2-WEEK TURBO! (+20% SPEED · TAP FOR SHORT-HOPS)";
+      lastClearedBanner = "⚡ M153 2-WEEK CADENCE! (+150 PTS · TAP FOR SHORT-HOPS)";
       dinoStatusText.textContent = lastClearedBanner;
     } else if (snap.clearedMstone) {
       const pts = snap.turboActive ? 150 : 100;
@@ -1165,7 +1424,11 @@ export function createTransitShell(
     scrubber,
     playheadReadout,
     setActiveGear(gearIdx) {
-      gearBtns.forEach((b, i) => b.classList.toggle("active", i === gearIdx));
+      gearShift.setGear(gearIdx);
+    },
+    setActionCamActive,
+    openAbout(isFirstLaunch = false) {
+      about.open(isFirstLaunch);
     },
     setHudStats(
       shipped,

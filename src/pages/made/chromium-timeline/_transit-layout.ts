@@ -33,6 +33,8 @@ export const LANE_SPREAD_Z = 1.02;
 /** Features starting within the window wait along the northern pit-lane shoulder before merging onto the circuit! */
 export const PIT_WAIT_DAYS = 24.0;
 export const PIT_MERGE_DAYS = 3.2;
+/** Shipped features pull off into a tidy winner's paddock beside their Milestone tower over 3.2 days! */
+export const PARK_DRIVE_DAYS = 3.2;
 
 /** Dino trails 14 days behind the active frontier so every Milestone feature pile finishes stacking before Dino leaps it. */
 export const DINO_LAG_DAYS = 14.0;
@@ -257,6 +259,9 @@ export interface PackedFeatureLayout {
   stageIds: [number, number, number, number, number, number];
   /** Exact day vehicle hands off to its 3D StackedBrickSpec (zero gap!) or -1e9 if unshipped. */
   shipHandoffDay: number;
+  /** Parking bay world coordinates beside the shipping Milestone tower (mirroring the north staging shoulder). */
+  parkX: number;
+  parkZ: number;
   /** Latest active calendar day inside slice + 26d grace; open-ended dormant cars settle cleanly here instead of piling up at Dec! */
   activeEndDay: number;
   laneJitter: number;
@@ -366,11 +371,15 @@ export function evaluateTrainWorldPos(
 
   if (p.shipHandoffDay > -1e8 && playheadDay >= p.shipHandoffDay) {
     const stPt = coursePoint(dayToU(Math.max(startDay, p.shipHandoffDay), startDay, endDay), STAGE_Z.shipped);
+    const parkFrac = smoothstep(p.shipHandoffDay, p.shipHandoffDay + PARK_DRIVE_DAYS, playheadDay);
+    const px = stPt.x + (p.parkX - stPt.x) * parkFrac;
+    const pz = stPt.z + (p.parkZ - stPt.z) * parkFrac;
+    const hopY = 0.36 + Math.sin(parkFrac * Math.PI) * 0.65;
     return {
-      visible: false,
-      x: stPt.x,
-      y: p.pileHeight,
-      z: stPt.z,
+      visible: true,
+      x: px,
+      y: hopY,
+      z: pz,
       stageIdx: 5,
       airborne: false,
       docked: true,
@@ -515,8 +524,19 @@ function buildMilestoneBricks(
       const launchDay = st.milestone.stableDay + rank * BRICK_STAGGER_DAYS;
       const landDay = launchDay + SHIP_SURGE_DAYS;
 
-      // Exact zero-gap handoff: vehicle stays visible until its brick launches!
+      // Exact zero-gap handoff: brick launches and car pulls into its winner's paddock bay beside the Milestone!
       p.shipHandoffDay = launchDay;
+      const parkCols = st.shippedFeatures.length > 20 ? 6 : 4;
+      const pCol = rank % parkCols;
+      const pRow = Math.floor(rank / parkCols);
+      // Keep parking bays clear of the Great River crossing between M148 and M149
+      let riverBias = 0;
+      if (st.u < RIVER_CROSS_U && RIVER_CROSS_U - st.u < 0.14) riverBias = -3.8;
+      else if (st.u > RIVER_CROSS_U && st.u - RIVER_CROSS_U < 0.14) riverBias = 3.2;
+      const parkT = (pCol - (parkCols - 1) * 0.5) * 1.55 + riverBias;
+      const parkN = 4.6 + pRow * 1.38;
+      p.parkX = st.x + st.tx * parkT + st.nx * parkN;
+      p.parkZ = st.z + st.tz * parkT + st.nz * parkN;
 
       const localT = (col - 0.5) * (BRICK_W + 0.14) + jitterT;
       const localN = (row - 0.5) * (BRICK_D + 0.14) + jitterN;
@@ -622,9 +642,12 @@ function computeDailyMovesPerWeek(
   return { dailyMovesPerWeek, peakMovesPerWeek };
 }
 
-export function buildTransitWorldLayout(slice: DatasetSlice): TransitWorldLayout {
-  const { baseMs, startDay, endDay, milestones, features } = slice;
-
+function buildMilestoneStations(
+  milestones: readonly Milestone[],
+  features: readonly Feature[],
+  startDay: number,
+  endDay: number,
+): { stations: MilestoneStation[]; stationByMstone: Map<number, MilestoneStation> } {
   const byMstone = new Map<number, Feature[]>();
   for (const f of features) {
     if (f.shippedMilestone && f.shippedDay !== null && f.shippedDay >= startDay && f.shippedDay <= endDay) {
@@ -663,6 +686,12 @@ export function buildTransitWorldLayout(slice: DatasetSlice): TransitWorldLayout
     stations.push(st);
     stationByMstone.set(m.mstone, st);
   }
+  return { stations, stationByMstone };
+}
+
+export function buildTransitWorldLayout(slice: DatasetSlice): TransitWorldLayout {
+  const { baseMs, startDay, endDay, milestones, features } = slice;
+  const { stations, stationByMstone } = buildMilestoneStations(milestones, features, startDay, endDay);
 
   const packed: PackedFeatureLayout[] = [];
   const packedByFid = new Map<number, PackedFeatureLayout>();
@@ -689,6 +718,8 @@ export function buildTransitWorldLayout(slice: DatasetSlice): TransitWorldLayout
       times,
       stageIds,
       shipHandoffDay,
+      parkX: st ? st.x + st.nx * 4.8 : 0,
+      parkZ: st ? st.z + st.nz * 4.8 : 0,
       activeEndDay,
       laneJitter: computeLaneJitter(f.id),
       microLagDays: computePaceExp(f.id),

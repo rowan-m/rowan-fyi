@@ -131,24 +131,33 @@ function isWebGLAvailable(): boolean {
   }
 }
 
+function computeCameraFov(aspect: number): number {
+  return aspect < 0.85 ? 44 : 30;
+}
+
 function computeIdealCamera(
   flat: boolean,
   aspect: number,
   drawerOpen = false,
 ): { pos: [number, number, number]; target: [number, number, number] } {
-  const halfFovRad = THREE.MathUtils.degToRad(15);
+  const fovDeg = computeCameraFov(aspect);
+  const halfFovRad = THREE.MathUtils.degToRad(fovDeg * 0.5);
   const tanHalfY = Math.tan(halfFovRad);
-  const tanHalfX = tanHalfY * Math.max(0.85, aspect);
-  const distW = 132 / tanHalfX;
+  const safeAspect = Math.max(0.42, aspect);
+  const tanHalfX = tanHalfY * safeAspect;
+  const isPortrait = aspect < 0.85;
+  const distW = (isPortrait ? 130 : 132) / tanHalfX;
   const distH = (flat ? 66 : 58) / tanHalfY;
-  const dist = Math.max(distW, distH, 264);
-  // Nudge target right when Quest Card sits on the right so M155-M159 frame completely unobstructed!
-  const targetX = drawerOpen ? 22 : -3;
-  const target: [number, number, number] = [targetX, 0, 2];
+  const dist = Math.max(distW, distH, isPortrait ? 320 : 264);
+  // Nudge target right when Quest Card sits on the right on desktop; keep centered on mobile!
+  const targetX = drawerOpen && !isPortrait ? 22 : -3;
+  const target: [number, number, number] = [targetX, 0, isPortrait ? 6 : 2];
   if (flat) {
     return { pos: [targetX, dist * 1.02, 2.5], target };
   }
-  return { pos: [targetX, dist * 0.56, 2 + dist * 0.8], target };
+  const heightMult = isPortrait ? 0.68 : 0.56;
+  const zMult = isPortrait ? 0.72 : 0.8;
+  return { pos: [targetX, dist * heightMult, target[2] + dist * zMult], target };
 }
 
 function drawPlateCanvas(
@@ -411,6 +420,8 @@ export class VoxelTransitScene {
   private layout: TransitWorldLayout | null = null;
   private isNight = false;
   private flatMode = false;
+  private actionCamActive = false;
+  private onActionCamAutoExit: (() => void) | null = null;
   private dinoGameActive = false;
   private drawerOpen = false;
   private spotlightFeatureId: number | null = null;
@@ -468,7 +479,7 @@ export class VoxelTransitScene {
 
     const aspect = w / h;
     const ideal = computeIdealCamera(false, aspect);
-    this.camera = new THREE.PerspectiveCamera(30, aspect, 1, 1600);
+    this.camera = new THREE.PerspectiveCamera(computeCameraFov(aspect), aspect, 1, 2400);
     this.camera.position.set(...ideal.pos);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -477,7 +488,7 @@ export class VoxelTransitScene {
     this.controls.screenSpacePanning = true;
     this.controls.maxPolarAngle = Math.PI * 0.43;
     this.controls.minDistance = 32;
-    this.controls.maxDistance = 470;
+    this.controls.maxDistance = 950;
     this.controls.target.set(...ideal.target);
     this.controls.mouseButtons = {
       LEFT: THREE.MOUSE.PAN,
@@ -486,6 +497,10 @@ export class VoxelTransitScene {
     };
     this.controls.addEventListener("start", () => {
       this.camLerpActive = false;
+      if (this.actionCamActive) {
+        this.actionCamActive = false;
+        this.onActionCamAutoExit?.();
+      }
     });
     this.controls.addEventListener("change", () => {
       this.dirty = true;
@@ -622,8 +637,8 @@ export class VoxelTransitScene {
     floor.renderOrder = 0;
     this.mode7Group.add(floor);
 
-    // Wide outer deep-ocean apron below y=0 so panning or orbiting never exposes empty gaps!
-    const apronGeom = new THREE.CircleGeometry(720, 64);
+    // Wide outer deep-ocean apron below y=0 so panning, orbiting, or portrait mobile zoom never exposes gaps!
+    const apronGeom = new THREE.CircleGeometry(1100, 64);
     apronGeom.rotateX(-Math.PI * 0.5);
     const apronMat = new THREE.MeshBasicMaterial({ color: pal.bg, fog: false });
     const apron = new THREE.Mesh(apronGeom, apronMat);
@@ -641,6 +656,15 @@ export class VoxelTransitScene {
     skyRing.position.set(MODE7_ORIGIN_X, 31, MODE7_ORIGIN_Z);
     skyRing.renderOrder = 0;
     this.horizonGroup.add(skyRing);
+
+    // Seamless upper zenith sky band stacked flush atop skyRing so tall portrait mobile screens stay solid sky!
+    const skyCapGeom = new THREE.CylinderGeometry(skyRx, skyRx, 340, 72, 1, true);
+    const skyCapMat = new THREE.MeshBasicMaterial({ color: pal.skyTop, side: THREE.BackSide, fog: false });
+    const skyCap = new THREE.Mesh(skyCapGeom, skyCapMat);
+    skyCap.scale.set(1, 1, skyRz / skyRx);
+    skyCap.position.set(MODE7_ORIGIN_X, 66 + 170, MODE7_ORIGIN_Z);
+    skyCap.renderOrder = 0;
+    this.horizonGroup.add(skyCap);
 
     // Inner BackSide 360-degree drifting pixel-cloud cylinder (automatically culls camera-side hemisphere!)
     const cloudRx = skyRx - 8;
@@ -661,7 +685,7 @@ export class VoxelTransitScene {
     this.horizonGroup.add(cloudRing);
 
     // Matching upper sky zenith dome so tilting upward or rotating 360 degrees stays continuous sky!
-    const domeGeom = new THREE.SphereGeometry(620, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.52);
+    const domeGeom = new THREE.SphereGeometry(980, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.52);
     const domeMat = new THREE.MeshBasicMaterial({ color: pal.skyTop, side: THREE.BackSide, fog: false });
     const skyDome = new THREE.Mesh(domeGeom, domeMat);
     skyDome.position.set(MODE7_ORIGIN_X, -4, MODE7_ORIGIN_Z);
@@ -1004,6 +1028,10 @@ export class VoxelTransitScene {
 
   setViewMode(flat: boolean, instant = false): void {
     this.flatMode = flat;
+    if (flat && this.actionCamActive) {
+      this.actionCamActive = false;
+      this.onActionCamAutoExit?.();
+    }
     this.horizonGroup.visible = !flat || this.dinoGameActive;
     if (this.dinoGameActive) return;
     const ideal = computeIdealCamera(flat, this.camera.aspect, this.drawerOpen);
@@ -1020,8 +1048,25 @@ export class VoxelTransitScene {
     this.dirty = true;
   }
 
+  setActionCam(active: boolean, onAutoExit?: () => void): void {
+    if (onAutoExit) this.onActionCamAutoExit = onAutoExit;
+    this.actionCamActive = active;
+    if (active) {
+      this.flatMode = false;
+      this.horizonGroup.visible = true;
+      this.camLerpActive = true;
+    } else if (!this.dinoGameActive) {
+      this.setViewMode(this.flatMode);
+    }
+    this.dirty = true;
+  }
+
   setDinoGameMode(active: boolean): void {
     this.dinoGameActive = active;
+    if (active && this.actionCamActive) {
+      this.actionCamActive = false;
+      this.onActionCamAutoExit?.();
+    }
     this.horizonGroup.visible = active || !this.flatMode;
     this.playheadBeam.visible = !active;
     if (this.stacksHandle) {
@@ -1043,17 +1088,11 @@ export class VoxelTransitScene {
 
   resetCamera(): void {
     if (this.dinoGameActive) return;
+    if (this.actionCamActive) {
+      this.actionCamActive = false;
+      this.onActionCamAutoExit?.();
+    }
     this.setViewMode(this.flatMode);
-  }
-
-  zoomBy(factor: number): void {
-    const offset = this.camera.position.clone().sub(this.controls.target);
-    const len = offset.length();
-    const nextLen = Math.max(32, Math.min(470, len * factor));
-    offset.setLength(nextLen);
-    this.camera.position.copy(this.controls.target).add(offset);
-    this.camLerpActive = false;
-    this.dirty = true;
   }
 
   /** Keeps ocean shimmer, river flow, waterfall, clouds, sailboat, weather, breeze & spotlight cursor alive even when paused! */
@@ -1070,6 +1109,9 @@ export class VoxelTransitScene {
     if (this.weatherHandle) this.weatherHandle.uniforms.uTime.value = elapsedSec;
     if (this.spotlightRibbon) this.spotlightRibbon.uniforms.uTime.value = elapsedSec;
     this.updateSpotlightCursor(elapsedSec);
+    if (this.actionCamActive && !this.dinoGameActive) {
+      this.updateActionCamTarget(elapsedSec, this.playheadDay);
+    }
 
     if (this.cloudRingMesh) {
       this.cloudRingTex.offset.x = (this.cloudRingTex.offset.x + dt * 0.006) % 1;
@@ -1081,6 +1123,59 @@ export class VoxelTransitScene {
     }
 
     this.dirty = true;
+  }
+
+  private updateActionCamTarget(elapsedSec: number, playheadDay: number): void {
+    if (!this.layout) return;
+    const clampedDay = Math.max(this.layout.startDay, Math.min(this.layout.endDay, playheadDay));
+    const u = dayToU(clampedDay, this.layout.startDay, this.layout.endDay);
+    const fr = courseFrame(u);
+
+    // If a specific feature is spotlighted, lock right onto that car for a driver-follow cam!
+    let anchorX = fr.x;
+    let anchorY = 1.6;
+    let anchorZ = fr.z;
+    if (this.spotlightFeatureId !== null) {
+      const packed = this.layout.packedByFid.get(this.spotlightFeatureId);
+      if (packed) {
+        const pos = evaluateTrainWorldPos(packed, clampedDay, this.layout.startDay, this.layout.endDay);
+        if (pos.visible) {
+          anchorX = pos.x;
+          anchorY = Math.max(1.2, pos.y);
+          anchorZ = pos.z;
+        }
+      }
+    }
+
+    // Cycle smoothly between 4 broadcast race-cam angles every ~8s so the camera feels alive and cinematic!
+    const shotIdx = Math.floor(elapsedSec / 8.5) % 4;
+    const sway = Math.sin(elapsedSec * 0.45) * 4.5;
+    if (shotIdx === 0) {
+      // 1. Low Chase Cam riding right behind the peloton looking down the circuit
+      this.targetCamPos.set(
+        anchorX - fr.tx * 42 + fr.nx * (6 + sway * 0.6),
+        22,
+        anchorZ - fr.tz * 42 + fr.nz * (6 + sway * 0.6),
+      );
+      this.targetLookAt.set(anchorX + fr.tx * 14, anchorY + 1.4, anchorZ + fr.tz * 14);
+    } else if (shotIdx === 1) {
+      // 2. Sunny Southern Heli Tracking Sweep framing cars, Milestone stacks, and mountain horizon
+      this.targetCamPos.set(anchorX - fr.tx * 12 + fr.nx * 54 + sway, 28, anchorZ - fr.tz * 12 + fr.nz * 54);
+      this.targetLookAt.set(anchorX + fr.tx * 6, anchorY + 1.8, anchorZ + fr.tz * 6);
+    } else if (shotIdx === 2) {
+      // 3. Ahead-of-the-pack Apex Cam watching the peloton & trails charge toward the lens
+      this.targetCamPos.set(
+        anchorX + fr.tx * 44 + fr.nx * (22 + sway * 0.5),
+        23,
+        anchorZ + fr.tz * 44 + fr.nz * (22 + sway * 0.5),
+      );
+      this.targetLookAt.set(anchorX - fr.tx * 6, anchorY + 1.6, anchorZ - fr.tz * 6);
+    } else {
+      // 4. Elevated Broadcast Crane showcasing the weave of permanent trails & parked cars
+      this.targetCamPos.set(anchorX - fr.tx * 28 + fr.nx * 44, 42, anchorZ - fr.tz * 28 + fr.nz * 44);
+      this.targetLookAt.set(anchorX + fr.tx * 10, anchorY + 1.0, anchorZ + fr.tz * 10);
+    }
+    this.camLerpActive = true;
   }
 
   private computeAmbientDinoU(playheadDay: number): number {
@@ -1163,6 +1258,8 @@ export class VoxelTransitScene {
         this.targetCamPos.set(aheadX - dinoPt.frame.tx * 3, 27, aheadZ + 52);
         this.targetLookAt.set(aheadX + dinoPt.frame.tx * 5, 3.6, aheadZ - 4);
         this.camLerpActive = true;
+      } else if (this.actionCamActive) {
+        this.updateActionCamTarget(elapsedSec, playheadDay);
       }
     }
 
@@ -1217,10 +1314,17 @@ export class VoxelTransitScene {
 
   resize(width: number, height: number): void {
     if (width < 10 || height < 10) return;
-    this.camera.aspect = width / height;
+    const aspect = width / height;
+    const prevPortrait = this.camera.aspect < 0.85;
+    const nextPortrait = aspect < 0.85;
+    this.camera.aspect = aspect;
+    this.camera.fov = computeCameraFov(aspect);
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(width, height);
+    if (!this.dinoGameActive && !this.actionCamActive && prevPortrait !== nextPortrait) {
+      this.setViewMode(this.flatMode, true);
+    }
     this.dirty = true;
   }
 
@@ -1228,12 +1332,14 @@ export class VoxelTransitScene {
     if (this.contextLost) return;
 
     if (this.camLerpActive) {
-      // Frame-rate independent exponential smoothing (consistent at 60Hz, 120Hz, 144Hz!)
-      const k = this.dinoGameActive ? 10.5 : 8.5;
+      // Frame-rate independent exponential smoothing (cinematic ease for Action Cam, snappy for Dino & views!)
+      let k = 8.5;
+      if (this.dinoGameActive) k = 10.5;
+      else if (this.actionCamActive) k = 3.2;
       const alpha = 1 - Math.exp(-k * Math.min(0.08, Math.max(0.001, dt)));
       this.camera.position.lerp(this.targetCamPos, alpha);
       this.controls.target.lerp(this.targetLookAt, alpha);
-      if (!this.dinoGameActive && this.camera.position.distanceTo(this.targetCamPos) < 0.25) {
+      if (!this.dinoGameActive && !this.actionCamActive && this.camera.position.distanceTo(this.targetCamPos) < 0.25) {
         this.camera.position.copy(this.targetCamPos);
         this.controls.target.copy(this.targetLookAt);
         this.camLerpActive = false;

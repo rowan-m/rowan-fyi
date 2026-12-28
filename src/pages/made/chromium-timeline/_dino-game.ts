@@ -37,13 +37,12 @@ export interface DinoGameSnapshot {
 }
 
 const STORAGE_KEY = "chromium-transit-dino-hi";
-// High-clearance arcade arc: peakY = 51^2 / (2*158) = 8.23u (clears 32-feature M144/M145 towers by >3u visually & physically!),
-// full hang = 0.646s (~11.6d normal / ~13.9d M153 Turbo) + crisp short-hop via releaseJump()!
+// Constant true world-space ground speed along the Shipped lane (eliminates curve speed distortion!).
+// peakY = 51^2 / (2*158) = 8.23u, hang = 0.646s -> steady ~8.7u horizontal arc on straights AND inside curves!
 const GRAVITY = 158;
 const JUMP_VELOCITY = 51.0;
 const FAST_FALL_GRAVITY = 310;
-const BASE_SPEED_DAYS_PER_SEC = 18.0;
-const TURBO_MULT = 1.2;
+const WORLD_SPEED_UNITS_PER_SEC = 13.5;
 
 function readHighScore(): number {
   try {
@@ -212,9 +211,15 @@ export class DinoBarGame {
     }
     this.turboActive = inTurbo;
 
-    const lapSpeed = 1 + (this.lap - 1) * 0.14;
-    const speedDays = BASE_SPEED_DAYS_PER_SEC * lapSpeed * (inTurbo ? TURBO_MULT : 1);
-    let nextDay = playheadDay + dt * speedDays;
+    // Arc-length parameterized constant world speed along the Shipped lane (no slowing/speeding on curves or M153!).
+    const curU = dayToU(playheadDay, startDay, endDay);
+    const epsU = 0.002;
+    const p0 = dinoTrackPoint(curU, true);
+    const p1 = dinoTrackPoint(curU + epsU, true);
+    const dsPerU = Math.max(40, Math.hypot(p1.x - p0.x, p1.z - p0.z) / epsU);
+    const duPerDay = 2 / Math.max(1, endDay - startDay);
+    const dsPerDay = Math.max(0.1, dsPerU * duPerDay);
+    let nextDay = playheadDay + (WORLD_SPEED_UNITS_PER_SEC * dt) / dsPerDay;
     if (nextDay >= endDay + 6) {
       nextDay = startDay - 12;
       this.lap += 1;

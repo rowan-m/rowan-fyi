@@ -18,7 +18,7 @@ import {
   writeUrlState,
 } from "./_data";
 import { DinoBarGame } from "./_dino-game";
-import { createTransitShell, mountQuantifiedLoader, type TransitShellHandle } from "./_panels";
+import { createTransitShell, hasSeenAboutModal, mountQuantifiedLoader, type TransitShellHandle } from "./_panels";
 import { RetroSfx } from "./_snes-assets";
 import { computeVelocityStats, resolveActiveBroadcast, type VelocityComparison } from "./_stories";
 import { buildTransitWorldLayout, type TransitWorldLayout } from "./_transit-layout";
@@ -56,6 +56,7 @@ interface CoordinatorState {
 
   playing: boolean;
   gearIdx: number;
+  actionCam: boolean;
   playheadDay: number;
   lastHudDay: number;
   elapsedSec: number;
@@ -338,6 +339,13 @@ function bindPlaybackAndKeyboard(s: CoordinatorState): void {
     if (ev.key === "1" || ev.key === "2" || ev.key === "3") {
       s.gearIdx = Number(ev.key) - 1;
       s.shell.setActiveGear(s.gearIdx);
+    } else if (ev.key === "c" || ev.key === "C") {
+      s.actionCam = !s.actionCam;
+      s.shell.setActionCamActive(s.actionCam);
+      s.scene.setActionCam(s.actionCam, () => {
+        s.actionCam = false;
+        s.shell.setActionCamActive(false);
+      });
     } else if (ev.code === "ArrowUp" || ev.code === "KeyW") {
       ev.preventDefault();
       startDinoMiniGame(s);
@@ -457,6 +465,8 @@ export function initChromiumTransit(): void {
         }
       }
 
+      const shouldShowAbout = !hasSeenAboutModal() && !initial.at && !initial.featureId && !initial.dinoGame;
+
       const state: CoordinatorState = {
         data,
         scene,
@@ -473,8 +483,9 @@ export function initChromiumTransit(): void {
         expressStartDay,
         isNight: initial.theme === "night",
         prefersReducedMotion,
-        playing: !prefersReducedMotion && !initial.at,
+        playing: !prefersReducedMotion && !initial.at && !shouldShowAbout,
         gearIdx: 0, // Start in 1ST gear (previous 0.25x pace)
+        actionCam: false,
         playheadDay: startPlayhead,
         lastHudDay: -99999,
         elapsedSec: 0,
@@ -553,8 +564,20 @@ export function initChromiumTransit(): void {
           if (state.selectedFeature) state.shell.openFeatureSheet(state.selectedFeature, night);
         },
         onViewModeToggle: (flat) => state.scene.setViewMode(flat),
-        onZoomFactor: (factor) => state.scene.zoomBy(factor),
+        onActionCamToggle: (active) => {
+          state.actionCam = active;
+          state.scene.setActionCam(active, () => {
+            state.actionCam = false;
+            state.shell.setActionCamActive(false);
+          });
+        },
         onCameraReset: () => state.scene.resetCamera(),
+        onAboutFirstDismiss: () => {
+          if (!state.prefersReducedMotion && !state.game.active) {
+            state.playing = true;
+            updateHudIfDayChanged(state, true);
+          }
+        },
         onStartDinoGame: () => startDinoMiniGame(state),
         onDinoRetry: () => startDinoMiniGame(state),
         onDinoExit: () => exitDinoMiniGame(state),
@@ -594,6 +617,9 @@ export function initChromiumTransit(): void {
       // Paint the first WebGL frame synchronously before hiding the loader (zero blank frame transition!)
       state.scene.render(0.016);
       loader.hide();
+      if (shouldShowAbout) {
+        state.shell.openAbout(true);
+      }
 
       let rafId = 0;
       let lastTs = performance.now();

@@ -153,20 +153,6 @@ export const EVENT_VISUALS: Record<EventType, EventVisual> = {
   },
 };
 
-export interface DatePreset {
-  id: string;
-  label: string;
-  start: string;
-  end: string;
-}
-
-export const DATE_PRESETS: readonly DatePreset[] = [
-  { id: "2026", label: "2026 Year in Review", start: "2026-01-01", end: "2026-12-28" },
-  { id: "2026-h2", label: "H2 2026 (2-Week Shift)", start: "2026-07-01", end: "2026-12-28" },
-  { id: "2026-h1", label: "H1 2026 (4-Week Cadence)", start: "2026-01-01", end: "2026-06-30" },
-  { id: "2025-2026", label: "2025–2026 Two-Year View", start: "2025-01-01", end: "2026-12-28" },
-];
-
 /** Modern Web Guidance `break-up-long-tasks`: yields to main thread using scheduler.yield() with setTimeout fallback. */
 export async function yieldToMain(): Promise<void> {
   const win =
