@@ -11,7 +11,7 @@
  *  - Shipping vehicles stay visible right up to their brick's exact launchDay (zero invisible gap).
  */
 
-import { STAGE_INDEX_MAP, dayOffsetToMs, msToDayOffset } from "./_data";
+import { STAGE_INDEX_MAP, dayOffsetToMs } from "./_data";
 import type { DatasetSlice, Feature, FeatureType, Milestone, StageKey } from "./_types";
 
 export const HALF_SPAN_X = 104;
@@ -77,8 +77,8 @@ export const TRUNK_DISPLAY_ORDER: readonly StageKey[] = [
 export const DINO_RAIL_Z_OFFSET = 2.6;
 export const DINO_RAIL_OFFSET = STAGE_Z.shipped + DINO_RAIL_Z_OFFSET;
 
-/** Normalized course river crossing u-coordinate (sits cleanly in the wide gap between M148 and M149). */
-export const RIVER_CROSS_U = -0.155;
+/** Normalized course river crossing u-coordinate (centered cleanly in the wide gap between M148 and M149). */
+export const RIVER_CROSS_U = -0.235;
 
 export interface CourseFrame {
   x: number;
@@ -281,6 +281,12 @@ export interface TransitWorldLayout {
   bricks: StackedBrickSpec[];
   trailSegments: ActiveTrailSegment[];
   activityBins: ActivityBin[];
+  /** Highest simultaneous count reached by each lifecycle stage across [startDay, endDay]. */
+  stagePeaks: Record<StageKey, number>;
+  /** Rolling 10-day stage-transitions + ships per week for each integer day offset from startDay. */
+  dailyMovesPerWeek: number[];
+  /** Peak rolling moves/week across [startDay, endDay] for normalizing the top-right tachometer dial. */
+  peakMovesPerWeek: number;
 }
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -380,8 +386,8 @@ export function evaluateTrainWorldPos(
   const switchFrac = stageChanged ? smoothstep(0, switchDur, switchAge) : 1;
   const airborne = stageChanged && switchAge >= 0 && switchAge < switchDur;
 
-  const isDormant = p.shipHandoffDay < -1e8 && playheadDay > p.activeEndDay;
-  const clampedDay = isDormant ? p.activeEndDay : playheadDay;
+  const isDormant = false;
+  const clampedDay = Math.min(endDay, playheadDay);
   const xDay = Math.max(startDay, Math.max(enteredDay, clampedDay - p.microLagDays));
 
   const u = dayToU(Math.min(endDay, xDay), startDay, endDay);
@@ -549,6 +555,73 @@ function buildActivityBins(slice: DatasetSlice, binCount = 64): ActivityBin[] {
   return bins;
 }
 
+/** Computes peak simultaneous count reached by each stage over [startDay, endDay] for normalized gauges. */
+function computeStagePeaks(features: readonly Feature[], startDay: number, endDay: number): Record<StageKey, number> {
+  const peaks: Record<StageKey, number> = {
+    incubating: 1,
+    prototype: 1,
+    origin_trial: 1,
+    shipping: 1,
+    approved: 1,
+    shipped: 1,
+  };
+  const d0 = Math.floor(startDay);
+  const d1 = Math.ceil(endDay);
+  const step = Math.max(1, Math.floor((d1 - d0) / 366));
+  for (let d = d0; d <= d1; d += step) {
+    const cnt: Record<StageKey, number> = {
+      incubating: 0,
+      prototype: 0,
+      origin_trial: 0,
+      shipping: 0,
+      approved: 0,
+      shipped: 0,
+    };
+    for (const f of features) {
+      if (!f.stages.length || d < f.stages[0].day) continue;
+      let st: StageKey = f.stages[0].stage;
+      for (let i = 1; i < f.stages.length; i++) {
+        if (f.stages[i].day <= d) st = f.stages[i].stage;
+        else break;
+      }
+      cnt[st]++;
+    }
+    for (const k of TRUNK_DISPLAY_ORDER) {
+      if (cnt[k] > peaks[k]) peaks[k] = cnt[k];
+    }
+  }
+  return peaks;
+}
+
+/** Computes a rolling 10-day annualized rate of stage transitions + ships per week so the RPM dial revs live! */
+function computeDailyMovesPerWeek(
+  features: readonly Feature[],
+  startDay: number,
+  endDay: number,
+): { dailyMovesPerWeek: number[]; peakMovesPerWeek: number } {
+  const span = Math.max(1, Math.ceil(endDay - startDay));
+  const dailyHits = new Int32Array(span + 1);
+  for (const f of features) {
+    for (const s of f.stages) {
+      const idx = Math.floor(s.day - startDay);
+      if (idx >= 0 && idx <= span) dailyHits[idx]++;
+    }
+  }
+  const winDays = 10;
+  const dailyMovesPerWeek: number[] = [];
+  let peakMovesPerWeek = 1;
+  let running = 0;
+  for (let d = 0; d <= span; d++) {
+    running += dailyHits[d];
+    if (d >= winDays) running -= dailyHits[d - winDays];
+    const effDays = Math.min(winDays, d + 1);
+    const rate = (running / effDays) * 7;
+    dailyMovesPerWeek.push(rate);
+    if (rate > peakMovesPerWeek) peakMovesPerWeek = rate;
+  }
+  return { dailyMovesPerWeek, peakMovesPerWeek };
+}
+
 export function buildTransitWorldLayout(slice: DatasetSlice): TransitWorldLayout {
   const { baseMs, startDay, endDay, milestones, features } = slice;
 
@@ -607,9 +680,8 @@ export function buildTransitWorldLayout(slice: DatasetSlice): TransitWorldLayout
 
     const st = f.shippedMilestone ? stationByMstone.get(f.shippedMilestone) : undefined;
     const shipHandoffDay = st ? st.milestone.stableDay : -1e9;
-    const lastActiveDay = msToDayOffset(baseMs, f.lastActiveMs);
-    const activeEndDay =
-      shipHandoffDay > -1e8 ? shipHandoffDay : Math.min(endDay, Math.max(startDay + 10, lastActiveDay + 24));
+    // Active unshipped features stay moving cleanly in their lane all the way to endDay (never freeze mid-track!).
+    const activeEndDay = shipHandoffDay > -1e8 ? shipHandoffDay : endDay;
 
     const item: PackedFeatureLayout = {
       feature: f,
@@ -633,6 +705,9 @@ export function buildTransitWorldLayout(slice: DatasetSlice): TransitWorldLayout
     trailSegments.push(...buildFeatureTrailSegments(item, startDay, endDay));
   }
 
+  const stagePeaks = computeStagePeaks(features, startDay, endDay);
+  const { dailyMovesPerWeek, peakMovesPerWeek } = computeDailyMovesPerWeek(features, startDay, endDay);
+
   return {
     baseMs,
     startDay,
@@ -643,6 +718,9 @@ export function buildTransitWorldLayout(slice: DatasetSlice): TransitWorldLayout
     bricks,
     trailSegments,
     activityBins: buildActivityBins(slice, 64),
+    stagePeaks,
+    dailyMovesPerWeek,
+    peakMovesPerWeek,
   };
 }
 

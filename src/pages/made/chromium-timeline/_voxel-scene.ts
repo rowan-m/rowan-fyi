@@ -34,6 +34,7 @@ import {
   BRICK_LAYER_STEP,
   BRICK_STAGGER_DAYS,
   DINO_LAG_DAYS,
+  DINO_RAIL_OFFSET,
   SHIP_SURGE_DAYS,
   STAGE_Z,
   buildSpotlightWaypoints,
@@ -160,13 +161,14 @@ function drawPlateCanvas(
   subColor: string,
   bgColor: string,
   shadowColor: string,
+  fixedWidth?: number,
 ): void {
   const ctx = canvas.getContext("2d");
   const fontMain = '700 22px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
   const fontSub = '700 13px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 
-  let w = 80;
-  if (ctx) {
+  let w = fixedWidth ?? 80;
+  if (ctx && fixedWidth === undefined) {
     ctx.font = fontMain;
     w = Math.ceil(ctx.measureText(text).width) + 28;
     if (subtext) {
@@ -174,9 +176,15 @@ function drawPlateCanvas(
       w = Math.max(w, Math.ceil(ctx.measureText(subtext).width) + 26);
     }
   }
-  const h = subtext ? 52 : 38;
-  canvas.width = Math.max(48, w);
-  canvas.height = h;
+  const targetW = fixedWidth ?? Math.max(48, w);
+  const targetH = subtext ? 52 : 38;
+  // Never resize an already-allocated fixed-width CanvasTexture (avoids WebGL texSubImage2D dimension mismatch!).
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  } else if (ctx) {
+    ctx.clearRect(0, 0, targetW, targetH);
+  }
 
   if (!ctx) return;
   ctx.imageSmoothingEnabled = false;
@@ -680,13 +688,26 @@ export class VoxelTransitScene {
 
   private createDynamicCountBadge(st: MilestoneStation, pal: ThemePalette): DynamicCountBadge {
     const canvas = document.createElement("canvas");
-    drawPlateCanvas(canvas, "0", null, pal.countBorder, pal.cardInner, pal.ink, pal.muted, pal.cardBg, pal.cardShadow);
+    // Fixed 64x38 backing buffer fits 1-, 2-, and 3-digit counts without resizing the WebGL texture!
+    drawPlateCanvas(
+      canvas,
+      "0",
+      null,
+      pal.countBorder,
+      pal.cardInner,
+      pal.ink,
+      pal.muted,
+      pal.cardBg,
+      pal.cardShadow,
+      64,
+    );
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.minFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
     const badge = new THREE.Sprite(mat);
-    badge.scale.set(canvas.width * 0.058, canvas.height * 0.058, 1);
+    badge.scale.set(64 * 0.058, 38 * 0.058, 1);
     badge.position.set(st.x, 2.2, st.z);
     badge.renderOrder = 21;
     badge.visible = false;
@@ -797,8 +818,8 @@ export class VoxelTransitScene {
           pal.muted,
           pal.cardBg,
           pal.cardShadow,
+          64,
         );
-        b.sprite.scale.set(b.canvas.width * 0.058, b.canvas.height * 0.058, 1);
         b.tex.needsUpdate = true;
       }
     }
@@ -1114,8 +1135,11 @@ export class VoxelTransitScene {
           )
         : this.computeAmbientDinoU(playheadDay);
       const arrivedAtCastle = !manualDino && dinoU >= CASTLE_FINISH_U - 0.015;
-      // At Castle Finish, Dino settles inside the stone courtyard standing cleanly on solid ground!
-      const dinoPt = arrivedAtCastle ? coursePoint(dinoU, 4.5) : dinoTrackPoint(dinoU, Boolean(manualDino));
+      // Smoothly curve Dino from the Shipped rail into the Castle Courtyard across u in [0.98, CASTLE_FINISH_U] (zero teleport!)
+      const castleMergeT = !manualDino ? Math.max(0, Math.min(1, (dinoU - 0.98) / (CASTLE_FINISH_U - 0.98))) : 0;
+      const smoothMerge = castleMergeT * castleMergeT * (3 - 2 * castleMergeT);
+      const ambientLane = DINO_RAIL_OFFSET + (4.5 - DINO_RAIL_OFFSET) * smoothMerge;
+      const dinoPt = manualDino ? dinoTrackPoint(dinoU, true) : coursePoint(dinoU, ambientLane);
       const pose = arrivedAtCastle
         ? { y: 0, frame: 0, squashX: 1, squashY: 1 }
         : resolveDinoPose(dinoPt.x, dinoPt.z, elapsedSec, playing, this.layout.stations, manualDino);

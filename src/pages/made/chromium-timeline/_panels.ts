@@ -127,6 +127,7 @@ function createRacingDial(initialLabel: string, arcColorVar: string, hasRedline 
 
   // Dynamic filled power arc
   const fillArc = svgEl("path", {
+    class: "ct-dial-fill",
     d: "M 10 36 A 24 24 0 0 1 58 36",
     fill: "none",
     stroke: arcColorVar,
@@ -157,6 +158,7 @@ function createRacingDial(initialLabel: string, arcColorVar: string, hasRedline 
 
   // Sweeping tachometer needle
   const needle = svgEl("line", {
+    class: "ct-dial-needle",
     x1: 34,
     y1: 36,
     x2: 34,
@@ -410,10 +412,12 @@ export interface TransitShellHandle {
     monthLabel: string,
     velocity: VelocityComparison,
     isExpressEra: boolean,
+    movesPerWeek: number,
+    peakMovesPerWeek: number,
   ) => void;
   setBroadcast: (active: { beat: BroadcastBeat; feature: Feature | null } | null) => void;
   setSeismograph: (bins: readonly ActivityBin[], expressFrac: number | null, isNight: boolean) => void;
-  setStageCounts: (counts: Record<StageKey, number>, totalFeatures: number) => void;
+  setStageCounts: (counts: Record<StageKey, number>, peaks: Record<StageKey, number>) => void;
   setFeaturesForSearch: (features: readonly Feature[]) => void;
   showTooltip: (feature: Feature, clientX: number, clientY: number) => void;
   showDinoHintTooltip: (clientX: number, clientY: number) => void;
@@ -681,7 +685,7 @@ export function createTransitShell(
   /* ---- 3. TOP-RIGHT SNES RACING DASHBOARD CLUSTER (2 LIVE NEEDLE DIALS) ---- */
   const hudTitle = el("div", { className: "ct-dash-header" }, ["M144 · JAN 2026"]);
   const shippedDial = createRacingDial("SHIPPED", "var(--accent-green)", false);
-  const paceDial = createRacingDial("PER WK", "var(--accent-blue)", true);
+  const paceDial = createRacingDial("MOVES/WK", "var(--accent-blue)", true);
   const hudBox = el("div", { className: "ct-cartridge ct-hud", id: "ct-scoreboard", "aria-live": "off" }, [
     hudTitle,
     el("div", { className: "ct-dash-dials" }, [shippedDial.root, paceDial.root]),
@@ -750,8 +754,8 @@ export function createTransitShell(
   const scrubberWrap = el("div", { className: "ct-scrubber-wrap" }, [seismoCanvas, scrubber]);
   const playheadReadout = el("span", { className: "ct-playhead-readout" }, ["1 Jan 2026"]);
 
-  // Car-power-level segmented stage bar gauges!
-  const stageGaugeEls = new Map<StageKey, { val: HTMLElement; fill: HTMLElement }>();
+  // Car-power-level segmented stage bar gauges (normalized to each stage's peak over the course!)
+  const stageGaugeEls = new Map<StageKey, { item: HTMLElement; val: HTMLElement; fill: HTMLElement }>();
   const legendItems: HTMLElement[] = [
     ...TRUNK_DISPLAY_ORDER.map((k) => {
       const cntEl = el("strong", { className: "ct-pwr-val" }, ["0"]);
@@ -759,12 +763,13 @@ export function createTransitShell(
         className: "ct-pwr-fill",
         style: `background:${STAGE_LINES[k].colorDay};width:0%;`,
       });
-      stageGaugeEls.set(k, { val: cntEl, fill: fillEl });
-      return el("span", { className: "ct-pwr-item", title: STAGE_LINES[k].label }, [
+      const item = el("span", { className: "ct-pwr-item", title: STAGE_LINES[k].label }, [
         el("span", { className: "ct-pwr-lbl" }, [STAGE_LINES[k].short]),
         el("span", { className: "ct-pwr-track" }, [fillEl]),
         cntEl,
       ]);
+      stageGaugeEls.set(k, { item, val: cntEl, fill: fillEl });
+      return item;
     }),
     el("span", { className: "ct-legend-sep" }, ["|"]),
     el("span", { className: "ct-legend-item", title: "Brick colors on Milestone towers" }, [
@@ -1162,23 +1167,25 @@ export function createTransitShell(
     setActiveGear(gearIdx) {
       gearBtns.forEach((b, i) => b.classList.toggle("active", i === gearIdx));
     },
-    setHudStats(shipped, totalShippedInRange, mstoneLabel, monthLabel, velocity, isExpressEra) {
+    setHudStats(
+      shipped,
+      totalShippedInRange,
+      mstoneLabel,
+      monthLabel,
+      velocity,
+      isExpressEra,
+      movesPerWeek,
+      peakMovesPerWeek,
+    ) {
       hudTitle.textContent = `${mstoneLabel} · ${monthLabel}`;
       const shipFrac = totalShippedInRange > 0 ? shipped / totalShippedInRange : 0;
       shippedDial.set(shipFrac, String(shipped), "SHIPPED", false);
 
-      if (velocity.hasShift) {
-        const rate = isExpressEra ? velocity.postRatePerWeek : velocity.preRatePerWeek;
-        const rateFrac = Math.min(1, rate / 7.5);
-        paceDial.set(
-          rateFrac,
-          `${rate.toFixed(1)}/w`,
-          isExpressEra ? `⚡2W +${velocity.pctChange}%` : "4W PACE",
-          isExpressEra,
-        );
-      } else {
-        paceDial.set(shipFrac, `${Math.round(shipFrac * 100)}%`, "DONE", false);
-      }
+      // Live revving tachometer driven by rolling 10-day stage transitions + ships per week!
+      const rpmFrac = Math.min(1, movesPerWeek / Math.max(1, peakMovesPerWeek));
+      const inRedline = rpmFrac >= 0.72 || (velocity.hasShift && isExpressEra && rpmFrac >= 0.55);
+      const rpmLabel = velocity.hasShift && isExpressEra ? `⚡2W +${velocity.pctChange}%` : "MOVES/WK";
+      paceDial.set(rpmFrac, `${Math.round(movesPerWeek)}/w`, rpmLabel, inRedline);
     },
     setBroadcast(active) {
       if (!active) {
@@ -1198,15 +1205,15 @@ export function createTransitShell(
     setSeismograph(bins, expressFrac, nightMode) {
       paintSeismograph(seismoCanvas, bins, expressFrac, nightMode);
     },
-    setStageCounts(counts, totalFeatures) {
-      const denom = Math.max(1, totalFeatures * 0.45);
+    setStageCounts(counts, peaks) {
       for (const k of TRUNK_DISPLAY_ORDER) {
         const gauge = stageGaugeEls.get(k);
         if (!gauge) continue;
         const n = counts[k];
+        const peak = Math.max(1, peaks[k]);
         gauge.val.textContent = String(n);
-        const pct = Math.min(100, Math.round((n / (k === "shipped" ? Math.max(1, totalFeatures * 0.6) : denom)) * 100));
-        gauge.fill.style.width = `${pct}%`;
+        gauge.fill.style.width = `${Math.min(100, Math.round((n / peak) * 100))}%`;
+        gauge.item.title = `${STAGE_LINES[k].label} (${n} / peak ${peak})`;
       }
     },
     setFeaturesForSearch(features) {

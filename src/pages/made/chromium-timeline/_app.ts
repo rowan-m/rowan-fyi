@@ -118,11 +118,25 @@ function updateHudIfDayChanged(s: CoordinatorState, force = false): void {
     const st = getStageAtTime(f, tMs);
     if (st) counts[st]++;
   }
-  s.shell.setStageCounts(counts, s.slice.features.length);
+  s.shell.setStageCounts(counts, s.layout.stagePeaks);
 
   if (!s.game.active) {
     const isExpressEra = clampedDay >= s.expressStartDay;
-    s.shell.setHudStats(counts.shipped, s.totalShippedInRange, mLabel, monthLabel, s.velocity, isExpressEra);
+    const dayIdx = Math.max(
+      0,
+      Math.min(s.layout.dailyMovesPerWeek.length - 1, Math.floor(clampedDay - s.layout.startDay)),
+    );
+    const movesPerWeek = s.layout.dailyMovesPerWeek[dayIdx] ?? 0;
+    s.shell.setHudStats(
+      counts.shipped,
+      s.totalShippedInRange,
+      mLabel,
+      monthLabel,
+      s.velocity,
+      isExpressEra,
+      movesPerWeek,
+      s.layout.peakMovesPerWeek,
+    );
     const activeBeat = resolveActiveBroadcast(clampedDay, s.layout.stations, s.data.featureById);
     s.shell.setBroadcast(activeBeat);
   }

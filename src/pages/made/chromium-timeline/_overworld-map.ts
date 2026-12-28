@@ -301,10 +301,10 @@ function getOverworldPalette(isNight: boolean): OverworldPalette {
       laneDivider: packRgba(0x526182),
       checkDark: packRgba(0x141926),
       checkLight: packRgba(0xd8e0ee),
-      plankA: packRgba(0x6e4a2f),
-      plankB: packRgba(0x5b3c25),
-      plankSeam: packRgba(0x26170d),
-      railTop: packRgba(0xa6794d),
+      plankA: packRgba(0x465270),
+      plankB: packRgba(0x3b4661),
+      plankSeam: packRgba(0x283147),
+      railTop: packRgba(0x7c8bad),
       castleWallLight: packRgba(0x636f8c),
       castleWallDark: packRgba(0x3c455e),
       castleFloorA: packRgba(0x3a435c),
@@ -398,10 +398,10 @@ function getOverworldPalette(isNight: boolean): OverworldPalette {
     laneDivider: packRgba(0x9ca7b8),
     checkDark: packRgba(0x232b3a),
     checkLight: packRgba(0xf7f4eb),
-    plankA: packRgba(0xc48649),
-    plankB: packRgba(0xa86e37),
-    plankSeam: packRgba(0x57341a),
-    railTop: packRgba(0xeabf82),
+    plankA: packRgba(0xd9ccb5),
+    plankB: packRgba(0xcbbca3),
+    plankSeam: packRgba(0x99876c),
+    railTop: packRgba(0xf5efe0),
     castleWallLight: packRgba(0xd8e0eb),
     castleWallDark: packRgba(0x8e9cb0),
     castleFloorA: packRgba(0xc9d2df),
@@ -500,7 +500,21 @@ function islandCoastSignedDist(wx: number, wz: number): number {
 function riverCenterX(wz: number): number {
   const cross = courseFrame(RIVER_CROSS_U);
   const dz = wz - cross.z;
-  return cross.x - dz * 0.46 + Math.sin(wz * 0.075) * 3.6;
+  // Flow straight & perpendicular all the way through the bridge + cast shadow (dz in [-17, +19]),
+  // then smoothly bend north to the cliff waterfall and gently south-southeast far east of the meadow pond!
+  const perpSlope = cross.nx / cross.nz;
+  let offsetX: number;
+  if (dz < -17) {
+    offsetX = -17 * perpSlope + (dz + 17) * -0.34;
+  } else if (dz > 19) {
+    offsetX = 19 * perpSlope + (dz - 19) * 0.14;
+  } else {
+    offsetX = dz * perpSlope;
+  }
+  let meander = 0;
+  if (dz <= -17) meander = Math.sin((dz + 17) * 0.075) * 2.0;
+  else if (dz >= 19) meander = Math.sin((dz - 19) * 0.075) * 2.0;
+  return cross.x + offsetX + meander;
 }
 
 function riverSignedDist(wx: number, wz: number): number {
@@ -512,17 +526,17 @@ function riverSignedDist(wx: number, wz: number): number {
   const plungePool = Math.hypot((wx - rx) / 6.2, dzPool / 3.4) - 1;
   // Gentle widening estuary where the river meets the southern ocean
   const estuary = wz > 42 ? (wz - 42) * 0.1 : 0;
-  const halfW = (wz < -24 ? 3.2 : 3.9) + estuary;
+  const halfW = (wz < -24 ? 3.2 : 3.8) + estuary;
   return Math.min(Math.abs(wx - rx) - halfW, plungePool * 4.2);
 }
 
-/** Small, natural crescent-shaped meadow spring pond (replaces oversized twin-bulb lake). */
+/** Modest, natural rounded meadow pond tucked well west of the Great River (~26 units of grass separation). */
 function mirrorLakeSignedDist(wx: number, wz: number): number {
-  const dx = wx + 58;
-  const dz = wz - 42;
+  const dx = wx + 66;
+  const dz = wz - 32;
   const ang = Math.atan2(dz, dx);
-  const organic = 1 + Math.sin(ang * 3 + 0.9) * 0.14 + Math.cos(ang * 2 - 0.5) * 0.1;
-  return (Math.hypot(dx / (12.0 * organic), dz / (7.2 * organic)) - 1) * 9.0;
+  const organic = 1 + Math.sin(ang * 3 + 0.9) * 0.12 + Math.cos(ang * 2 - 0.5) * 0.08;
+  return (Math.hypot(dx / (9.8 * organic), dz / (5.8 * organic)) - 1) * 8.5;
 }
 
 /** Signed distance to any water body (negative = water). */
@@ -539,9 +553,9 @@ interface RegionQuery {
 }
 
 function queryGeographicRegion(wx: number, wz: number): RegionQuery {
-  const snowBorderX = -68 - wz * 0.22 + Math.sin(wz * 0.085) * 6.5 + Math.cos(wz * 0.17) * 2.4;
+  const snowBorderX = -78 - wz * 0.16 + Math.sin(wz * 0.085) * 5.2 + Math.cos(wz * 0.17) * 2.0;
   const snowEdgeDist = wx - snowBorderX;
-  const riverEastX = wz > 32 ? -24 + (wz - 32) * 0.25 : riverCenterX(wz);
+  const riverEastX = riverCenterX(wz);
   const canyonBorderX = 50 + wz * 0.26 + Math.sin(wz * 0.075 + 0.8) * 6.0 + Math.cos(wz * 0.15) * 2.2;
   const canyonEdgeDist = wx - canyonBorderX;
   const citadelBorderX = 96 - wz * 0.18 + Math.sin(wz * 0.09 - 0.5) * 4.5;
@@ -746,14 +760,69 @@ function sampleOrganicBiomeGround(
   return accent ?? col;
 }
 
-function sampleBridgeHighwayPixel(d: number, s: number, pal: OverworldPalette): number {
+const BRIDGE_HALF_U = 0.048;
+
+function sampleBridgeParapetPixel(
+  d: number,
+  s: number,
+  du: number,
+  minD: number,
+  maxD: number,
+  pal: OverworldPalette,
+): number | null {
+  const edgeDist = Math.min(d - minD, maxD - d);
+  // 4 chunky square stone corner bollards anchoring the bridge abutments cleanly onto both banks
+  if (du > BRIDGE_HALF_U - 0.0085 && edgeDist < 1.9) {
+    if (edgeDist < -0.1 || du > BRIDGE_HALF_U - 0.0018) return pal.ink;
+    return edgeDist < 0.8 ? pal.railTop : pal.castleWallLight;
+  }
+  if (edgeDist < 0) return null;
+  if (edgeDist < 0.35) return pal.ink;
+  if (edgeDist < 1.45) {
+    const post = Math.floor(s / 1.8) % 2 === 0;
+    if (edgeDist < 0.9) return post ? pal.railTop : pal.castleWallLight;
+    return post ? pal.castleWallLight : pal.castleWallDark;
+  }
+  return null;
+}
+
+/**
+ * Clean perpendicular 16-bit SNES Stone Viaduct Bridge over the Great River:
+ *  - Bright pale stone deck keeps feature trails crisp across the water crossing
+ *  - Raised stone parapet walls with periodic balustrade posts and 4 corner bridgehead piers
+ *  - Casts a clear water shadow directly south of the span so the bridge floats above the river
+ */
+function sampleBridgeHighwayPixel(
+  proj: CourseProjection,
+  wx: number,
+  wz: number,
+  pal: OverworldPalette,
+): number | null {
+  const d = proj.d;
+  const s = proj.s;
   const minD = STAGE_Z.incubating - 2.3;
   const maxD = STAGE_Z.shipped + 2.6;
-  if (d < minD || d > maxD) return pal.waterBridgeShadow;
-  if (d < minD + 0.35 || d > maxD - 0.35) return pal.ink;
-  if (d < minD + 0.72 || d > maxD - 0.72) return pal.railTop;
-  if ((s / 1.25) % 1 < 0.16) return pal.plankSeam;
-  return (Math.floor(s / 1.25) & 1) === 0 ? pal.plankA : pal.plankB;
+  const du = Math.abs(proj.u - RIVER_CROSS_U);
+
+  // Cast dark water shadow immediately south of the stone viaduct deck onto the flowing river!
+  if (d > maxD && d <= maxD + 3.0) {
+    return riverSignedDist(wx, wz) < 0 ? pal.waterBridgeShadow : pal.highwayVergeShadow;
+  }
+  if (d < minD - 0.5 || d > maxD + 0.5) return null;
+
+  const parapet = sampleBridgeParapetPixel(d, s, du, minD, maxD, pal);
+  if (parapet !== null) return parapet;
+  if (d < minD || d > maxD) return null;
+
+  // Crisp bridgehead expansion seam where tarmac meets stone deck
+  if (du > BRIDGE_HALF_U - 0.0024) return pal.castleWallDark;
+
+  // Bright pale sandstone / limestone bridge deck with subtle masonry seams so trails stay super legible!
+  const mark = sampleHighwayMarkings(d, s, pal);
+  if (mark !== null) return mark;
+  if (d > 11.7) return pal.highwayShippedLane;
+  if ((s / 2.2) % 1 < 0.09) return pal.plankSeam;
+  return (Math.floor(s / 2.2) & 1) === 0 ? pal.plankA : pal.plankB;
 }
 
 function sampleMilestoneTickPixel(
@@ -843,8 +912,8 @@ function sampleCleanRoadPixel(
   const minD = STAGE_Z.incubating - 2.3;
   const maxD = STAGE_Z.shipped + 2.6;
 
-  if (riverSignedDist(wx, wz) < 1.25) {
-    return d >= minD && d <= maxD + 1.1 ? sampleBridgeHighwayPixel(d, s, pal) : null;
+  if (Math.abs(proj.u - RIVER_CROSS_U) <= BRIDGE_HALF_U) {
+    return sampleBridgeHighwayPixel(proj, wx, wz, pal);
   }
   if (d > maxD && d <= maxD + 0.9) return pal.highwayVergeShadow;
   if (Math.abs(d - (DINO_RAIL_OFFSET + 0.45)) < 0.14 && Math.floor(s / 1.9) % 2 === 0) return pal.dinoDash;

@@ -506,6 +506,14 @@ a:hover {
   display: block;
   overflow: visible;
 }
+.ct-dial-fill {
+  transition:
+    stroke-dashoffset 0.16s ease-out,
+    stroke 0.16s ease-out;
+}
+.ct-dial-needle {
+  transition: transform 0.16s ease-out;
+}
 .ct-dial-val {
   margin-top: -1px;
   font-size: 12px;

@@ -211,10 +211,10 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     expect(stagingPos.visible).toBe(true);
     expect(stagingPos.staging).toBe(true);
 
-    // Open-ended dormant feature parks cleanly past activeEndDay instead of piling up at Dec!
-    const dormantPos = evaluateTrainWorldPos(packed202, 1080, slice.startDay, slice.endDay);
-    expect(dormantPos.visible).toBe(true);
-    expect(dormantPos.dormant).toBe(true);
+    // Active unshipped feature continues advancing smoothly in its lane (never freezes mid-track!)
+    const activeLatePos = evaluateTrainWorldPos(packed202, 1080, slice.startDay, slice.endDay);
+    expect(activeLatePos.visible).toBe(true);
+    expect(activeLatePos.dormant).toBe(false);
 
     // Velocity comparison & broadcast beats work cleanly
     const vel = computeVelocityStats(layout.stations);
@@ -303,6 +303,32 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     const tower32Height = 8 * BRICK_LAYER_STEP + 0.18;
     expect(maxFull).toBeGreaterThan(tower32Height + 2.0);
     expect(maxShort).toBeLessThan(maxFull * 0.78);
+  });
+
+  it("normalizes stage peaks, computes dynamic moves/week, and keeps unshipped cars advancing continuously", () => {
+    const { core, events } = makeCompactFixture();
+    const data = hydrateCompactData(core, events, null);
+    const slice = sliceDataset(data, parseMs("2026-01-01"), parseMs("2026-12-28"));
+    const layout = buildTransitWorldLayout(slice);
+
+    // Stage peaks reflect true max reached in range (shipped peak matches shipped station totals)
+    expect(layout.stagePeaks.shipped).toBe(2);
+    expect(layout.stagePeaks.prototype).toBeGreaterThanOrEqual(1);
+    expect(layout.peakMovesPerWeek).toBeGreaterThan(0);
+    expect(layout.dailyMovesPerWeek.length).toBeGreaterThan(300);
+
+    // Unshipped feature keeps advancing with playhead all the way to endDay (never freezes mid-track!)
+    const unshipped = layout.packedByFid.get(202);
+    expect(unshipped).toBeDefined();
+    if (unshipped) {
+      const mid = evaluateTrainWorldPos(unshipped, slice.startDay + 140, slice.startDay, slice.endDay);
+      const late = evaluateTrainWorldPos(unshipped, slice.endDay - 2, slice.startDay, slice.endDay);
+      expect(mid.visible).toBe(true);
+      expect(late.visible).toBe(true);
+      expect(mid.dormant).toBe(false);
+      expect(late.dormant).toBe(false);
+      expect(late.x).toBeGreaterThan(mid.x + 40);
+    }
   });
 
   it("validates feature ids and safe URLs", () => {

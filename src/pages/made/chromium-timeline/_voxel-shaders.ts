@@ -174,8 +174,8 @@ const SHARED_CURVE_AND_EVAL_GLSL = /* glsl */ `
     float switchAge = evalDay - enteredDay;
     float switchFrac = stageChanged ? smoothstep(0.0, switchDur, switchAge) : 1.0;
 
-    bool isDormant = shipHandoff < -1e8 && evalDay > activeEndDay;
-    float clampedDay = isDormant ? activeEndDay : evalDay;
+    bool isDormant = false;
+    float clampedDay = min(uEndDay, evalDay);
     float xDay = max(uStartDay, max(enteredDay, clampedDay - microLag));
 
     CourseFrame fr = evalCourseFrame(dayToU(min(uEndDay, xDay)));
@@ -458,13 +458,11 @@ const ACTIVE_TRAILS_FRAG = /* glsl */ `
   void main() {
     if (vAlpha <= 0.015) discard;
 
-    float stitch = mod(floor(vDist * 1.15), 4.0);
-    if (vIsTrans < 0.5 && stitch > 2.3) discard;
-
+    // Solid crisp pixel-outlined 16-bit trails (no dashes!)
     float edge = abs(vAcross);
-    bool isBorder = edge > 0.66;
+    bool isBorder = edge > 0.68;
     vec3 rimCol = mix(vColor * 0.45, uBorderColor, 0.38);
-    float boost = (vIsTrans > 0.5 && stitch < 0.9) ? 1.18 : 1.0;
+    float boost = vIsTrans > 0.5 ? 1.12 : 1.0;
     vec3 col = isBorder ? rimCol : min(vec3(1.0), vColor * boost);
     float a = isBorder ? vAlpha * 0.8 : vAlpha;
 
@@ -1534,10 +1532,9 @@ const SPOTLIGHT_RIBBON_FRAG = /* glsl */ `
     float edge = abs(vAcross);
 
     if (isFuture) {
-      float dotPat = mod(floor(vDist * 1.15), 2.0);
-      if (dotPat > 0.5 || edge > 0.72) discard;
-      vec3 col = edge > 0.45 ? uBorderColor : vColor;
-      gl_FragColor = vec4(col, 0.56);
+      if (edge > 0.55) discard;
+      vec3 col = edge > 0.38 ? uBorderColor : vColor;
+      gl_FragColor = vec4(col, 0.42);
       #include <colorspace_fragment>
       return;
     }
