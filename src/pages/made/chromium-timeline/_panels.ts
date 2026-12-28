@@ -18,7 +18,7 @@ import {
   loadLiveFeatureDetail,
 } from "./_data";
 import type { DinoGameSnapshot } from "./_dino-game";
-import { drawMiniDino } from "./_snes-assets";
+import { OFFICIAL_DINO_SPRITE_URL } from "./_snes-assets";
 import { TRUNK_DISPLAY_ORDER, type MilestoneStation } from "./_transit-layout";
 import type { Feature, LiveFeatureDetail, LoadProgress, StageKey, TimelineDataset, UrlState } from "./_types";
 
@@ -56,14 +56,14 @@ function safeLink(label: string, url: string | null | undefined, className?: str
   return el("a", { href: url, target: "_blank", rel: "noopener noreferrer", className }, [label]);
 }
 
-function createBrandDinoCanvas(isNight: boolean): HTMLCanvasElement {
-  const c = el("canvas", { width: "22", height: "26", className: "ct-brand-dino", "aria-hidden": "true" });
-  const ctx = c.getContext("2d");
-  if (ctx) {
-    ctx.imageSmoothingEnabled = false;
-    drawMiniDino(ctx, 11, 24, 1, isNight ? "#e8eaed" : "#535353", isNight ? "#232632" : "#ffffff");
-  }
-  return c;
+function createOfficialDinoIcon(heightPx: number): HTMLElement {
+  // Cropped CSS sprite showing frame 0 (standing official Chromium T-Rex from the 6-frame sheet)
+  const widthPx = Math.round(heightPx * (120 / 96));
+  return el("span", {
+    className: "ct-brand-dino",
+    "aria-hidden": "true",
+    style: `width:${widthPx}px;height:${heightPx}px;background-image:url('${OFFICIAL_DINO_SPRITE_URL}');background-size:${widthPx * 6}px ${heightPx}px;background-position:0 0;`,
+  });
 }
 
 export interface LoaderHandle {
@@ -73,12 +73,7 @@ export interface LoaderHandle {
 }
 
 export function mountQuantifiedLoader(): LoaderHandle {
-  const dinoCanvas = el("canvas", { width: "44", height: "52", "aria-hidden": "true" });
-  const ctx = dinoCanvas.getContext("2d");
-  if (ctx) {
-    ctx.imageSmoothingEnabled = false;
-    drawMiniDino(ctx, 22, 48, 2, "#535353", "#ffffff");
-  }
+  const dinoIcon = createOfficialDinoIcon(46);
 
   const pctEl = el("span", { className: "ct-loader-pct" }, ["0%"]);
   const fillEl = el("div", { className: "ct-progress-fill" });
@@ -88,7 +83,7 @@ export function mountQuantifiedLoader(): LoaderHandle {
   const card = el("div", { className: "ct-loader-card", role: "status", "aria-live": "polite" }, [
     el("div", { className: "ct-loader-top" }, [
       el("div", { style: "display:flex;align-items:flex-end;gap:10px;" }, [
-        dinoCanvas,
+        dinoIcon,
         el("h2", { className: "ct-loader-title" }, ["Chromium Timeline"]),
       ]),
       pctEl,
@@ -240,7 +235,7 @@ export function createTransitShell(
   cb: TransitShellCallbacks,
 ): TransitShellHandle {
   let isNight = initialState.theme === "night";
-  const brandDino = createBrandDinoCanvas(isNight);
+  const brandDino = createOfficialDinoIcon(26);
   const brand = el("a", { className: "ct-brand", href: "/made/chromium-timeline/" }, [brandDino, "Chromium Timeline"]);
 
   const presetEl = el("select", { className: "ct-field", id: "ct-preset", "aria-label": "Date range preset" }, [
@@ -480,18 +475,11 @@ export function createTransitShell(
     themeBtn.textContent = "☀ Day";
     themeBtn.classList.add("active");
   }
-  const redrawBrandDino = (night: boolean) => {
-    const ctx = brandDino.getContext("2d");
-    if (!ctx) return;
-    ctx.clearRect(0, 0, brandDino.width, brandDino.height);
-    drawMiniDino(ctx, 11, 24, 1, night ? "#e8eaed" : "#535353", night ? "#232632" : "#ffffff");
-  };
   themeBtn.addEventListener("click", () => {
     isNight = !isNight;
     document.documentElement.dataset.theme = isNight ? "night" : "";
     themeBtn.textContent = isNight ? "☀ Day" : "☾ Night";
     themeBtn.classList.toggle("active", isNight);
-    redrawBrandDino(isNight);
     cb.onThemeToggle(isNight);
   });
 

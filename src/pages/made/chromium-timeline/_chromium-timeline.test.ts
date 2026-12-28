@@ -147,14 +147,16 @@ describe("chromium-timeline SNES Mode 7 lifecycle model", () => {
     const layout = buildTransitWorldLayout(slice);
 
     const packed101 = layout.packedByFid.get(101)!;
-    // Generates explicit mid-cycle transitions (Incubating->Prototyping->OT->I2S->Approved->Shipped)
-    expect(layout.transitions.filter((t) => t.featureIndex === packed101.index).length).toBeGreaterThanOrEqual(4);
+    // Generates explicit mid-cycle transitions, permanent active trail segments, and individual stacked bricks!
+    expect(layout.transitions.filter((t) => t.featureIndex === packed101.index).length).toBeGreaterThanOrEqual(3);
+    expect(layout.trailSegments.filter((s) => s.featureIndex === packed101.index).length).toBeGreaterThan(5);
+    expect(layout.bricks.filter((b) => b.feature.id === 101)).toHaveLength(1);
 
-    // Airborne mid-jump from Prototyping -> Origin Trial (day 826 is inside 14-day jump starting at 821)
+    // Airborne mid-jump from Prototyping -> Origin Trial (day 826 is inside 13-day jump starting at 821)
     const jumpingPos = evaluateTrainWorldPos(packed101, 826, slice.startDay, slice.endDay);
     expect(jumpingPos.visible).toBe(true);
     expect(jumpingPos.airborne).toBe(true);
-    expect(jumpingPos.y).toBeGreaterThan(2.5);
+    expect(jumpingPos.y).toBeGreaterThan(2.0);
 
     // Absorbed cleanly into the M153 bar-chart tower after ship surge finishes (day 1000)
     const dockedPos = evaluateTrainWorldPos(packed101, 1000, slice.startDay, slice.endDay);

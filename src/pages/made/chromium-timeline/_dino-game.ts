@@ -157,8 +157,8 @@ export class DinoBarGame {
     for (const st of stations) {
       if (st.shippedFeatures.length === 0) continue;
       // Forgiving SNES arcade hitbox (slightly narrower & shorter than visual column so near-misses feel awesome!)
-      const hitHalfW = Math.max(1.1, st.barWidth * 0.36);
-      const hitH = Math.max(1.4, st.barHeight * 0.84);
+      const hitHalfW = Math.max(1.1, st.pileWidth * 0.36);
+      const hitH = Math.max(1.4, st.pileHeight * 0.84);
 
       if (Math.abs(dinoX - st.x) < hitHalfW + 1.0 && this.dinoY < hitH) {
         this.gameOver = true;
@@ -167,7 +167,7 @@ export class DinoBarGame {
           mstone: st.milestone.mstone,
           x: st.x,
           halfWidth: hitHalfW,
-          height: st.barHeight,
+          height: st.pileHeight,
           shippedCount: st.shippedFeatures.length,
         };
         break;

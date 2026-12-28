@@ -110,8 +110,12 @@ a:hover {
 
 .ct-brand-dino {
   image-rendering: pixelated;
-  display: block;
+  display: inline-block;
+  background-repeat: no-repeat;
   flex-shrink: 0;
+}
+:root[data-theme="night"] .ct-brand-dino {
+  filter: invert(0.88);
 }
 
 .ct-controls {

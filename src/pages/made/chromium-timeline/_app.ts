@@ -19,7 +19,7 @@ import {
 import { DinoBarGame } from "./_dino-game";
 import { createTransitShell, mountQuantifiedLoader, type TransitShellHandle } from "./_panels";
 import { RetroSfx } from "./_snes-assets";
-import { buildTransitWorldLayout, type TransitWorldLayout } from "./_transit-layout";
+import { DINO_LAG_DAYS, buildTransitWorldLayout, type TransitWorldLayout } from "./_transit-layout";
 import { VoxelTransitScene } from "./_voxel-scene";
 import type { DatasetSlice, Feature, StageKey, TimelineDataset } from "./_types";
 
@@ -55,7 +55,7 @@ function updateHudIfDayChanged(s: CoordinatorState, force = false): void {
   if (!force && dayInt === s.lastHudDay) return;
   s.lastHudDay = dayInt;
 
-  const tMs = dayOffsetToMs(s.data.baseMs, s.playheadDay);
+  const tMs = dayOffsetToMs(s.data.baseMs, Math.min(s.slice.endDay, s.playheadDay));
   const span = Math.max(1, s.slice.endDay - s.slice.startDay);
   const frac = Math.max(0, Math.min(1, (s.playheadDay - s.slice.startDay) / span));
 
@@ -290,8 +290,9 @@ function stepFrame(state: CoordinatorState, dt: number): void {
   if (state.playing && dt > 0) {
     const daysPerSec = (state.slice.endDay - state.slice.startDay) / DURATION_SEC;
     state.playheadDay += dt * daysPerSec * SPEEDS[state.speedIdx];
-    if (state.playheadDay >= state.slice.endDay) {
-      state.playheadDay = state.slice.endDay;
+    const maxPlayDay = state.slice.endDay + DINO_LAG_DAYS;
+    if (state.playheadDay >= maxPlayDay) {
+      state.playheadDay = maxPlayDay;
       state.playing = false;
       updateHudIfDayChanged(state, true);
     } else {
