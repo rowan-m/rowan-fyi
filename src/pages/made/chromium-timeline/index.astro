@@ -2,253 +2,35 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
-import "./_theme.css";
+import "./_style.css";
 ---
 
 <MetaOnlyLayout
-  title="Chromium Timeline Prototypes"
-  description="Interactive prototypes visualising Chromium feature development across 2026 from ChromeStatus, ChromiumDash, WebStatus.dev, GitHub, and blink-dev."
+  title="Chromium Transit — 2026 Feature Timeline"
+  description="Interactive subway-map visualisation of Chromium feature development across 2026 in Chrome offline Dino aesthetics, powered by public ChromeStatus, ChromiumDash, WebStatus.dev, GitHub, and blink-dev data."
   pubDate="2026-12-28"
   viewportFit="cover"
 >
-  <meta slot="head" name="color-scheme" content="dark" />
   <link
     slot="head"
     rel="icon"
-    href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧭</text></svg>"
+    href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🦖</text></svg>"
   />
-  <style slot="head" is:inline>
-    body {
-      overflow: auto;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      background: radial-gradient(ellipse 90% 60% at 50% -10%, rgba(56, 189, 248, 0.09), transparent 70%), var(--bg);
-    }
-    .hub {
-      max-width: 1120px;
-      width: 100%;
-      margin: 0 auto;
-      padding: 48px 24px 56px;
-      flex: 1;
-    }
-    .hub-header {
-      margin-bottom: 32px;
-    }
-    .hub-header h1 {
-      margin: 0 0 8px;
-      font-size: 30px;
-      font-weight: 800;
-      letter-spacing: -0.025em;
-    }
-    .hub-header p {
-      margin: 0;
-      color: var(--fg-muted);
-      font-size: 15px;
-      max-width: 68ch;
-      line-height: 1.5;
-    }
-    .stats-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin: 22px 0 32px;
-    }
-    .stat-chip {
-      padding: 8px 14px;
-      border-radius: var(--radius-sm);
-      background: var(--bg-elev);
-      border: 1px solid var(--border);
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--fg-muted);
-    }
-    .stat-chip strong {
-      color: var(--fg);
-      font-size: 14px;
-      margin-right: 4px;
-    }
-    .cards {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 18px;
-    }
-    .proto-card {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 14px;
-      padding: 20px;
-      border-radius: var(--radius-md);
-      background: var(--bg-elev);
-      border: 1px solid var(--border);
-      color: var(--fg);
-      text-decoration: none;
-      transition:
-        border-color 0.16s ease,
-        transform 0.16s ease,
-        background-color 0.16s ease;
-    }
-    .proto-card:hover {
-      text-decoration: none;
-      border-color: var(--accent);
-      background: #11192a;
-      transform: translateY(-2px);
-    }
-    .proto-tag {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-weight: 700;
-      color: var(--accent);
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-    }
-    .proto-card h2 {
-      margin: 4px 0 6px;
-      font-size: 19px;
-      font-weight: 700;
-    }
-    .proto-card p {
-      margin: 0;
-      color: var(--fg-muted);
-      font-size: 13.5px;
-      line-height: 1.5;
-    }
-    .proto-bullets {
-      margin: 0;
-      padding-left: 16px;
-      color: #cbd5e1;
-      font-size: 12.5px;
-      line-height: 1.55;
-    }
-    .proto-cta {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-weight: 700;
-      color: var(--accent);
-      font-size: 13px;
-    }
-    .hub-footer {
-      max-width: 1120px;
-      width: 100%;
-      margin: 0 auto;
-      padding: 0 24px 28px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 16px;
-      font-size: 12.5px;
-      color: var(--fg-muted);
-    }
-    .hub-footer a {
-      color: var(--fg-muted);
-    }
-    .hub-footer a:hover {
-      color: var(--fg);
-    }
-  </style>
 
-  <main class="hub">
-    <div class="hub-header">
-      <h1>
-        chromium<span style="color: var(--accent-red)">/</span>timeline{" "}
-        <span style="font-weight: 400; color: var(--fg-muted)">— Prototypes</span>
-      </h1>
-      <p>
-        Three interactive visualisations powered by the same 2026 public Chromium archive (ChromeStatus API,
-        ChromiumDash milestone schedules, WebStatus.dev UseCounters, GitHub GraphQL, and public blink-dev threads).
-      </p>
-      <div class="stats-bar" id="stats-bar">
-        <span class="stat-chip">Loading 2026 dataset…</span>
-      </div>
-    </div>
-
-    <section class="cards" aria-label="Prototype views">
-      <a class="proto-card" href="/made/chromium-timeline/proto-b/">
-        <div>
-          <div class="proto-tag">Prototype B</div>
-          <h2>Sankey Minimap + Precision Swimlanes</h2>
-          <p>Full-year stacked stage-flow minimap with draggable brush over zoomable, sortable feature swimlanes.</p>
-        </div>
-        <ul class="proto-bullets">
-          <li>Barcode-to-card semantic zoom across all 2026 features</li>
-          <li>Inline LGTM pips, Origin Trial bands, and adoption tails</li>
-          <li>Vertical activity bubbles rising cleanly off each track</li>
-        </ul>
-        <span class="proto-cta">Open Prototype B →</span>
-      </a>
-
-      <a class="proto-card" href="/made/chromium-timeline/proto-c/">
-        <div>
-          <div class="proto-tag">Prototype C · Three.js</div>
-          <h2>3D Milestone Tunnel (LinkAge Sibling)</h2>
-          <p>Fly forward along Z through M144–M159 release gates as feature splines climb through stage rings.</p>
-        </div>
-        <ul class="proto-bullets">
-          <li>Directly visible September shift from 4-week to 2-week releases</li>
-          <li>LinkAge-style bubbling LGTM, blink-dev, and GitHub particles</li>
-          <li>Auto Tour fly-through + one-click 2D flat Sankey projection</li>
-        </ul>
-        <span class="proto-cta">Open Prototype C →</span>
-      </a>
-
-      <a class="proto-card" href="/made/chromium-timeline/proto-d/">
-        <div>
-          <div class="proto-tag">Prototype D</div>
-          <h2>Live Pipeline Archipelago</h2>
-          <p>Watch Chromium's pipeline breathe as features migrate across 5 spatial stage islands in real time.</p>
-        </div>
-        <ul class="proto-bullets">
-          <li>Luminous comets leave fading trails between stage zones</li>
-          <li>Bubbling LGTM, blink-dev, and GitHub sparks on every node</li>
-          <li>Shipped features swell with live Chrome page-load adoption</li>
-        </ul>
-        <span class="proto-cta">Open Prototype D →</span>
-      </a>
-    </section>
+  <main class="ct-stage">
+    <h1
+      style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap"
+    >
+      Chromium Transit — 2026 Feature Development Timeline
+    </h1>
+    <canvas
+      id="transit-canvas"
+      aria-label="Interactive subway map timeline of Chromium feature development across 2026"
+    ></canvas>
   </main>
 
-  <footer class="hub-footer">
-    <a href="https://rowan.fyi">🌐 rowan.fyi</a>
-    <a href="https://bsky.app/profile/rowan.fyi" target="_blank" rel="noopener noreferrer">🦋 @rowan.fyi</a>
-    <a href="https://mastodon.social/@rowan_m" target="_blank" rel="noopener noreferrer">🦣 @rowan_m@mastodon.social</a>
-    <a
-      href="https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/chromium-timeline"
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      🐙 Code on GitHub
-    </a>
-  </footer>
-
   <script>
-    import { loadTimelineData } from "./_data";
-    import { el } from "./_chrome-ui";
-
-    const bar = document.getElementById("stats-bar");
-    if (bar) {
-      loadTimelineData()
-        .then((d) => {
-          const c = d.coverage;
-          const m2026 = d.milestones.filter((m) => m.stable.startsWith("2026")).length;
-          const items: [string, string][] = [
-            [String(c.totalFeatures), "active features"],
-            [String(c.shippedIn2026), `shipped in 2026 (${m2026} releases)`],
-            [String(c.withOriginTrial), "origin trials"],
-            [String(c.withLgtms), "w/ API Owner LGTMs"],
-            [String(c.withBlinkDevReplies), "w/ blink-dev replies"],
-            [String(c.withGithubActivity), "w/ GitHub activity"],
-            [String(c.withAdoption), "w/ adoption curves"],
-            [c.totalEvents.toLocaleString(), "timeline events"],
-          ];
-          bar.replaceChildren(
-            ...items.map(([num, label]) => el("span", { className: "stat-chip" }, [el("strong", {}, [num]), label])),
-          );
-        })
-        .catch((err: unknown) => {
-          const msg = err instanceof Error ? err.message : String(err);
-          bar.replaceChildren(el("span", { className: "stat-chip" }, [`Error: ${msg}`]));
-        });
-    }
+    import { initChromiumTransit } from "./_app";
+    initChromiumTransit();
   </script>
 </MetaOnlyLayout>

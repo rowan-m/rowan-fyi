@@ -4,144 +4,73 @@ export type EventType = "lgtm" | "gate_review" | "blink_dev" | "github_issue" | 
 
 export type FeatureType = "new" | "existing" | "psa" | "deprecation" | "enterprise";
 
-export type ProtoId = "b" | "c" | "d";
-
-export interface RawMilestone {
+export interface Milestone {
   mstone: number;
   branch: string | null;
-  beta: string | null;
-  earlyStable: string | null;
   stable: string;
+  branchMs: number;
+  stableMs: number;
   cadenceDays: number;
 }
 
-export interface Milestone extends RawMilestone {
-  branchMs: number;
-  betaMs: number;
-  earlyStableMs: number;
-  stableMs: number;
-}
-
-export interface RawStageEntry {
+export interface StageEntry {
   stage: StageKey;
   date: string;
-  milestone?: number | null;
-  endMilestone?: number | null;
-  endDate?: string | null;
-  threadUrl?: string | null;
-}
-
-export interface StageEntry extends RawStageEntry {
   tMs: number;
-  endMs: number | null;
+  milestone: number | null;
 }
 
-export interface RawTimelineEvent {
-  t: string;
-  type: EventType;
-  label: string;
-  author: string;
-  url?: string;
-}
-
-export interface TimelineEvent extends RawTimelineEvent {
+export interface TimelineEvent {
   id: string;
   featureId: number;
   featureName: string;
   tMs: number;
-  url: string;
+  date: string;
+  type: EventType;
+  count: number;
 }
 
-export interface SignalView {
-  text: string;
-  url: string | null;
+export interface AdoptionPoint {
+  tMs: number;
+  date: string;
+  pct: number;
 }
 
-export interface BaselineInfo {
-  status: string;
-  lowDate?: string | null;
-}
-
-export interface BlinkDevThreadLink {
-  stage: string;
-  url: string;
-  replies?: number;
-}
-
-export interface FeatureLinks {
-  chromestatus: string;
-  spec: string | null;
-  explainers: string[];
-  bug: string | null;
-  tagReview: string | null;
-  webstatus: string | null;
-  githubRepos: string[];
-  githubIssues: string[];
-  blinkDevThreads: BlinkDevThreadLink[];
+export interface AdoptionData {
+  webFeature: string;
+  latestPct: number;
+  peakPct: number;
+  pts: AdoptionPoint[];
 }
 
 export interface FeatureCounts {
   lgtms: number;
   gateReviews: number;
   blinkDevReplies: number;
-  githubIssues: number;
-  githubComments: number;
+  githubTotal: number;
   totalActivity: number;
 }
 
-export interface RawAdoptionData {
-  webFeature: string;
-  source: string;
-  latestPct: number | null;
-  peakPct: number | null;
-  points: [string, number][];
-}
-
-export interface AdoptionPoint {
-  tMs: number;
-  pct: number;
-}
-
-export interface AdoptionData extends RawAdoptionData {
-  pts: AdoptionPoint[];
-}
-
-export interface RawFeature {
+export interface Feature {
   id: number;
   name: string;
-  summary: string;
   category: string;
   featureType: FeatureType;
-  blinkComponents: string[];
-  starCount: number;
-  createdAt: string;
-  updatedAt: string;
   shippedMilestone: number | null;
   shippedDate: string | null;
+  shippedMs: number | null;
   otMilestones: [number, number | null] | null;
   currentStage: StageKey;
-  signals: {
-    firefox: SignalView | null;
-    safari: SignalView | null;
-    webdev: SignalView | null;
-    baseline: BaselineInfo | null;
-  };
-  links: FeatureLinks;
-  stages: RawStageEntry[];
-  events: RawTimelineEvent[];
-  counts: FeatureCounts;
-  adoption: RawAdoptionData | null;
-}
-
-export interface Feature extends Omit<RawFeature, "stages" | "events" | "adoption"> {
-  createdMs: number;
-  updatedMs: number;
-  shippedMs: number | null;
   firstMs: number;
+  firstDate: string;
   lastActiveMs: number;
   stages: StageEntry[];
   events: TimelineEvent[];
+  counts: FeatureCounts;
   adoption: AdoptionData | null;
+  chromestatusUrl: string;
+  blinkDevUrl: string | null;
+  githubUrl: string | null;
 }
 
 export interface DatasetCoverage {
@@ -155,28 +84,15 @@ export interface DatasetCoverage {
   totalEvents: number;
 }
 
-export interface RawTimelineDataset {
-  generatedAt: string;
-  defaultRange: { start: string; end: string };
-  coverage: DatasetCoverage;
-  milestones: RawMilestone[];
-  features: RawFeature[];
-}
-
 export interface TimelineDataset {
   generatedAt: string;
   defaultRange: { start: string; end: string };
   coverage: DatasetCoverage;
   milestones: Milestone[];
+  milestonesSource: "live" | "cached";
   features: Feature[];
   featureById: Map<number, Feature>;
   categories: string[];
-}
-
-export interface SliceFilters {
-  category?: string;
-  featureType?: string;
-  onlyAdopted?: boolean;
 }
 
 export interface DatasetSlice {
@@ -187,15 +103,82 @@ export interface DatasetSlice {
   allEvents: TimelineEvent[];
 }
 
-export interface StageFlowPoint {
-  tMs: number;
-  counts: Record<StageKey, number>;
-  total: number;
+export interface LoadProgress {
+  step: number;
+  totalSteps: number;
+  percent: number;
+  label: string;
+  detail: string;
 }
 
-export interface StageFlowSummary {
-  series: StageFlowPoint[];
-  transitions: Map<string, number>;
+export interface LiveSignal {
+  text: string;
+  url: string | null;
+}
+
+export interface LiveActivityItem {
+  date: string;
+  kind: "lgtm" | "gate" | "comment";
+  author: string;
+  text: string;
+}
+
+export interface LiveFeatureDetail {
+  id: number;
+  summary: string;
+  blinkComponents: string[];
+  starCount: number;
+  specUrl: string | null;
+  explainerUrls: string[];
+  bugUrl: string | null;
+  tagReviewUrl: string | null;
+  blinkDevUrls: { stage: string; url: string }[];
+  signals: {
+    firefox: LiveSignal | null;
+    safari: LiveSignal | null;
+    webdev: LiveSignal | null;
+    baseline: { status: string; lowDate: string | null } | null;
+  };
+  recentActivity: LiveActivityItem[];
+  source: "live" | "fallback";
+}
+
+/* Compact wire formats stored in public/data/chromium-timeline/{core,events}.json */
+
+export type CompactStageTuple = [number, number] | [number, number, number];
+export type CompactEventTuple = [number, number] | [number, number, number];
+export type CompactAdoptionTuple = [string, number, [number, number][]];
+
+export interface CompactFeatureRecord {
+  i: number;
+  n: string;
+  c: number;
+  t: number;
+  m?: number;
+  ot?: [number, number | null];
+  s: CompactStageTuple[];
+  k: [number, number, number, number];
+  a?: CompactAdoptionTuple;
+  b?: string;
+  g?: string;
+  u?: string;
+}
+
+export interface CompactCorePayload {
+  v: number;
+  base: string;
+  gen: string;
+  range: { start: string; end: string };
+  cats: string[];
+  cov: DatasetCoverage;
+  ms: [number, number | null, number, number][];
+  f: CompactFeatureRecord[];
+}
+
+export interface CompactEventsPayload {
+  v: number;
+  base: string;
+  e: [number, CompactEventTuple[]][];
 }
 
 export interface UrlState {
