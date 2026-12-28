@@ -1,11 +1,11 @@
 /**
  * Three.js 16-bit SNES Overworld + Micro Machines Winding Circuit Scene Engine.
- * - Calendar-driven seasonal 16-bit pixel-art overworld map (Winter -> Spring -> Summer -> Autumn -> Winter)
- * - Dramatic multi-bend 2D course with constant-width normal-offset lanes & 16-bit wooden plank river bridges
- * - 16-bit pixel-stitched active feature trails (1 GPU draw call, zero future clutter)
- * - Sleek single-feature glowing pixel-outlined ribbon + diamond waypoint gems + bouncing 16-bit golden cursor
- * - 16-bit cel-shaded individual stacked feature bricks cascading onto curve-aligned 2x2 Milestone piles
- * - Exact official Chromium T-Rex trailing 16 days behind the frontier so it leaps COMPLETED piles!
+ *  - Full-bleed endless seasonal island surrounded by GPU-animated ocean, Great River & cascading waterfall
+ *  - High-contrast dark SNES Grand Prix circuit with red/cream Mario Kart kerbs & stage-colored lane guides
+ *  - 32-day rolling slipstream trails, curve-banking vehicles, fixed DoubleSide ground shadows, wind-swaying groves
+ *  - Seasonal ambient biome weather motes, release-day Milestone shockwaves, 3 distinct drifting clouds & bobbing sailboat
+ *  - Dynamic anti-spoiler Milestone brick-count badges rising atop each tower as features ship
+ *  - Official Chromium T-Rex running on the Shipped stack lane in arcade mini-game mode with squash/stretch & bonk shake
  */
 
 import * as THREE from "three";
@@ -23,16 +23,18 @@ import {
   createEventAtlasTexture,
   createFeatureAtlasTexture,
   createOverworldPropsAtlasTexture,
-  createPixelCloudTexture,
+  createPixelCloudTextures,
+  createSailboatTexture,
   createSnesSkyTexture,
   createSpotlightCursorTexture,
   loadOfficialDinoTexture,
 } from "./_snes-assets";
 import {
+  BRICK_LAYER_STEP,
+  BRICK_STAGGER_DAYS,
   DINO_LAG_DAYS,
-  DINO_RAIL_OFFSET,
+  SHIP_SURGE_DAYS,
   STAGE_Z,
-  TRUNK_DISPLAY_ORDER,
   buildSpotlightWaypoints,
   courseFrame,
   coursePoint,
@@ -44,25 +46,30 @@ import {
   type TransitWorldLayout,
 } from "./_transit-layout";
 import {
+  applyBrickThemeUniforms,
   buildStageColorUniforms,
   createGpuActiveTrailsMesh,
   createGpuDinoBillboardMesh,
   createGpuFeatureSpritesMesh,
   createGpuFeatureStacksMesh,
-  createGpuJumpArcsMesh,
   createGpuOverworldPropsMesh,
   createGpuPopupsMesh,
   createGpuShadowsMesh,
+  createGpuShockwavesMesh,
   createGpuSpotlightRibbon,
+  createGpuWeatherMesh,
+  createMode7WaterMaterial,
   type GpuActiveTrailsHandle,
   type GpuDinoBillboardHandle,
   type GpuFeatureStacksHandle,
   type GpuFeaturesHandle,
-  type GpuJumpArcsHandle,
   type GpuOverworldPropsHandle,
   type GpuPopupsHandle,
   type GpuShadowsHandle,
+  type GpuShockwavesHandle,
   type GpuSpotlightRibbonHandle,
+  type GpuWeatherHandle,
+  type Mode7FloorHandle,
 } from "./_voxel-shaders";
 import type { Feature } from "./_types";
 
@@ -77,30 +84,33 @@ interface ThemePalette {
   cardInner: string;
   cardShadow: string;
   expressAccent: string;
+  countBorder: string;
 }
 
 function getTheme(isNight: boolean): ThemePalette {
   if (isNight) {
     return {
-      bg: 0x161d31,
-      ink: "#e8eef8",
-      inkHex: 0x94a3b8,
-      muted: "#94a3b8",
-      cardBg: "#1e2436",
-      cardInner: "#3b4661",
-      cardShadow: "#090c14",
-      expressAccent: "#fca5a5",
+      bg: 0x0f1f38,
+      ink: "#f3eedc",
+      inkHex: 0x7e96c4,
+      muted: "#9db0d4",
+      cardBg: "#151c30",
+      cardInner: "#37466b",
+      cardShadow: "#060912",
+      expressAccent: "#f87171",
+      countBorder: "#4ade80",
     };
   }
   return {
-    bg: 0xcbe4f6,
-    ink: "#161d2e",
-    inkHex: 0x475569,
-    muted: "#475569",
-    cardBg: "#fdfbf4",
-    cardInner: "#c4bfa8",
-    cardShadow: "#161d2e",
-    expressAccent: "#b91c1c",
+    bg: 0x2a66ad,
+    ink: "#2a2118",
+    inkHex: 0x5c4b37,
+    muted: "#6b5a45",
+    cardBg: "#f6eedc",
+    cardInner: "#d4c39e",
+    cardShadow: "#1e1610",
+    expressAccent: "#c81e1e",
+    countBorder: "#15803d",
   };
 }
 
@@ -119,21 +129,87 @@ function isWebGLAvailable(): boolean {
 function computeIdealCamera(
   flat: boolean,
   aspect: number,
+  drawerOpen = false,
 ): { pos: [number, number, number]; target: [number, number, number] } {
   const halfFovRad = THREE.MathUtils.degToRad(15);
   const tanHalfY = Math.tan(halfFovRad);
   const tanHalfX = tanHalfY * Math.max(0.85, aspect);
   const distW = 132 / tanHalfX;
-  const distH = (flat ? 70 : 60) / tanHalfY;
-  const dist = Math.max(distW, distH, 268);
-  const target: [number, number, number] = [-5, 0, 2];
+  const distH = (flat ? 66 : 58) / tanHalfY;
+  const dist = Math.max(distW, distH, 264);
+  // Nudge target right when Quest Card sits on the right so M155-M159 frame completely unobstructed!
+  const targetX = drawerOpen ? 22 : -3;
+  const target: [number, number, number] = [targetX, 0, 2];
   if (flat) {
-    return { pos: [-5, dist * 1.04, 2.5], target };
+    return { pos: [targetX, dist * 1.02, 2.5], target };
   }
-  return { pos: [-5, dist * 0.62, 2 + dist * 0.78], target };
+  return { pos: [targetX, dist * 0.56, 2 + dist * 0.8], target };
 }
 
-/** Crisp 16-bit SNES RPG-box label plate (notched pixel corners + inner bevel + pixel drop shadow). */
+function drawPlateCanvas(
+  canvas: HTMLCanvasElement,
+  text: string,
+  subtext: string | null,
+  borderColor: string,
+  innerColor: string,
+  textColor: string,
+  subColor: string,
+  bgColor: string,
+  shadowColor: string,
+): void {
+  const ctx = canvas.getContext("2d");
+  const fontMain = '700 22px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+  const fontSub = '700 13px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+
+  let w = 80;
+  if (ctx) {
+    ctx.font = fontMain;
+    w = Math.ceil(ctx.measureText(text).width) + 28;
+    if (subtext) {
+      ctx.font = fontSub;
+      w = Math.max(w, Math.ceil(ctx.measureText(subtext).width) + 26);
+    }
+  }
+  const h = subtext ? 52 : 38;
+  canvas.width = Math.max(48, w);
+  canvas.height = h;
+
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = false;
+  const cw = canvas.width - 3;
+  const ch = canvas.height - 3;
+
+  ctx.fillStyle = shadowColor;
+  ctx.fillRect(3, 3, cw - 1, ch - 1);
+
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(2, 0, cw - 4, ch);
+  ctx.fillRect(0, 2, cw, ch - 4);
+
+  ctx.fillStyle = borderColor;
+  ctx.fillRect(2, 0, cw - 4, 2);
+  ctx.fillRect(2, ch - 2, cw - 4, 2);
+  ctx.fillRect(0, 2, 2, ch - 4);
+  ctx.fillRect(cw - 2, 2, 2, ch - 4);
+
+  ctx.fillStyle = innerColor;
+  ctx.fillRect(3, 2, cw - 6, 1);
+  ctx.fillRect(3, ch - 3, cw - 6, 1);
+  ctx.fillRect(2, 3, 1, ch - 6);
+  ctx.fillRect(cw - 3, 3, 1, ch - 6);
+
+  ctx.fillStyle = textColor;
+  ctx.font = fontMain;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, cw * 0.5, subtext ? 19 : ch * 0.5 + 1);
+  if (subtext) {
+    ctx.fillStyle = subColor;
+    ctx.font = fontSub;
+    ctx.fillText(subtext, cw * 0.5, 38);
+  }
+}
+
 function makePlateSprite(
   text: string,
   subtext: string | null,
@@ -143,84 +219,20 @@ function makePlateSprite(
   subColor: string,
   bgColor: string,
   shadowColor: string,
-  leftSwatchColor: string | null = null,
+  scaleFactor = 0.08,
 ): THREE.Sprite {
   const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext("2d");
-  const padX = leftSwatchColor ? 24 : 16;
-  const fontMain = '700 20px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
-  const fontSub = '700 13px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
-
-  let w = 112;
-  if (ctx) {
-    ctx.font = fontMain;
-    w = Math.ceil(ctx.measureText(text).width) + padX + 18;
-    if (subtext) {
-      ctx.font = fontSub;
-      w = Math.max(w, Math.ceil(ctx.measureText(subtext).width) + padX + 18);
-    }
-  }
-  const h = subtext ? 50 : 36;
-  canvas.width = Math.max(54, w);
-  canvas.height = h;
-
-  if (ctx) {
-    ctx.imageSmoothingEnabled = false;
-    const cw = canvas.width - 3;
-    const ch = canvas.height - 3;
-
-    // Crisp 2-px offset pixel drop shadow
-    ctx.fillStyle = shadowColor;
-    ctx.fillRect(3, 3, cw - 1, ch - 1);
-
-    // Clean notched 16-bit dialog box body
-    ctx.fillStyle = bgColor;
-    ctx.fillRect(2, 0, cw - 4, ch);
-    ctx.fillRect(0, 2, cw, ch - 4);
-
-    // Crisp 2-px pixel frame with notched corners
-    ctx.fillStyle = borderColor;
-    ctx.fillRect(2, 0, cw - 4, 2);
-    ctx.fillRect(2, ch - 2, cw - 4, 2);
-    ctx.fillRect(0, 2, 2, ch - 4);
-    ctx.fillRect(cw - 2, 2, 2, ch - 4);
-
-    // Subtle 1-px inner bevel rim
-    ctx.fillStyle = innerColor;
-    ctx.fillRect(3, 2, cw - 6, 1);
-    ctx.fillRect(3, ch - 3, cw - 6, 1);
-    ctx.fillRect(2, 3, 1, ch - 6);
-    ctx.fillRect(cw - 3, 3, 1, ch - 6);
-
-    if (leftSwatchColor) {
-      ctx.fillStyle = leftSwatchColor;
-      ctx.fillRect(3, 3, 10, ch - 6);
-    }
-    ctx.fillStyle = textColor;
-    ctx.font = fontMain;
-    ctx.textAlign = leftSwatchColor ? "left" : "center";
-    ctx.textBaseline = "middle";
-    const tx = leftSwatchColor ? 19 : cw * 0.5;
-    ctx.fillText(text, tx, subtext ? 18 : ch * 0.5 + 1);
-    if (subtext) {
-      ctx.fillStyle = subColor;
-      ctx.font = fontSub;
-      ctx.fillText(subtext, tx, 36);
-    }
-  }
-
+  drawPlateCanvas(canvas, text, subtext, borderColor, innerColor, textColor, subColor, bgColor, shadowColor);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearFilter;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
-  const scale = 0.082;
-  sprite.scale.set(canvas.width * scale, canvas.height * scale, 1);
+  sprite.scale.set(canvas.width * scaleFactor, canvas.height * scaleFactor, 1);
   sprite.renderOrder = 20;
   return sprite;
 }
 
-/** Builds a delicate flat 16-bit diamond waypoint gem resting neatly on the road (replaces chunky 3D square posts!). */
 function makeWaypointGem(colorHex: number, borderHex: number, radius: number): THREE.Group {
   const g = new THREE.Group();
   const outer = new THREE.Mesh(
@@ -278,21 +290,30 @@ function formatStopTag(
   return `${STAGE_LINES[stage].short} · ${shortDate}`;
 }
 
-/** Resolves official Chromium T-Rex sprite frame using exact tangent-projected distance along the winding curve. */
+export interface ManualDinoPose {
+  y: number;
+  ducking: boolean;
+  bonked: boolean;
+  squashX?: number;
+  squashY?: number;
+}
+
 function resolveDinoPose(
   dinoX: number,
   dinoZ: number,
   elapsedSec: number,
   playing: boolean,
   stations: readonly MilestoneStation[],
-  manualDino?: { y: number; ducking: boolean; bonked: boolean } | null,
-): { y: number; frame: number } {
+  manualDino?: ManualDinoPose | null,
+): { y: number; frame: number; squashX: number; squashY: number } {
   const stride = Math.floor(elapsedSec * 12) % 2;
   if (manualDino) {
-    if (manualDino.bonked) return { y: manualDino.y, frame: 3 };
-    if (manualDino.y > 0.35) return { y: manualDino.y, frame: 0 };
-    if (manualDino.ducking) return { y: manualDino.y, frame: stride === 0 ? 4 : 5 };
-    return { y: manualDino.y, frame: stride === 0 ? 1 : 2 };
+    const sx = manualDino.squashX ?? 1;
+    const sy = manualDino.squashY ?? 1;
+    if (manualDino.bonked) return { y: manualDino.y, frame: 3, squashX: 1.12, squashY: 0.9 };
+    if (manualDino.y > 0.35) return { y: manualDino.y, frame: 0, squashX: sx, squashY: sy };
+    if (manualDino.ducking) return { y: manualDino.y, frame: stride === 0 ? 4 : 5, squashX: sx, squashY: sy };
+    return { y: manualDino.y, frame: stride === 0 ? 1 : 2, squashX: sx, squashY: sy };
   }
 
   let dinoY = 0;
@@ -302,16 +323,16 @@ function resolveDinoPose(
     const dz = dinoZ - st.z;
     const along = Math.abs(dx * st.tx + dz * st.tz);
     const across = Math.abs(dx * st.nx + dz * st.nz);
-    const jumpSpan = Math.max(5.0, st.pileWidth * 1.6);
+    const jumpSpan = Math.max(4.8, st.pileWidth * 1.55);
     if (along < jumpSpan && across < 6.0) {
       const arc = Math.cos((along / jumpSpan) * (Math.PI * 0.5));
-      dinoY = Math.max(dinoY, arc * (st.pileHeight + 2.2));
+      dinoY = Math.max(dinoY, arc * (st.pileHeight + 2.0));
     }
   }
 
-  if (dinoY > 0.35) return { y: dinoY, frame: 0 };
-  if (playing) return { y: dinoY, frame: stride === 0 ? 1 : 2 };
-  return { y: dinoY, frame: 0 };
+  if (dinoY > 0.35) return { y: dinoY, frame: 0, squashX: 0.94, squashY: 1.06 };
+  if (playing) return { y: dinoY, frame: stride === 0 ? 1 : 2, squashX: 1, squashY: 1 };
+  return { y: dinoY, frame: 0, squashX: 1, squashY: 1 };
 }
 
 export class WebGLUnavailableError extends Error {
@@ -327,8 +348,22 @@ export interface PickResult {
   feature: Feature | null;
 }
 
+interface DriftingCloud {
+  sprite: THREE.Sprite;
+  speed: number;
+  minX: number;
+  maxX: number;
+}
+
+interface DynamicCountBadge {
+  station: MilestoneStation;
+  sprite: THREE.Sprite;
+  canvas: HTMLCanvasElement;
+  tex: THREE.CanvasTexture;
+  lastCount: number;
+}
+
 export class VoxelTransitScene {
-  private readonly container: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
@@ -347,29 +382,38 @@ export class VoxelTransitScene {
   private readonly cursorTex: THREE.CanvasTexture;
   private readonly dinoAtlas: THREE.Texture;
   private skyTex: THREE.CanvasTexture;
-  private cloudTex: THREE.CanvasTexture;
+  private cloudTextures: THREE.CanvasTexture[];
+  private sailboatTex: THREE.CanvasTexture;
   private mode7Tex: THREE.CanvasTexture | null = null;
+  private floorHandle: Mode7FloorHandle | null = null;
 
   private trailsHandle: GpuActiveTrailsHandle | null = null;
   private featuresHandle: GpuFeaturesHandle | null = null;
   private shadowsHandle: GpuShadowsHandle | null = null;
-  private jumpArcsHandle: GpuJumpArcsHandle | null = null;
   private stacksHandle: GpuFeatureStacksHandle | null = null;
   private popupsHandle: GpuPopupsHandle | null = null;
   private propsHandle: GpuOverworldPropsHandle | null = null;
+  private weatherHandle: GpuWeatherHandle | null = null;
+  private shockwavesHandle: GpuShockwavesHandle | null = null;
   private spotlightRibbon: GpuSpotlightRibbonHandle | null = null;
   private spotlightCursor: THREE.Sprite | null = null;
   private readonly dinoHandle: GpuDinoBillboardHandle;
+
+  private clouds: DriftingCloud[] = [];
+  private sailboatSprite: THREE.Sprite | null = null;
+  private countBadges: DynamicCountBadge[] = [];
 
   private layout: TransitWorldLayout | null = null;
   private isNight = false;
   private flatMode = false;
   private dinoGameActive = false;
+  private drawerOpen = false;
   private spotlightFeatureId: number | null = null;
   private playheadDay = 0;
   private dinoWorldX = -104;
   private dinoWorldY = 0;
   private dinoWorldZ = 20;
+  private shakeTimer = 0;
 
   private readonly targetCamPos = new THREE.Vector3();
   private readonly targetLookAt = new THREE.Vector3();
@@ -385,10 +429,9 @@ export class VoxelTransitScene {
   private dirty = true;
 
   constructor(container: HTMLElement) {
-    this.container = container;
     const rect = container.getBoundingClientRect();
     const w = Math.max(320, rect.width || window.innerWidth);
-    const h = Math.max(240, rect.height || window.innerHeight - 112);
+    const h = Math.max(240, rect.height || window.innerHeight);
 
     if (!isWebGLAvailable()) {
       throw new WebGLUnavailableError();
@@ -410,7 +453,7 @@ export class VoxelTransitScene {
     this.renderer.domElement.tabIndex = 0;
     this.renderer.domElement.setAttribute(
       "aria-label",
-      "Interactive 16-bit seasonal Chromium feature timeline overworld. Drag to pan, right-drag to tilt, scroll to zoom, click a feature or release pile to inspect, or click the Chrome Dino to play.",
+      "Interactive 16-bit seasonal Chromium 2026 feature overworld. Drag to pan, right-drag to tilt, scroll to zoom, click a feature or release tower to inspect, or press Up to jump the 2026 release towers as Chrome Dino.",
     );
     container.append(this.renderer.domElement);
 
@@ -427,9 +470,9 @@ export class VoxelTransitScene {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.screenSpacePanning = true;
-    this.controls.maxPolarAngle = Math.PI * 0.45;
+    this.controls.maxPolarAngle = Math.PI * 0.43;
     this.controls.minDistance = 32;
-    this.controls.maxDistance = 520;
+    this.controls.maxDistance = 470;
     this.controls.target.set(...ideal.target);
     this.controls.mouseButtons = {
       LEFT: THREE.MOUSE.PAN,
@@ -448,13 +491,13 @@ export class VoxelTransitScene {
     dir.position.set(-55, 110, 75);
     this.scene.add(hemi, dir);
 
-    // Subtle perpendicular frontier sweep bar rotated dynamically along the winding course
-    const beamGeom = new THREE.PlaneGeometry(0.32, 36);
+    // Clean perpendicular calendar frontier sweep bar
+    const beamGeom = new THREE.PlaneGeometry(0.36, 36.5);
     beamGeom.rotateX(-Math.PI * 0.5);
-    const beamMat = new THREE.MeshBasicMaterial({ color: pal.inkHex, transparent: true, opacity: 0.24 });
+    const beamMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.34 });
     this.playheadBeam = new THREE.Mesh(beamGeom, beamMat);
-    this.playheadBeam.position.set(-104, 0.07, 0);
-    this.playheadBeam.renderOrder = 1;
+    this.playheadBeam.position.set(-104, 0.1, 0);
+    this.playheadBeam.renderOrder = 2;
     this.scene.add(this.playheadBeam);
 
     this.featureAtlas = createFeatureAtlasTexture(false);
@@ -465,8 +508,10 @@ export class VoxelTransitScene {
       this.dirty = true;
     });
     this.skyTex = createSnesSkyTexture(false);
-    this.cloudTex = createPixelCloudTexture(false);
+    this.cloudTextures = createPixelCloudTextures(false);
+    this.sailboatTex = createSailboatTexture(false);
 
+    this.weatherHandle = createGpuWeatherMesh(false);
     this.dinoHandle = createGpuDinoBillboardMesh(this.dinoAtlas);
     this.scene.add(
       this.mode7Group,
@@ -474,6 +519,7 @@ export class VoxelTransitScene {
       this.sceneryGroup,
       this.labelGroup,
       this.spotlightGroup,
+      this.weatherHandle.mesh,
       this.dinoHandle.group,
     );
 
@@ -500,17 +546,17 @@ export class VoxelTransitScene {
     this.trailsHandle = createGpuActiveTrailsMesh(layout, this.isNight);
     this.featuresHandle = createGpuFeatureSpritesMesh(layout, this.featureAtlas);
     this.shadowsHandle = createGpuShadowsMesh(layout);
-    this.jumpArcsHandle = createGpuJumpArcsMesh(layout, this.isNight);
     this.stacksHandle = createGpuFeatureStacksMesh(layout, this.isNight);
     this.popupsHandle = createGpuPopupsMesh(layout, this.eventAtlas);
     this.propsHandle = createGpuOverworldPropsMesh(buildOverworldProps(layout), this.propsAtlas);
+    this.shockwavesHandle = createGpuShockwavesMesh(layout, this.isNight);
 
     this.scene.add(
       this.shadowsHandle.mesh,
+      this.shockwavesHandle.mesh,
       this.trailsHandle.mesh,
       this.propsHandle.group,
       this.stacksHandle.mesh,
-      this.jumpArcsHandle.mesh,
       this.featuresHandle.mesh,
       this.popupsHandle.mesh,
     );
@@ -518,6 +564,7 @@ export class VoxelTransitScene {
     this.rebuildCircuitFloor();
     this.rebuildScenery();
     this.rebuildLabels();
+    this.applyTrafficOpacity();
     this.setSpotlight(this.spotlightFeatureId);
     this.dirty = true;
   }
@@ -527,9 +574,9 @@ export class VoxelTransitScene {
       this.trailsHandle,
       this.featuresHandle,
       this.shadowsHandle,
-      this.jumpArcsHandle,
       this.stacksHandle,
       this.popupsHandle,
+      this.shockwavesHandle,
     ];
     for (const h of meshes) {
       if (!h) continue;
@@ -543,33 +590,38 @@ export class VoxelTransitScene {
     this.trailsHandle = null;
     this.featuresHandle = null;
     this.shadowsHandle = null;
-    this.jumpArcsHandle = null;
     this.stacksHandle = null;
     this.popupsHandle = null;
+    this.shockwavesHandle = null;
     this.propsHandle = null;
   }
 
   private rebuildCircuitFloor(): void {
     disposeGroup(this.mode7Group);
     disposeGroup(this.horizonGroup);
+    this.clouds = [];
     this.mode7Tex?.dispose();
     this.mode7Tex = null;
+    this.floorHandle = null;
     if (!this.layout) return;
 
+    const pal = getTheme(this.isNight);
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.mode7Tex = createMode7GroundTexture(this.layout, this.isNight, maxAniso);
     const geom = new THREE.PlaneGeometry(MODE7_PLANE_W, MODE7_PLANE_D);
     geom.rotateX(-Math.PI * 0.5);
-    const mat = new THREE.MeshBasicMaterial({ map: this.mode7Tex });
-    const floor = new THREE.Mesh(geom, mat);
+
+    this.floorHandle = createMode7WaterMaterial(this.mode7Tex, this.isNight, pal.bg);
+    const floor = new THREE.Mesh(geom, this.floorHandle.material);
     floor.position.set(MODE7_ORIGIN_X, 0, MODE7_ORIGIN_Z);
     floor.renderOrder = 0;
     this.mode7Group.add(floor);
 
-    const skyGeom = new THREE.PlaneGeometry(440, 96);
+    // Wide seamless SNES parallax sky & seasonal mountain range sized cleanly to the top horizon band!
+    const skyGeom = new THREE.PlaneGeometry(680, 46);
     const skyMat = new THREE.MeshBasicMaterial({ map: this.skyTex, fog: false });
     const skyWall = new THREE.Mesh(skyGeom, skyMat);
-    skyWall.position.set(MODE7_ORIGIN_X, 44, MODE7_ORIGIN_Z - MODE7_PLANE_D * 0.5 - 6);
+    skyWall.position.set(MODE7_ORIGIN_X, 20, MODE7_ORIGIN_Z - MODE7_PLANE_D * 0.5 + 4);
     skyWall.renderOrder = 0;
     this.horizonGroup.add(skyWall);
     this.horizonGroup.visible = !this.flatMode || this.dinoGameActive;
@@ -577,133 +629,162 @@ export class VoxelTransitScene {
 
   private rebuildScenery(): void {
     disposeGroup(this.sceneryGroup);
+    this.sailboatSprite = null;
+    this.clouds = [];
     if (!this.layout) return;
 
-    // 1. Compact 16-bit lane entry bollards aligned perpendicularly along the west entrance
-    const entryU = -1.04;
-    for (const stage of TRUNK_DISPLAY_ORDER) {
-      const hex = this.isNight ? STAGE_LINES[stage].hexNight : STAGE_LINES[stage].hexDay;
-      const pt = coursePoint(entryU, STAGE_Z[stage]);
-      const pylonMat = new THREE.MeshLambertMaterial({ color: hex, flatShading: true });
-      const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.8, 1.5, 6), pylonMat);
-      pylon.position.set(pt.x, 0.75, pt.z);
-      this.sceneryGroup.add(pylon);
-    }
-
-    // 2. Authentic 16-bit pixel clouds drifting in front of the pixel mountain panorama
-    const cloudCoords: readonly [number, number, number, number][] = [
-      [-98, 28, -68, 16],
-      [-34, 32, -70, 18],
-      [36, 30, -69, 16],
-      [98, 31, -67, 17],
+    // 1. Six gently drifting 16-bit SNES clouds positioned right inside the visible sky band!
+    const cloudSpecs: readonly [number, number, number, number, number, number][] = [
+      [-148, 22, -114, 18, 0, 1.3],
+      [-82, 26, -116, 20, 1, 1.0],
+      [-18, 21, -115, 17, 2, 1.45],
+      [48, 25, -116, 19, 0, 1.1],
+      [112, 22, -114, 18, 1, 1.35],
+      [172, 26, -117, 19, 2, 0.95],
     ];
-    for (const [cx, cy, cz, cw] of cloudCoords) {
-      const mat = new THREE.SpriteMaterial({ map: this.cloudTex, transparent: true });
+    for (const [cx, cy, cz, cw, variant, speed] of cloudSpecs) {
+      const tex = this.cloudTextures[variant % this.cloudTextures.length];
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
       const spr = new THREE.Sprite(mat);
       spr.scale.set(cw, cw * 0.5, 1);
       spr.position.set(cx, cy, cz);
       this.horizonGroup.add(spr);
+      this.clouds.push({ sprite: spr, speed, minX: -225, maxX: 225 });
     }
+
+    // 2. Tiny bobbing 16-bit sailboat in the Eastern Sapphire Bay
+    const boatMat = new THREE.SpriteMaterial({ map: this.sailboatTex, transparent: true });
+    const boat = new THREE.Sprite(boatMat);
+    boat.scale.set(6.2, 6.2, 1);
+    boat.position.set(126, 2.2, 34);
+    boat.renderOrder = 4;
+    this.sailboatSprite = boat;
+    this.sceneryGroup.add(boat);
   }
 
-  private findMilestonePlatePos(
+  private createDynamicCountBadge(st: MilestoneStation, pal: ThemePalette): DynamicCountBadge {
+    const canvas = document.createElement("canvas");
+    drawPlateCanvas(canvas, "0", null, pal.countBorder, pal.cardInner, pal.ink, pal.muted, pal.cardBg, pal.cardShadow);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const badge = new THREE.Sprite(mat);
+    badge.scale.set(canvas.width * 0.058, canvas.height * 0.058, 1);
+    badge.position.set(st.x, 2.2, st.z);
+    badge.renderOrder = 21;
+    badge.visible = false;
+    this.labelGroup.add(badge);
+    return { station: st, sprite: badge, canvas, tex, lastCount: -1 };
+  }
+
+  private addMilestonePlate(
+    st: MilestoneStation,
     anchor: { x: number; z: number },
-    placed: readonly { x: number; z: number }[],
-  ): { x: number; z: number; tier: number } {
-    const liftTiers = [5.8, 14.6, 23.4, 32.2, 41.0];
-    for (let t = 0; t < liftTiers.length; t++) {
-      const candZ = anchor.z - liftTiers[t];
-      const collides = placed.some((p) => Math.abs(anchor.x - p.x) < 13.6 && Math.abs(candZ - p.z) < 6.8);
-      if (!collides || t === liftTiers.length - 1) {
-        return { x: anchor.x, z: candZ, tier: t };
-      }
+    tier: number,
+    isExpressStart: boolean,
+    pal: ThemePalette,
+  ): void {
+    const liftZ = tier === 0 ? 4.4 : 10.6;
+    const border = isExpressStart ? pal.expressAccent : pal.ink;
+    const plate = makePlateSprite(
+      `M${st.milestone.mstone}`,
+      isExpressStart ? "2W SHIFT" : null,
+      border,
+      pal.cardInner,
+      isExpressStart ? border : pal.ink,
+      pal.expressAccent,
+      pal.cardBg,
+      pal.cardShadow,
+      0.078,
+    );
+    plate.position.set(anchor.x, 1.8, anchor.z - liftZ);
+    this.labelGroup.add(plate);
+
+    if (tier === 1) {
+      const lineGeom = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(anchor.x, 0.25, anchor.z + 0.4),
+        new THREE.Vector3(anchor.x, 0.25, anchor.z - liftZ + 1.8),
+      ]);
+      const lineMat = new THREE.LineBasicMaterial({
+        color: isExpressStart ? 0xdc2626 : pal.inkHex,
+        transparent: true,
+        opacity: isExpressStart ? 0.72 : 0.42,
+      });
+      this.labelGroup.add(new THREE.Line(lineGeom, lineMat));
     }
-    return { x: anchor.x, z: anchor.z - liftTiers[0], tier: 0 };
   }
 
   private rebuildLabels(): void {
     disposeGroup(this.labelGroup);
+    this.countBadges = [];
     if (!this.layout) return;
     const pal = getTheme(this.isNight);
 
-    // 1. Left-edge human-readable lifecycle plates stacked neatly near the curved SW entrance
-    const entryU = -1.05;
-    for (const stage of TRUNK_DISPLAY_ORDER) {
-      const line = STAGE_LINES[stage];
-      const col = this.isNight ? line.colorNight : line.colorDay;
-      const pt = coursePoint(entryU, STAGE_Z[stage]);
-      const plate = makePlateSprite(
-        line.short.toUpperCase(),
-        null,
-        pal.ink,
-        pal.cardInner,
-        pal.ink,
-        pal.muted,
-        pal.cardBg,
-        pal.cardShadow,
-        col,
-      );
-      plate.position.set(pt.x - 12.0, 1.4, pt.z);
-      this.labelGroup.add(plate);
-    }
-
-    // 2. Milestone plates lifted cleanly along -Z (strictly left-to-right chronological, zero radial spoke convergence!)
+    // Clean diegetic Milestone plates — max 2 neat staggered rows (no 5-tier flagpoles, no blurry micro-dates!)
     let expressMarked = false;
-    const placedPlates: { x: number; z: number }[] = [];
+    let lastX = -999;
+    let lastTier = 0;
 
     for (let i = 0; i < this.layout.stations.length; i++) {
       const st = this.layout.stations[i];
       const isExpressStart = !expressMarked && st.milestone.cadenceDays <= 16 && i > 0;
       if (isExpressStart) expressMarked = true;
 
-      const border = isExpressStart ? pal.expressAccent : pal.ink;
-      const sub = isExpressStart
-        ? `${formatShortMon3(st.milestone.stableMs)} · 2w`
-        : formatShortMon3(st.milestone.stableMs);
-      const plate = makePlateSprite(
-        `M${st.milestone.mstone}`,
-        sub,
-        border,
-        pal.cardInner,
-        isExpressStart ? border : pal.ink,
-        pal.muted,
-        pal.cardBg,
-        pal.cardShadow,
-      );
+      const anchor = coursePoint(st.u, STAGE_Z.incubating - 2.6);
+      const tooClose = Math.abs(anchor.x - lastX) < 12.2;
+      let tier = 0;
+      if (tooClose) tier = lastTier === 0 ? 1 : 0;
+      lastX = anchor.x;
+      lastTier = tier;
 
-      const anchor = coursePoint(st.u, STAGE_Z.incubating - 2.2);
-      const pos = this.findMilestonePlatePos(anchor, placedPlates);
-      placedPlates.push({ x: pos.x, z: pos.z });
-      plate.position.set(pos.x, 1.5, pos.z);
-      this.labelGroup.add(plate);
+      this.addMilestonePlate(st, anchor, tier, isExpressStart, pal);
+      this.countBadges.push(this.createDynamicCountBadge(st, pal));
+    }
+  }
 
-      if (pos.tier > 0) {
-        const lineGeom = new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(anchor.x, 0.25, anchor.z),
-          new THREE.Vector3(pos.x, 0.25, pos.z + 2.2),
-        ]);
-        const lineMat = new THREE.LineBasicMaterial({
-          color: isExpressStart ? 0xdc2626 : pal.inkHex,
-          transparent: true,
-          opacity: isExpressStart ? 0.78 : 0.45,
-        });
-        this.labelGroup.add(new THREE.Line(lineGeom, lineMat));
+  private updateDynamicCountBadges(): void {
+    const pal = getTheme(this.isNight);
+    for (const b of this.countBadges) {
+      const total = b.station.shippedFeatures.length;
+      if (total === 0) {
+        b.sprite.visible = false;
+        continue;
+      }
+      let landed = 0;
+      if (this.dinoGameActive) {
+        landed = total;
+      } else if (this.playheadDay >= b.station.milestone.stableDay) {
+        const elapsed = this.playheadDay - b.station.milestone.stableDay;
+        landed = Math.min(total, Math.floor((elapsed - SHIP_SURGE_DAYS * 0.35) / BRICK_STAGGER_DAYS) + 1);
+        landed = Math.max(0, landed);
       }
 
-      const countPlate = makePlateSprite(
-        String(st.shippedFeatures.length),
-        null,
-        this.isNight ? "#34d399" : "#15803d",
-        pal.cardInner,
-        pal.ink,
-        pal.muted,
-        pal.cardBg,
-        pal.cardShadow,
-      );
-      countPlate.scale.multiplyScalar(0.68);
-      const countPt = coursePoint(st.u, DINO_RAIL_OFFSET + 3.4);
-      countPlate.position.set(countPt.x, 1.0, countPt.z);
-      this.labelGroup.add(countPlate);
+      if (landed <= 0) {
+        b.sprite.visible = false;
+        continue;
+      }
+
+      b.sprite.visible = true;
+      const curLayers = Math.max(1, Math.ceil(landed / 4));
+      b.sprite.position.set(b.station.x, curLayers * BRICK_LAYER_STEP + 2.1, b.station.z);
+
+      if (landed !== b.lastCount) {
+        b.lastCount = landed;
+        drawPlateCanvas(
+          b.canvas,
+          String(landed),
+          null,
+          pal.countBorder,
+          pal.cardInner,
+          pal.ink,
+          pal.muted,
+          pal.cardBg,
+          pal.cardShadow,
+        );
+        b.sprite.scale.set(b.canvas.width * 0.058, b.canvas.height * 0.058, 1);
+        b.tex.needsUpdate = true;
+      }
     }
   }
 
@@ -725,25 +806,22 @@ export class VoxelTransitScene {
     disposeGroup(this.spotlightGroup);
   }
 
-  /** Renders a sleek, delicate single-feature 16-bit map ribbon + flat diamond waypoint gems + bouncing cursor! */
   private addSpotlightRoute(packed: PackedFeatureLayout, layout: TransitWorldLayout): void {
     const pal = getTheme(this.isNight);
     const borderHex = this.isNight ? 0x0b0f1a : 0x161d2e;
     const { points, stops, startedBefore } = buildSpotlightWaypoints(packed, layout.startDay, layout.endDay);
 
-    // 1. Continuous thin 16-bit pixel-outlined route ribbon hugging the feature's exact curve!
     this.spotlightRibbon = createGpuSpotlightRibbon(points, this.isNight, this.playheadDay);
     if (this.spotlightRibbon) {
       this.spotlightGroup.add(this.spotlightRibbon.mesh);
     }
 
-    // 2. Delicate flat 16-bit diamond waypoint gems (zero chunky square pillars!)
     for (let i = 0; i < stops.length; i++) {
       const st = stops[i];
       const isFirst = i === 0;
       const isLast = i === stops.length - 1;
-      const gem = makeWaypointGem(this.stageHex(st.stage), borderHex, isFirst || isLast ? 0.92 : 0.68);
-      gem.position.set(st.x, 0.48, st.z);
+      const gem = makeWaypointGem(this.stageHex(st.stage), borderHex, isFirst || isLast ? 1.05 : 0.74);
+      gem.position.set(st.x, 0.5, st.z);
       this.spotlightGroup.add(gem);
 
       if (isFirst || isLast) {
@@ -757,19 +835,18 @@ export class VoxelTransitScene {
           pal.muted,
           pal.cardBg,
           pal.cardShadow,
+          0.06,
         );
-        lbl.scale.multiplyScalar(0.62);
-        const liftY = isLast && st.stage === "shipped" ? Math.max(5.6, packed.pileHeight + 4.4) : 4.2;
+        const liftY = isLast && st.stage === "shipped" ? Math.max(5.8, packed.pileHeight + 4.4) : 4.2;
         const shiftZ = isFirst ? 3.2 : 0;
         lbl.position.set(st.x, liftY, st.z + shiftZ);
         this.spotlightGroup.add(lbl);
       }
     }
 
-    // 3. Classic bouncing 16-bit golden SNES selection cursor arrow above the feature's live position!
     const cursorMat = new THREE.SpriteMaterial({ map: this.cursorTex, transparent: true, depthTest: false });
     const cursor = new THREE.Sprite(cursorMat);
-    cursor.scale.set(2.8, 2.8, 1);
+    cursor.scale.set(3.1, 3.1, 1);
     cursor.renderOrder = 22;
     this.spotlightCursor = cursor;
     this.spotlightGroup.add(cursor);
@@ -789,9 +866,21 @@ export class VoxelTransitScene {
       return;
     }
     const bob = Math.sin(elapsedSec * 7.0) * 0.45;
-    const baseLift = pos.docked ? pos.y + 2.2 : pos.y + 3.1;
+    const baseLift = pos.docked ? pos.y + 2.3 : pos.y + 3.2;
     this.spotlightCursor.visible = true;
     this.spotlightCursor.position.set(pos.x, baseLift + bob, pos.z);
+  }
+
+  private applyTrafficOpacity(): void {
+    const op = this.dinoGameActive ? 0.14 : 1.0;
+    if (this.trailsHandle) this.trailsHandle.uniforms.uTrafficOpacity.value = op;
+    if (this.featuresHandle) {
+      this.featuresHandle.uniforms.uTrafficOpacity.value = op;
+      const dimmed = this.dinoGameActive || this.spotlightFeatureId !== null;
+      this.featuresHandle.material.depthWrite = !dimmed;
+    }
+    if (this.shadowsHandle) this.shadowsHandle.uniforms.uTrafficOpacity.value = op;
+    if (this.popupsHandle) this.popupsHandle.uniforms.uTrafficOpacity.value = op;
   }
 
   setSpotlight(featureId: number | null): void {
@@ -806,7 +895,6 @@ export class VoxelTransitScene {
       this.trailsHandle,
       this.featuresHandle,
       this.shadowsHandle,
-      this.jumpArcsHandle,
       this.stacksHandle,
       this.popupsHandle,
     ]) {
@@ -815,6 +903,7 @@ export class VoxelTransitScene {
       h.uniforms.uDimOthers.value = dim;
     }
 
+    this.applyTrafficOpacity();
     if (packed && this.layout) {
       this.addSpotlightRoute(packed, this.layout);
     }
@@ -822,25 +911,39 @@ export class VoxelTransitScene {
     this.dirty = true;
   }
 
+  setDrawerOpen(open: boolean): void {
+    if (this.drawerOpen === open) return;
+    this.drawerOpen = open;
+    if (!this.dinoGameActive) {
+      const ideal = computeIdealCamera(this.flatMode, this.camera.aspect, open);
+      this.targetLookAt.set(...ideal.target);
+      this.targetCamPos.set(...ideal.pos);
+      this.camLerpActive = true;
+      this.dirty = true;
+    }
+  }
+
   setNightMode(isNight: boolean): void {
     this.isNight = isNight;
     const pal = getTheme(isNight);
     this.scene.background = new THREE.Color(pal.bg);
-    (this.playheadBeam.material as THREE.MeshBasicMaterial).color.setHex(pal.inkHex);
 
     this.featureAtlas.dispose();
     this.eventAtlas.dispose();
     this.propsAtlas.dispose();
     this.skyTex.dispose();
-    this.cloudTex.dispose();
+    for (const ct of this.cloudTextures) ct.dispose();
+    this.sailboatTex.dispose();
 
     this.featureAtlas = createFeatureAtlasTexture(isNight);
     this.eventAtlas = createEventAtlasTexture(isNight);
     this.propsAtlas = createOverworldPropsAtlasTexture(isNight);
     this.skyTex = createSnesSkyTexture(isNight);
-    this.cloudTex = createPixelCloudTexture(isNight);
+    this.cloudTextures = createPixelCloudTextures(isNight);
+    this.sailboatTex = createSailboatTexture(isNight);
 
     this.dinoHandle.uniforms.uNightMode.value = isNight ? 1 : 0;
+    if (this.weatherHandle) this.weatherHandle.uniforms.uIsNight.value = isNight ? 1 : 0;
     if (this.featuresHandle) this.featuresHandle.uniforms.uAtlas.value = this.featureAtlas;
     if (this.popupsHandle) this.popupsHandle.uniforms.uAtlas.value = this.eventAtlas;
     if (this.propsHandle) this.propsHandle.uniforms.uAtlas.value = this.propsAtlas;
@@ -848,16 +951,16 @@ export class VoxelTransitScene {
       this.trailsHandle.uniforms.uStageColors.value = buildStageColorUniforms(isNight);
       this.trailsHandle.uniforms.uBorderColor.value.setHex(isNight ? 0x0b0f1a : 0x1e293b);
     }
-    if (this.jumpArcsHandle) this.jumpArcsHandle.uniforms.uStageColors.value = buildStageColorUniforms(isNight);
-    if (this.stacksHandle) {
-      this.stacksHandle.uniforms.uBrickColorA.value.setHex(isNight ? 0x22c55e : 0x15803d);
-      this.stacksHandle.uniforms.uBrickColorB.value.setHex(isNight ? 0x34d399 : 0x22c55e);
-      this.stacksHandle.uniforms.uBorderColor.value.setHex(isNight ? 0x0b0f1a : 0x14532d);
+    if (this.stacksHandle) applyBrickThemeUniforms(this.stacksHandle.uniforms, isNight);
+    if (this.shockwavesHandle) {
+      this.shockwavesHandle.uniforms.uNormalColor.value.setHex(isNight ? 0x4ade80 : 0x22c55e);
+      this.shockwavesHandle.uniforms.uExpressColor.value.setHex(isNight ? 0xf87171 : 0xdc2626);
     }
 
     this.rebuildCircuitFloor();
     this.rebuildScenery();
     this.rebuildLabels();
+    this.updateDynamicCountBadges();
     this.setSpotlight(this.spotlightFeatureId);
     this.dirty = true;
   }
@@ -866,7 +969,7 @@ export class VoxelTransitScene {
     this.flatMode = flat;
     this.horizonGroup.visible = !flat || this.dinoGameActive;
     if (this.dinoGameActive) return;
-    const ideal = computeIdealCamera(flat, this.camera.aspect);
+    const ideal = computeIdealCamera(flat, this.camera.aspect, this.drawerOpen);
     this.targetLookAt.set(...ideal.target);
     this.targetCamPos.set(...ideal.pos);
     if (instant) {
@@ -883,12 +986,21 @@ export class VoxelTransitScene {
   setDinoGameMode(active: boolean): void {
     this.dinoGameActive = active;
     this.horizonGroup.visible = active || !this.flatMode;
+    this.playheadBeam.visible = !active;
     if (this.stacksHandle) {
       this.stacksHandle.uniforms.uForceFull.value = active ? 1 : 0;
     }
+    this.applyTrafficOpacity();
+    this.updateDynamicCountBadges();
     if (!active) {
+      this.shakeTimer = 0;
       this.setViewMode(this.flatMode);
     }
+    this.dirty = true;
+  }
+
+  triggerBonkShake(): void {
+    this.shakeTimer = 0.24;
     this.dirty = true;
   }
 
@@ -900,20 +1012,42 @@ export class VoxelTransitScene {
   zoomBy(factor: number): void {
     const offset = this.camera.position.clone().sub(this.controls.target);
     const len = offset.length();
-    const nextLen = Math.max(32, Math.min(520, len * factor));
+    const nextLen = Math.max(32, Math.min(470, len * factor));
     offset.setLength(nextLen);
     this.camera.position.copy(this.controls.target).add(offset);
     this.camLerpActive = false;
     this.dirty = true;
   }
 
-  /** Updates single GPU playhead uniform + animated spotlight pulse/cursor + trailing Chrome Dino along the 2D curve! */
-  updatePlayhead(
-    playheadDay: number,
-    elapsedSec: number,
-    playing: boolean,
-    manualDino?: { y: number; ducking: boolean; bonked: boolean } | null,
-  ): void {
+  /** Keeps ocean shimmer, river flow, waterfall, clouds, sailboat, weather, breeze & spotlight cursor alive even when paused! */
+  updateAmbient(elapsedSec: number, dt: number, reducedMotion = false): void {
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      this.dirty = true;
+    }
+
+    if (reducedMotion) return;
+
+    if (this.floorHandle) this.floorHandle.uniforms.uTime.value = elapsedSec;
+    if (this.propsHandle) this.propsHandle.uniforms.uTime.value = elapsedSec;
+    if (this.weatherHandle) this.weatherHandle.uniforms.uTime.value = elapsedSec;
+    if (this.spotlightRibbon) this.spotlightRibbon.uniforms.uTime.value = elapsedSec;
+    this.updateSpotlightCursor(elapsedSec);
+
+    for (const c of this.clouds) {
+      c.sprite.position.x += c.speed * dt;
+      if (c.sprite.position.x > c.maxX) c.sprite.position.x = c.minX;
+    }
+
+    if (this.sailboatSprite) {
+      this.sailboatSprite.position.y = 2.2 + Math.sin(elapsedSec * 2.2) * 0.24;
+      this.sailboatSprite.material.rotation = Math.sin(elapsedSec * 1.6) * 0.06;
+    }
+
+    this.dirty = true;
+  }
+
+  updatePlayhead(playheadDay: number, elapsedSec: number, playing: boolean, manualDino?: ManualDinoPose | null): void {
     this.playheadDay = playheadDay;
     const animFrame = Math.floor(elapsedSec * 5) % 2;
 
@@ -923,9 +1057,9 @@ export class VoxelTransitScene {
       this.featuresHandle.uniforms.uAnimFrame.value = animFrame;
     }
     if (this.shadowsHandle) this.shadowsHandle.uniforms.uPlayheadDay.value = playheadDay;
-    if (this.jumpArcsHandle) this.jumpArcsHandle.uniforms.uPlayheadDay.value = playheadDay;
     if (this.stacksHandle) this.stacksHandle.uniforms.uPlayheadDay.value = playheadDay;
     if (this.popupsHandle) this.popupsHandle.uniforms.uPlayheadDay.value = playheadDay;
+    if (this.shockwavesHandle) this.shockwavesHandle.uniforms.uPlayheadDay.value = playheadDay;
     if (this.spotlightRibbon) {
       this.spotlightRibbon.uniforms.uPlayheadDay.value = playheadDay;
       this.spotlightRibbon.uniforms.uTime.value = elapsedSec;
@@ -933,16 +1067,21 @@ export class VoxelTransitScene {
     this.updateSpotlightCursor(elapsedSec);
 
     if (this.layout) {
-      const frontierU = dayToU(Math.min(this.layout.endDay, playheadDay), this.layout.startDay, this.layout.endDay);
+      const frontierU = dayToU(
+        Math.max(this.layout.startDay, Math.min(this.layout.endDay, playheadDay)),
+        this.layout.startDay,
+        this.layout.endDay,
+      );
       const fr = courseFrame(frontierU);
-      this.playheadBeam.position.set(fr.x, 0.07, fr.z);
+      this.playheadBeam.position.set(fr.x, 0.1, fr.z);
       this.playheadBeam.rotation.y = -fr.headingRad;
 
       const dinoDay = manualDino
-        ? Math.max(this.layout.startDay, Math.min(this.layout.endDay, playheadDay))
+        ? Math.max(this.layout.startDay - 26, Math.min(this.layout.endDay + 6, playheadDay))
         : Math.max(this.layout.startDay, Math.min(this.layout.endDay, playheadDay - DINO_LAG_DAYS));
       const dinoU = dayToU(dinoDay, this.layout.startDay, this.layout.endDay);
-      const dinoPt = dinoTrackPoint(dinoU);
+      // Mini-game runs directly on STAGE_Z.shipped so Dino leaps every 3D brick tower with exact visual alignment!
+      const dinoPt = dinoTrackPoint(dinoU, Boolean(manualDino));
       const pose = resolveDinoPose(dinoPt.x, dinoPt.z, elapsedSec, playing, this.layout.stations, manualDino);
 
       this.dinoWorldX = dinoPt.x;
@@ -952,12 +1091,17 @@ export class VoxelTransitScene {
       this.dinoHandle.uniforms.uDinoY.value = pose.y;
       this.dinoHandle.uniforms.uDinoZ.value = dinoPt.z;
       this.dinoHandle.uniforms.uFrame.value = pose.frame;
+      this.dinoHandle.uniforms.uSquashX.value = pose.squashX;
+      this.dinoHandle.uniforms.uSquashY.value = pose.squashY;
+
+      this.updateDynamicCountBadges();
 
       if (this.dinoGameActive) {
-        const aheadX = dinoPt.x + dinoPt.frame.tx * 12;
-        const aheadZ = dinoPt.z + dinoPt.frame.tz * 12;
-        this.targetCamPos.set(aheadX, 26, aheadZ + 48);
-        this.targetLookAt.set(aheadX + dinoPt.frame.tx * 3, 4.0, aheadZ - 5);
+        // Tangent-leading arcade chase camera: generous look-ahead so M153–M159 2-week hurdles are crystal clear!
+        const aheadX = dinoPt.x + dinoPt.frame.tx * 15;
+        const aheadZ = dinoPt.z + dinoPt.frame.tz * 15;
+        this.targetCamPos.set(aheadX - dinoPt.frame.tx * 3, 27, aheadZ + 52);
+        this.targetLookAt.set(aheadX + dinoPt.frame.tx * 5, 3.6, aheadZ - 4);
         this.camLerpActive = true;
       }
     }
@@ -974,7 +1118,6 @@ export class VoxelTransitScene {
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
 
-    // 1. Check Chrome Dino screen-projected hitbox first
     const dinoWorld = new THREE.Vector3(this.dinoWorldX, this.dinoWorldY + 2.5, this.dinoWorldZ);
     const dinoProj = dinoWorld.project(this.camera);
     const dinoScreenX = (dinoProj.x + 1) * 0.5 * rect.width + rect.left;
@@ -990,7 +1133,6 @@ export class VoxelTransitScene {
     const hx = this.hitPoint.x;
     const hz = this.hitPoint.z;
 
-    // 2. Active & jumping feature vehicles along the winding overworld course
     let bestFeat: Feature | null = null;
     let bestFeatDist = 2.8;
     for (const p of this.layout.packed) {
@@ -1004,9 +1146,8 @@ export class VoxelTransitScene {
     }
     if (bestFeat) return { dino: false, station: null, feature: bestFeat };
 
-    // 3. Stacked Milestone feature piles along the winding Shipped curve
     for (const st of this.layout.stations) {
-      if (Math.hypot(hx - st.x, hz - st.z) < 3.6) {
+      if (Math.hypot(hx - st.x, hz - st.z) < 4.0) {
         return { dino: false, station: st, feature: null };
       }
     }
@@ -1023,13 +1164,15 @@ export class VoxelTransitScene {
     this.dirty = true;
   }
 
-  render(): void {
+  render(dt = 0.016): void {
     if (this.contextLost) return;
 
     if (this.camLerpActive) {
-      const rate = this.dinoGameActive ? 0.16 : 0.14;
-      this.camera.position.lerp(this.targetCamPos, rate);
-      this.controls.target.lerp(this.targetLookAt, rate);
+      // Frame-rate independent exponential smoothing (consistent at 60Hz, 120Hz, 144Hz!)
+      const k = this.dinoGameActive ? 10.5 : 8.5;
+      const alpha = 1 - Math.exp(-k * Math.min(0.08, Math.max(0.001, dt)));
+      this.camera.position.lerp(this.targetCamPos, alpha);
+      this.controls.target.lerp(this.targetLookAt, alpha);
       if (!this.dinoGameActive && this.camera.position.distanceTo(this.targetCamPos) < 0.25) {
         this.camera.position.copy(this.targetCamPos);
         this.controls.target.copy(this.targetLookAt);
@@ -1040,7 +1183,19 @@ export class VoxelTransitScene {
 
     const dampingChanged = this.controls.update();
     if (!this.dirty && !dampingChanged) return;
-    this.renderer.render(this.scene, this.camera);
+
+    if (this.shakeTimer > 0) {
+      const mag = (this.shakeTimer / 0.24) * 1.4;
+      const ox = (Math.random() - 0.5) * mag;
+      const oy = (Math.random() - 0.5) * mag;
+      this.camera.position.x += ox;
+      this.camera.position.y += oy;
+      this.renderer.render(this.scene, this.camera);
+      this.camera.position.x -= ox;
+      this.camera.position.y -= oy;
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
     this.dirty = false;
   }
 
@@ -1050,6 +1205,7 @@ export class VoxelTransitScene {
     this.controls.dispose();
     this.disposeDynamicHandles();
     this.clearSpotlightMeshes();
+    this.weatherHandle?.dispose();
     this.dinoHandle.dispose();
     this.featureAtlas.dispose();
     this.eventAtlas.dispose();
@@ -1057,7 +1213,8 @@ export class VoxelTransitScene {
     this.cursorTex.dispose();
     this.dinoAtlas.dispose();
     this.skyTex.dispose();
-    this.cloudTex.dispose();
+    for (const ct of this.cloudTextures) ct.dispose();
+    this.sailboatTex.dispose();
     this.mode7Tex?.dispose();
     disposeGroup(this.mode7Group);
     disposeGroup(this.horizonGroup);

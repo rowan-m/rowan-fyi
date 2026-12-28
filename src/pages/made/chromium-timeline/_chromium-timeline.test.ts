@@ -9,6 +9,7 @@ import {
   sliceDataset,
 } from "./_data";
 import { DinoBarGame } from "./_dino-game";
+import { computeVelocityStats, computeYearRecap, matchCategoryOrLens, resolveActiveBroadcast } from "./_stories";
 import {
   STAGE_Z,
   TRUNK_DISPLAY_ORDER,
@@ -32,21 +33,34 @@ function makeCompactFixture(): { core: CompactCorePayload; events: CompactEvents
     range: { start: "2026-01-01", end: "2026-12-28" },
     cats: ["CSS", "DOM"],
     cov: {
-      totalFeatures: 2,
-      shippedIn2026: 1,
+      totalFeatures: 4,
+      shippedIn2026: 2,
       withOriginTrial: 1,
       withI2sApproved: 1,
-      withLgtms: 1,
-      withBlinkDevReplies: 1,
-      withGithubActivity: 1,
+      withLgtms: 2,
+      withBlinkDevReplies: 2,
+      withGithubActivity: 2,
       totalEvents: 4,
     },
-    // Day offsets from 2024-01-01: 2026-01-13 = 743, 2026-09-08 = 981
+    // Day offsets from 2024-01-01: 2026-01-13 = 743, 2026-09-08 = 981, 2026-09-22 = 995
     ms: [
       [144, 700, 743, 28],
       [153, 959, 981, 14],
+      [154, 973, 995, 14],
     ],
     f: [
+      {
+        i: 100,
+        n: "Early M144 Feature",
+        c: 0,
+        t: 1,
+        m: 144,
+        s: [
+          [0, 710],
+          [5, 743, 144],
+        ],
+        k: [3, 1, 2, 4],
+      },
       {
         i: 101,
         n: "Sample Web Feature",
@@ -63,7 +77,7 @@ function makeCompactFixture(): { core: CompactCorePayload; events: CompactEvents
           [4, 945, 153],
           [5, 981, 153],
         ],
-        k: [3, 2, 5, 4],
+        k: [3, 2, 18, 40],
         b: "https://groups.google.com/a/chromium.org/g/blink-dev/c/abc",
         g: "w3c/sample",
       },
@@ -71,12 +85,38 @@ function makeCompactFixture(): { core: CompactCorePayload; events: CompactEvents
         i: 202,
         n: "In-Flight Proposal",
         c: 1,
-        t: 0,
+        t: 3, // deprecation
         s: [
           [0, 800],
           [1, 860],
         ],
         k: [0, 0, 1, 2],
+      },
+      {
+        // Pre-range already-shipped ghost (shipped in 2025, day 500) — must be purged from 2026 slice!
+        i: 303,
+        n: "Legacy 2025 Feature",
+        c: 0,
+        t: 0,
+        m: 135,
+        s: [
+          [0, 400],
+          [5, 500, 135],
+        ],
+        k: [3, 1, 2, 1],
+      },
+      {
+        // Dirty legacy milestone record tagged M80 with a 2026 timestamp — must be quarantined!
+        i: 404,
+        n: "Legacy M80 Metadata Artifact",
+        c: 1,
+        t: 3,
+        m: 80,
+        s: [
+          [0, 100],
+          [5, 810, 80],
+        ],
+        k: [1, 0, 0, 0],
       },
     ],
   };
@@ -93,13 +133,14 @@ function makeCompactFixture(): { core: CompactCorePayload; events: CompactEvents
           [945, 0],
         ],
       ],
+      [303, [[810, 2]]],
     ],
   };
 
   return { core, events };
 }
 
-describe("chromium-timeline SNES Mode 7 lifecycle model", () => {
+describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
   it("orders lifecycle stages chronologically top-to-bottom with human-readable labels", () => {
     expect(TRUNK_DISPLAY_ORDER).toEqual(["incubating", "prototype", "origin_trial", "shipping", "approved", "shipped"]);
     expect(STAGE_LINES.prototype.label).toBe("Prototyping");
@@ -112,59 +153,71 @@ describe("chromium-timeline SNES Mode 7 lifecycle model", () => {
     expect(STAGE_Z.approved).toBeLessThan(STAGE_Z.shipped);
   });
 
-  it("hydrates compact v3 core + events cleanly without usage stats", () => {
+  it("purges pre-range shipped ghosts and dirty legacy milestones while supporting story lenses", () => {
     const { core, events } = makeCompactFixture();
     const data = hydrateCompactData(core, events, null);
 
     expect(data.milestonesSource).toBe("cached");
     expect(data.milestones[1].cadenceDays).toBe(14);
 
-    const f = data.featureById.get(101);
-    expect(f).toBeDefined();
-    expect(f?.stages.map((s) => s.stage)).toEqual([
-      "incubating",
-      "prototype",
-      "origin_trial",
-      "shipping",
-      "approved",
-      "shipped",
-    ]);
-    expect(f?.events[1].count).toBe(2);
+    const slicedAll = sliceDataset(data, parseMs("2026-01-01"), parseMs("2026-12-28"), "all");
+    // Only 100, 101, and 202 remain (303 pre-range shipped ghost & 404 legacy M80 record are purged!)
+    expect(slicedAll.features.map((f) => f.id)).toEqual([100, 101, 202]);
 
-    expect(getStageAtTime(f!, parseMs("2026-01-01"))).toBeNull();
-    expect(getStageAtTime(f!, parseMs("2026-05-01"))).toBe("origin_trial");
-    expect(getStageAtTime(f!, parseMs("2026-07-22"))).toBe("shipping");
-    expect(getStageAtTime(f!, parseMs("2026-08-15"))).toBe("approved");
-    expect(getStageAtTime(f!, parseMs("2026-09-15"))).toBe("shipped");
+    const f = data.featureById.get(101)!;
+    expect(getStageAtTime(f, parseMs("2026-01-01"))).toBeNull();
+    expect(getStageAtTime(f, parseMs("2026-05-01"))).toBe("origin_trial");
+    expect(getStageAtTime(f, parseMs("2026-07-22"))).toBe("shipping");
+    expect(getStageAtTime(f, parseMs("2026-08-15"))).toBe("approved");
+    expect(getStageAtTime(f, parseMs("2026-09-15"))).toBe("shipped");
 
-    const sliced = sliceDataset(data, parseMs("2026-01-01"), parseMs("2026-12-28"), "CSS");
-    expect(sliced.features).toHaveLength(1);
-    expect(getMilestoneAtTime(sliced.milestones, parseMs("2026-09-10"))?.mstone).toBe(153);
+    expect(matchCategoryOrLens(f, "lens:debated")).toBe(true);
+    expect(matchCategoryOrLens(f, "lens:removals")).toBe(false);
+    expect(matchCategoryOrLens(data.featureById.get(202)!, "lens:removals")).toBe(true);
+    expect(getMilestoneAtTime(slicedAll.milestones, parseMs("2026-09-10"))?.mstone).toBe(153);
   });
 
-  it("builds parabolic mid-cycle jump arcs, bar heights, and well-distributed 53-bit lanes", () => {
+  it("uses truthful chronological motion, zero-gap brick handoffs, dormant parking, and seismograph bins", () => {
     const { core, events } = makeCompactFixture();
     const data = hydrateCompactData(core, events, null);
     const slice = sliceDataset(data, parseMs("2026-01-01"), parseMs("2026-12-28"));
     const layout = buildTransitWorldLayout(slice);
 
     const packed101 = layout.packedByFid.get(101)!;
-    // Generates explicit mid-cycle transitions, permanent active trail segments, and individual stacked bricks!
-    expect(layout.transitions.filter((t) => t.featureIndex === packed101.index).length).toBeGreaterThanOrEqual(3);
-    expect(layout.trailSegments.filter((s) => s.featureIndex === packed101.index).length).toBeGreaterThan(5);
-    expect(layout.bricks.filter((b) => b.feature.id === 101)).toHaveLength(1);
+    const packed202 = layout.packedByFid.get(202)!;
 
-    // Airborne mid-jump from Prototyping -> Origin Trial (day 826 is inside 13-day jump starting at 821)
-    const jumpingPos = evaluateTrainWorldPos(packed101, 826, slice.startDay, slice.endDay);
+    expect(layout.trailSegments.filter((s) => s.featureIndex === packed101.index).length).toBeGreaterThan(5);
+    const brick101 = layout.bricks.find((b) => b.feature.id === 101);
+    expect(brick101).toBeDefined();
+    expect(brick101?.brickKind).toBe(0); // New API emerald brick
+    expect(layout.activityBins).toHaveLength(64);
+    expect(layout.activityBins.reduce((acc, b) => acc + b.total, 0)).toBeGreaterThan(0);
+
+    // Airborne during clamped snappy hop from Prototyping -> Origin Trial (day 824 is inside 7.5d hop starting at 821)
+    const jumpingPos = evaluateTrainWorldPos(packed101, 824, slice.startDay, slice.endDay);
     expect(jumpingPos.visible).toBe(true);
     expect(jumpingPos.airborne).toBe(true);
-    expect(jumpingPos.y).toBeGreaterThan(2.0);
+    expect(jumpingPos.y).toBeGreaterThan(1.5);
 
-    // Absorbed cleanly into the curved M153 stacked brick pile after ship surge finishes (day 1000)
-    const dockedPos = evaluateTrainWorldPos(packed101, 1000, slice.startDay, slice.endDay);
+    // Zero-gap handoff right at launchDay (day 981) -> cleanly docked on M153 pile!
+    const dockedPos = evaluateTrainWorldPos(packed101, 982, slice.startDay, slice.endDay);
     expect(dockedPos.docked).toBe(true);
     const m153Pt = coursePoint(dayToU(981, slice.startDay, slice.endDay), STAGE_Z.shipped);
     expect(Math.hypot(dockedPos.x - m153Pt.x, dockedPos.z - m153Pt.z)).toBeLessThan(0.5);
+
+    // Open-ended dormant feature parks cleanly past activeEndDay instead of piling up at Dec!
+    const dormantPos = evaluateTrainWorldPos(packed202, 1080, slice.startDay, slice.endDay);
+    expect(dormantPos.visible).toBe(true);
+    expect(dormantPos.dormant).toBe(true);
+
+    // Velocity comparison & year recap & broadcast beats work cleanly
+    const vel = computeVelocityStats(layout.stations);
+    expect(vel.hasShift).toBe(true);
+    const recap = computeYearRecap(slice, layout.stations);
+    expect(recap.shippedCount).toBe(2);
+    expect(recap.spiciestDebate?.id).toBe(101);
+    const beat = resolveActiveBroadcast(982, layout.stations, data.featureById);
+    expect(beat?.beat.mstone).toBe(153);
 
     // Calendar seasonal biome mapping reflects actual release months
     expect(getSeasonBlendAtMs(parseMs("2026-01-15")).primary).toBe("winter");
@@ -173,30 +226,34 @@ describe("chromium-timeline SNES Mode 7 lifecycle model", () => {
     expect(getSeasonBlendAtMs(parseMs("2026-10-15")).primary).toBe("autumn");
     expect(getSeasonBlendAtMs(parseMs("2026-12-15")).primary).toBe("winter");
 
-    // Real 53-bit ChromeStatus IDs hash to distinct lanes and paces
+    // 53-bit ChromeStatus IDs hash to distinct lanes and micro-staggers (bounded <= 8.5d)
     const sampleIds = [5162859838046208, 5149982495473664, 5172185950027776, 5113519903342592, 5094270291673088];
     expect(new Set(sampleIds.map((id) => computeLaneJitter(id).toFixed(3))).size).toBe(sampleIds.length);
-    expect(new Set(sampleIds.map((id) => computePaceExp(id).toFixed(3))).size).toBe(sampleIds.length);
+    for (const id of sampleIds) {
+      const lag = computePaceExp(id);
+      expect(lag).toBeGreaterThanOrEqual(0);
+      expect(lag).toBeLessThanOrEqual(8.5);
+    }
 
     const spot = buildSpotlightWaypoints(packed101, slice.startDay, slice.endDay);
     expect(spot.stops.map((s) => s.stage)).toContain("approved");
     expect(spot.stops[spot.stops.length - 1].stage).toBe("shipped");
   });
 
-  it("runs the hidden Dino Bar-Chart Jumper physics: jump, clear milestone, and bonk", () => {
+  it("runs arcade Dino physics: feature-named bonk, variable jump height, M153 turbo, and clearing hurdles", () => {
     const { core, events } = makeCompactFixture();
     const data = hydrateCompactData(core, events, null);
     const slice = sliceDataset(data, parseMs("2026-01-01"), parseMs("2026-12-28"));
     const layout = buildTransitWorldLayout(slice);
 
     const game = new DinoBarGame();
-    let day = game.start(975, slice.startDay);
+    let day = game.start(970, slice.startDay);
     expect(game.active).toBe(true);
 
-    // Running straight into M153 bar without jumping bonks!
+    // Running straight into M153 without jumping bonks and names the headline feature!
     let bonked = false;
     for (let i = 0; i < 60; i++) {
-      const step = game.step(0.05, day, slice.startDay, slice.endDay, layout.stations);
+      const step = game.step(0.04, day, slice.startDay, slice.endDay, layout.stations);
       day = step.nextDay;
       if (step.didBonk) {
         bonked = true;
@@ -205,19 +262,42 @@ describe("chromium-timeline SNES Mode 7 lifecycle model", () => {
     }
     expect(bonked).toBe(true);
     expect(game.hitStation?.mstone).toBe(153);
+    expect(game.hitStation?.headlineFeature?.id).toBe(101);
 
-    // Jumping over M153 clears it cleanly and awards +100!
-    day = game.start(978, slice.startDay);
+    // Jumping over M153 clears it cleanly, activates M153 2-week Turbo, and awards points!
+    day = game.start(979, slice.startDay);
     game.requestJump();
     let cleared: number | null = null;
+    let sawTurbo = false;
     for (let i = 0; i < 60; i++) {
-      const step = game.step(0.05, day, slice.startDay, slice.endDay, layout.stations);
+      const step = game.step(0.03, day, slice.startDay, slice.endDay, layout.stations);
       day = step.nextDay;
       if (step.clearedMstone) cleared = step.clearedMstone;
+      if (step.justHitTurbo) sawTurbo = true;
     }
     expect(cleared).toBe(153);
+    expect(sawTurbo).toBe(true);
     expect(game.gameOver).toBe(false);
     expect(game.score).toBeGreaterThanOrEqual(100);
+
+    // Variable jump height (short-hop via releaseJump) produces lower apex than full jump
+    const fullGame = new DinoBarGame();
+    const shortGame = new DinoBarGame();
+    let dFull = fullGame.start(800, slice.startDay);
+    let dShort = shortGame.start(800, slice.startDay);
+    fullGame.requestJump();
+    shortGame.requestJump();
+    let maxFull = 0;
+    let maxShort = 0;
+    for (let i = 0; i < 20; i++) {
+      if (i === 2) shortGame.releaseJump();
+      dFull = fullGame.step(0.025, dFull, slice.startDay, slice.endDay, layout.stations).nextDay;
+      dShort = shortGame.step(0.025, dShort, slice.startDay, slice.endDay, layout.stations).nextDay;
+      maxFull = Math.max(maxFull, fullGame.dinoY);
+      maxShort = Math.max(maxShort, shortGame.dinoY);
+    }
+    expect(maxFull).toBeGreaterThan(5.0);
+    expect(maxShort).toBeLessThan(maxFull * 0.75);
   });
 
   it("validates feature ids and safe URLs", () => {

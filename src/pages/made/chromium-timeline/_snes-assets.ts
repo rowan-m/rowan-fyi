@@ -784,126 +784,154 @@ interface HorizonBandPalette {
   capShade?: string;
 }
 
-function getSeasonalHorizonPalette(x: number, isNight: boolean): HorizonBandPalette {
-  if (isNight) {
-    if (x < 128 || x > 428) {
-      return { rim: "#5b77a3", light: "#384a6e", shade: "#25324d", cap: "#7d9bc7", capShade: "#4f688f" };
-    }
-    if (x < 236) return { rim: "#3d6b5e", light: "#284740", shade: "#1b332f" };
-    if (x < 330) return { rim: "#634c5d", light: "#443445", shade: "#2f2333" };
-    return { rim: "#6e4750", light: "#4a2e39", shade: "#331e28" };
-  }
-  if (x < 128 || x > 428) {
-    return { rim: "#6f89a6", light: "#a8c1d8", shade: "#829eb8", cap: "#f6faff", capShade: "#d6e5f2" };
-  }
-  if (x < 236) return { rim: "#548a46", light: "#82bd66", shade: "#649e4f" };
-  if (x < 330) return { rim: "#a87f47", light: "#e0be78", shade: "#c29b57" };
-  return { rim: "#965e39", light: "#d4965b", shade: "#b37442" };
+/** Smoothly interpolated seasonal horizon palette (eliminates hard vertical color walls!). */
+function lerpRgb(hexA: number, hexB: number, t: number): string {
+  const c = Math.max(0, Math.min(1, t));
+  const r = Math.round(((hexA >>> 16) & 0xff) * (1 - c) + ((hexB >>> 16) & 0xff) * c);
+  const g = Math.round(((hexA >>> 8) & 0xff) * (1 - c) + ((hexB >>> 8) & 0xff) * c);
+  const b = Math.round((hexA & 0xff) * (1 - c) + (hexB & 0xff) * c);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
 }
 
-/** Organic rolling foreground height profile across x in [0..511]: alpine peaks -> SMW hills -> desert mesa -> autumn ridges -> frost peak. */
-function foregroundRidgeHeight(x: number): { h: number; slope: number; snowable: boolean } {
+function getSeasonalHorizonPalette(x: number, w: number, isNight: boolean): HorizonBandPalette {
+  const u = x / w;
+  const stops: readonly [number, number, number, number][] = isNight
+    ? [
+        // [u, rim, light, shade]
+        [0.0, 0x527099, 0x314569, 0x202e4a],
+        [0.24, 0x3b695e, 0x24453f, 0x18302d],
+        [0.52, 0x5c436b, 0x3d2c4f, 0x2a1d38],
+        [0.76, 0x6b404d, 0x472838, 0x301b27],
+        [0.92, 0x527099, 0x314569, 0x202e4a],
+      ]
+    : [
+        [0.0, 0x6a86a3, 0xa2bcd6, 0x7e9ab5],
+        [0.24, 0x4b8540, 0x76b85e, 0x589647],
+        [0.52, 0xa67c44, 0xdcb872, 0xba924e],
+        [0.76, 0x945934, 0xcf8c50, 0xad6b38],
+        [0.92, 0x6a86a3, 0xa2bcd6, 0x7e9ab5],
+      ];
+
+  let idx = 0;
+  while (idx < stops.length - 2 && u > stops[idx + 1][0]) idx++;
+  const [u0, r0, l0, s0] = stops[idx];
+  const [u1, r1, l1, s1] = stops[idx + 1];
+  const t = (u - u0) / Math.max(0.001, u1 - u0);
+
+  return {
+    rim: lerpRgb(r0, r1, t),
+    light: lerpRgb(l0, l1, t),
+    shade: lerpRgb(s0, s1, t),
+    cap: isNight ? "#7d9bc7" : "#f5faff",
+    capShade: isNight ? "#4f688f" : "#d0e1f0",
+  };
+}
+
+function foregroundRidgeHeight(x: number, w: number): { h: number; slope: number; snowable: boolean } {
+  const sx = (x / w) * 512;
   const evalAt = (px: number): number => {
-    const p = (cx: number, w: number, amp: number, mesa = false): number => {
-      const t = Math.abs(px - cx) / w;
+    const p = (cx: number, rw: number, amp: number, mesa = false): number => {
+      const t = Math.abs(px - cx) / rw;
       if (t >= 1) return 0;
       const sm = (1 + Math.cos(t * Math.PI)) * 0.5;
       return mesa ? Math.min(amp * 0.82, sm * amp * 1.45) : sm * amp;
     };
     return Math.max(
-      10,
-      p(44, 64, 34),
-      p(102, 54, 26),
-      p(178, 72, 24),
-      p(268, 62, 23, true),
-      p(354, 68, 28),
-      p(424, 56, 22),
-      p(474, 58, 36),
+      14,
+      p(44, 68, 42),
+      p(106, 56, 30),
+      p(180, 76, 28),
+      p(268, 66, 26, true),
+      p(354, 70, 34),
+      p(424, 58, 26),
+      p(474, 60, 44),
     );
   };
-  const h = evalAt(x);
-  const slope = evalAt(x + 2) - evalAt(x - 2);
-  const snowable = (x < 126 || x > 426) && h > 22;
-  return { h: Math.round(h), slope, snowable };
+  const h = evalAt(sx);
+  const slope = evalAt(sx + 2) - evalAt(sx - 2);
+  const snowable = (sx < 126 || sx > 426) && h > 26;
+  return { h: Math.round(h * 1.65), slope, snowable };
 }
 
 function paintParallaxMountainRange(ctx: CanvasRenderingContext2D, w: number, h: number, isNight: boolean): void {
-  // 1. Soft distant atmospheric SNES mountain silhouette (zero harsh outline!)
-  const farCol = isNight ? "#1e273e" : "#b8d6eb";
-  const farHi = isNight ? "#26324f" : "#cde3f2";
-  for (let x = 0; x < w; x++) {
-    const fh = Math.round(24 + Math.sin(x * 0.028 + 0.6) * 11 + Math.cos(x * 0.067) * 6 + Math.sin(x * 0.013) * 5);
+  const farCol = isNight ? "#1a253d" : "#9dc6e3";
+  const farHi = isNight ? "#243252" : "#bad9ee";
+  for (let x = 0; x < w; x += 2) {
+    const sx = (x / w) * 512;
+    const fh = Math.round((28 + Math.sin(sx * 0.028 + 0.6) * 12 + Math.cos(sx * 0.067) * 6) * 1.7);
     const topY = h - fh;
     ctx.fillStyle = farHi;
-    ctx.fillRect(x, topY, 1, 2);
+    ctx.fillRect(x, topY, 2, 3);
     ctx.fillStyle = farCol;
-    ctx.fillRect(x, topY + 2, 1, fh - 2);
+    ctx.fillRect(x, topY + 3, 2, fh - 3);
   }
 
-  // 2. Sculpted seasonal foreground hills/peaks/mesas with clean colored rims (no harsh black jagged lines!)
-  for (let x = 0; x < w; x++) {
-    const { h: rh, slope, snowable } = foregroundRidgeHeight(x);
+  for (let x = 0; x < w; x += 2) {
+    const { h: rh, slope, snowable } = foregroundRidgeHeight(x, w);
     const topY = h - rh;
-    const pal = getSeasonalHorizonPalette(x, isNight);
+    const pal = getSeasonalHorizonPalette(x, w, isNight);
     const sunlit = slope >= -0.2;
-    const capH = snowable ? Math.max(4, Math.round((rh - 18) * 0.65) + ((x >> 2) & 1)) : 0;
+    const capH = snowable ? Math.max(6, Math.round((rh - 30) * 0.65) + ((x >> 3) & 2)) : 0;
 
-    // Clean 1-px soft colored ridge outline
     ctx.fillStyle = pal.rim;
-    ctx.fillRect(x, topY, 1, 1);
+    ctx.fillRect(x, topY, 2, 2);
 
     if (capH > 0 && pal.cap && pal.capShade) {
       ctx.fillStyle = sunlit ? pal.cap : pal.capShade;
-      ctx.fillRect(x, topY + 1, 1, capH);
+      ctx.fillRect(x, topY + 2, 2, capH);
       ctx.fillStyle = sunlit ? pal.light : pal.shade;
-      ctx.fillRect(x, topY + 1 + capH, 1, Math.max(0, rh - 1 - capH));
+      ctx.fillRect(x, topY + 2 + capH, 2, Math.max(0, rh - 2 - capH));
     } else {
       ctx.fillStyle = sunlit ? pal.light : pal.shade;
-      ctx.fillRect(x, topY + 1, 1, Math.max(0, rh - 1));
+      ctx.fillRect(x, topY + 2, 2, Math.max(0, rh - 2));
     }
   }
+
+  // Soft ocean horizon strip right at base of mountains so sea meets sky seamlessly
+  ctx.fillStyle = isNight ? "#0f1f38" : "#2a66ad";
+  ctx.fillRect(0, h - 10, w, 10);
 }
 
-/** Stepped 16-bit SNES sky bands + layered seasonal Mode 7 parallax horizon range (NearestFilter). */
+/** Crisp 1024x256 stepped 16-bit SNES sky bands + smooth seasonal Mode 7 parallax horizon range (NearestFilter). */
 export function createSnesSkyTexture(isNight: boolean): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 128;
+  canvas.width = 1024;
+  canvas.height = 256;
   const ctx = canvas.getContext("2d");
 
   if (ctx) {
     ctx.imageSmoothingEnabled = false;
     const bands = isNight
-      ? ["#0d111c", "#111728", "#161e33", "#1c2640", "#222e4d", "#293758"]
-      : ["#88bee8", "#9bccef", "#b0daf5", "#c7e6f9", "#ddf0fa", "#ebf4f5"];
+      ? ["#0b101d", "#0f1629", "#131e36", "#182745", "#1e3154", "#243b63"]
+      : ["#6baee2", "#82bfea", "#9ad0f2", "#b4dff7", "#cdebf9", "#e2f3fa"];
     const bandH = Math.ceil(canvas.height / bands.length);
     for (let i = 0; i < bands.length; i++) {
       ctx.fillStyle = bands[i];
       ctx.fillRect(0, i * bandH, canvas.width, bandH);
       if (i > 0) {
         ctx.fillStyle = bands[i - 1];
-        for (let x = 0; x < canvas.width; x += 2) {
-          ctx.fillRect(x, i * bandH, 1, 1);
-          ctx.fillRect(x + 1, i * bandH + 1, 1, 1);
+        for (let x = 0; x < canvas.width; x += 4) {
+          ctx.fillRect(x, i * bandH, 2, 2);
+          ctx.fillRect(x + 2, i * bandH + 2, 2, 2);
         }
       }
     }
 
     if (isNight) {
       ctx.fillStyle = "#e2e8f0";
-      for (let i = 0; i < 65; i++) {
-        const sx = (i * 73 + 17) % 500;
-        const sy = (i * 29 + 7) % 68;
-        const sz = i % 9 === 0 ? 2 : 1;
+      for (let i = 0; i < 85; i++) {
+        const sx = (i * 137 + 23) % 1004;
+        const sy = (i * 47 + 11) % 120;
+        const sz = i % 7 === 0 ? 3 : 2;
         ctx.fillRect(sx, sy, sz, sz);
       }
       ctx.fillStyle = "#fef08a";
-      ctx.fillRect(420, 14, 12, 12);
-      ctx.fillRect(422, 12, 8, 16);
-      ctx.fillRect(418, 16, 16, 8);
+      ctx.fillRect(830, 26, 22, 22);
+      ctx.fillRect(834, 22, 14, 30);
+      ctx.fillRect(826, 30, 30, 14);
       ctx.fillStyle = bands[0];
-      ctx.fillRect(425, 14, 10, 10);
-      ctx.fillRect(427, 12, 6, 12);
+      ctx.fillRect(838, 26, 18, 18);
+      ctx.fillRect(842, 22, 12, 22);
     }
 
     paintParallaxMountainRange(ctx, canvas.width, canvas.height, isNight);
@@ -917,7 +945,8 @@ export function createSnesSkyTexture(isNight: boolean): THREE.CanvasTexture {
   return tex;
 }
 
-const PIXEL_CLOUD_GRID = `
+const PIXEL_CLOUD_GRIDS: readonly string[] = [
+  `
 ..........KKKKKK................
 ........KKWWWWWWKK..............
 .......KWWWWWWWWWWK...KKKK......
@@ -931,22 +960,96 @@ KSSWWWWWWWWWWWWWWWWWWWWWWWWWWSSK
 .KSSSSWWWWWWWWWWWWWWWWWWWWSSSSK.
 ..KKSSSSSSSSSSSSSSSSSSSSSSSSKK..
 ....KKKKKKKKKKKKKKKKKKKKKKKK....
+`,
+  `
+..............KKKKKK............
+...........KKKWWWWWWKKK.........
+.........KKWWWWWWWWWWWWKK.......
+......KKKWWWWWWWWWWWWWWWWK......
+....KKWWWWWWWWWWWWWWWWWWWWKK....
+...KWWWWWWWWWWWWWWWWWWWWWWWWK...
+..KWWWWWWWWWWWWWWWWWWWWWWWWWWK..
+..KSSWWWWWWWWWWWWWWWWWWWWWWSSK..
+...KKSSSSSSSSSSSSSSSSSSSSSSKK...
+.....KKKKKKKKKKKKKKKKKKKKKK.....
+................................
+................................
+................................
+`,
+  `
+......KKKKK.....................
+....KKWWWWWKK.......KKKKK.......
+...KWWWWWWWWWKK...KKWWWWWKK.....
+..KWWWWWWWWWWWWKKKWWWWWWWWWKK...
+.KWWWWWWWWWWWWWWWWWWWWWWWWWWWK..
+KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWK.
+KSSWWWWWWWWWWWWWWWWWWWWWWWWWWSSK
+.KKSSSSSSSSSSSSSSSSSSSSSSSSSSKK.
+...KKKKKKKKKKKKKKKKKKKKKKKKKK...
+................................
+................................
+................................
+................................
+`,
+];
+
+/** Three distinct 32x16 16-bit SNES pixel-art cloud sprites (no copy-pasted clones!). */
+export function createPixelCloudTextures(isNight: boolean): THREE.CanvasTexture[] {
+  const pal = isNight ? { K: "#121724", W: "#333f59", S: "#222b40" } : { K: "#5b7899", W: "#ffffff", S: "#d8ebfa" };
+
+  return PIXEL_CLOUD_GRIDS.map((grid) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 32;
+    canvas.height = 16;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.imageSmoothingEnabled = false;
+      stampPixelGrid(ctx, grid, pal, 0, 2);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  });
+}
+
+const SAILBOAT_GRID = `
+.......KRRR.....
+.......KRR......
+.......K........
+.......KWK......
+.......KWWK.....
+.......KWWWK....
+.......KWWWWK...
+.......KWWWWWK..
+.......KWWWWWWK.
+.......K........
+..KKKKKKKKKKKK..
+..KBBBBBBBBBBK..
+...KDDDDDDDDK...
+....KKKKKKKK....
+..FF..FF..FF....
+................
 `;
 
-/** Authentic 32x16 16-bit SNES pixel-art cloud sprite (NearestFilter). */
-export function createPixelCloudTexture(isNight: boolean): THREE.CanvasTexture {
+/** Tiny 16x16 16-bit pixel sailboat sprite that bobs gently on the Eastern Sapphire Bay! */
+export function createSailboatTexture(isNight: boolean): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 32;
+  canvas.width = 16;
   canvas.height = 16;
   const ctx = canvas.getContext("2d");
   if (ctx) {
     ctx.imageSmoothingEnabled = false;
     stampPixelGrid(
       ctx,
-      PIXEL_CLOUD_GRID,
-      isNight ? { K: "#121724", W: "#333d54", S: "#242b3d" } : { K: "#5b7694", W: "#ffffff", S: "#dbeafe" },
+      SAILBOAT_GRID,
+      isNight
+        ? { K: "#0b101d", R: "#ef4444", W: "#cbd5e1", B: "#8a5a36", D: "#5c3920", F: "#7bc4de" }
+        : { K: "#1e293b", R: "#dc2626", W: "#fffdf5", B: "#b56e3b", D: "#7c4723", F: "#e6f7ff" },
       0,
-      2,
+      0,
     );
   }
   const tex = new THREE.CanvasTexture(canvas);

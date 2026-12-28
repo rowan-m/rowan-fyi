@@ -1,17 +1,15 @@
 /**
- * Hand-crafted 16-bit SNES / Mega Drive Overworld Map Generator (Zelda: A Link to the Past x Super Mario World x Micro Machines).
+ * Full-Bleed Endless 16-bit SNES Overworld Island & High-Contrast Grand Prix Circuit Map.
  *
- * Key visual upgrades over flat tile grids & forward-splatted strokes:
- *  - Exact signed-distance projection onto the winding 2D course LUT for razor-clean, uniform-width pixel road lines,
- *    crisp alternating kerbs, bevelled solid roadbeds (zero checkerboard static), timber river bridges with cast water shadows,
- *    and clean rotated 2x2 milestone stone landing pads.
- *  - Real sculpted geographic boundaries between seasonal biomes (zero lazy vertical dither curtains!):
- *      1. Snowline Ridge & Alpine Stone Pass (Winter -> Spring)
- *      2. The Great Overworld River & Waterfall + Mirror Lake (Spring -> Summer)
- *      3. Stepped Sandstone Canyon Escarpment near M152-M153 (Summer -> Autumn)
- *      4. Frosted Highland Terrace & Stone Castle Citadel (Autumn -> Late Winter)
- *  - Smooth organic Nintendo-style contoured ground patches (zero raw 8x8 chessboard tiles!), grounded grove turf shadows,
- *    multi-band Zelda rock cliffs, Start Village footpath, Eastern Sapphire Bay with sailboat, and Light/Dark World palettes.
+ * Key upgrades:
+ *  - Endless island continent surrounded by deep ocean extending past every viewport edge (ZERO floating trapezoid seams!)
+ *  - High-contrast unified dark SNES Grand Prix roadbed (#384052 Day / #171c2b Night) framed by red-and-cream Mario Kart
+ *    outer kerbs, vibrant 2-px stage-colored lane dividers, and an emerald victory lane for Shipped — so colorful Micro Machines,
+ *    slipstream wakes, LGTM badges, and brick stacks POP with 10x figure-ground clarity!
+ *  - Alpha-channel terrain encoding (255=land, 220=ocean/lake, 180=river, 140=waterfall) driving animated GPU water & waterfall
+ *    shimmer at 60fps with ZERO extra draw calls!
+ *  - Sculpted geographic seasonal boundaries (Snowline Ridge, Great River & Waterfall + Mirror Lake, Sandstone Escarpment,
+ *    Frosted Citadel Fortress) + deeper SNES Light World & jewel-toned Dark World palettes + clustered groves.
  */
 
 import * as THREE from "three";
@@ -36,16 +34,23 @@ import {
 } from "./_transit-layout";
 import type { StageKey } from "./_types";
 
-export const MODE7_PLANE_W = 280;
-export const MODE7_PLANE_D = 148;
+/** Large full-bleed world plane so surrounding ocean extends cleanly beyond every frustum edge! */
+export const MODE7_PLANE_W = 460;
+export const MODE7_PLANE_D = 260;
 export const MODE7_ORIGIN_X = -4;
 export const MODE7_ORIGIN_Z = 2;
 
-const TEX_W = 1400;
-const TEX_H = 740;
-const PX_PER_UNIT = TEX_H / MODE7_PLANE_D; // exact 5.0 px per world unit!
+const TEX_W = 1520;
+const TEX_H = 860;
+const PX_PER_UNIT = TEX_H / MODE7_PLANE_D;
 
-function packRgba(hex: number, a = 255): number {
+// Alpha channel water masks read by the animated GPU Mode 7 floor shader!
+const ALPHA_LAND = 255;
+const ALPHA_OCEAN = 220;
+const ALPHA_RIVER = 180;
+const ALPHA_WATERFALL = 140;
+
+function packRgba(hex: number, a = ALPHA_LAND): number {
   const r = (hex >>> 16) & 0xff;
   const g = (hex >>> 8) & 0xff;
   const b = hex & 0xff;
@@ -58,7 +63,6 @@ function hash2i(x: number, y: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
-/** Smooth 2D value noise in [0, 1] for organic Nintendo-style contoured meadows, snowdrifts, and desert dunes. */
 function valueNoise2D(x: number, y: number): number {
   const xi = Math.floor(x);
   const yi = Math.floor(y);
@@ -101,7 +105,7 @@ function setPixelSafe(buf: Uint32Array, px: number, py: number, col: number): vo
   }
 }
 
-/* ==================== FAST 2-LEVEL COURSE LUT FOR RAZOR-CLEAN PIXEL ROAD SDF ==================== */
+/* ==================== FAST 2-LEVEL COURSE LUT FOR RAZOR-CLEAN GRAND PRIX ROAD SDF ==================== */
 
 const LUT_N = 280;
 const LUT_U0 = -1.06;
@@ -140,19 +144,18 @@ function getCourseLut(): CourseLut {
 interface CourseProjection {
   u: number;
   s: number;
-  d: number; // signed perpendicular offset (+ = Shipped/foreground, - = Incubating/background)
+  d: number;
 }
 
-/** Fast coarse-to-fine exact closest-point projection onto the analytical 2D winding course. */
 function projectOntoCourse(lut: CourseLut, wx: number, wz: number): CourseProjection | null {
+  if (wx < -135 || wx > 135) return null;
   const guess = Math.round((wx / HALF_SPAN_X - LUT_U0) / LUT_DU);
   const clampedGuess = Math.max(0, Math.min(LUT_N, guess));
-  if (Math.abs(wz - lut.z[clampedGuess]) > 38) return null;
+  if (Math.abs(wz - lut.z[clampedGuess]) > 36) return null;
 
   const lo = Math.max(0, clampedGuess - 28);
   const hi = Math.min(LUT_N - 1, clampedGuess + 28);
 
-  // Coarse pass (step 4)
   let bestK = lo;
   let bestD2 = 1e9;
   for (let k = lo; k <= hi; k += 4) {
@@ -165,7 +168,6 @@ function projectOntoCourse(lut: CourseLut, wx: number, wz: number): CourseProjec
     }
   }
 
-  // Fine exact segment projection in [bestK - 4, bestK + 4]
   const fLo = Math.max(lo, bestK - 4);
   const fHi = Math.min(hi, bestK + 4);
   bestD2 = 1e9;
@@ -191,7 +193,7 @@ function projectOntoCourse(lut: CourseLut, wx: number, wz: number): CourseProjec
     }
   }
 
-  if (bestD2 > 576) return null; // > 24 units from center = strictly outside road corridor
+  if (bestD2 > 576) return null;
 
   const ax = lut.x[segK];
   const az = lut.z[segK];
@@ -210,7 +212,7 @@ function projectOntoCourse(lut: CourseLut, wx: number, wz: number): CourseProjec
   };
 }
 
-/* ==================== PALETTES (SNES LIGHT WORLD & DARK WORLD) ==================== */
+/* ==================== PALETTES (RICHER SNES LIGHT WORLD & JEWEL-TONED DARK WORLD) ==================== */
 
 interface BiomePalette {
   base: number;
@@ -228,6 +230,7 @@ interface BiomePalette {
 interface OverworldPalette {
   ink: number;
   softInk: number;
+  waterAbyss: number;
   waterDeep: number;
   waterMid: number;
   waterShallow: number;
@@ -238,8 +241,14 @@ interface OverworldPalette {
   shoreRim: number;
   dirtPath: number;
   dirtPathEdge: number;
-  vergeFill: number;
-  vergeEdge: number;
+  // Unified high-contrast SNES Grand Prix Highway colors
+  highwayAsphalt: number;
+  highwayAsphaltAlt: number;
+  highwayShippedLane: number;
+  highwayVergeShadow: number;
+  kerbRed: number;
+  kerbCream: number;
+  laneDivider: number;
   plankA: number;
   plankB: number;
   plankSeam: number;
@@ -249,8 +258,6 @@ interface OverworldPalette {
   castleFloorA: number;
   castleFloorB: number;
   castleShadow: number;
-  curbLight: number;
-  dashLight: number;
   milestoneTick: number;
   expressTick: number;
   padFill: number;
@@ -263,245 +270,233 @@ interface OverworldPalette {
   escarpmentMid: number;
   escarpmentDark: number;
   biomes: Record<SeasonKey, BiomePalette>;
-  tarmac: Record<StageKey, number>;
-  tarmacHi: Record<StageKey, number>;
-  tarmacLo: Record<StageKey, number>;
-  stageBorder: Record<StageKey, number>;
-}
-
-function tintHex(hex: number, mult: number, add = 0): number {
-  const r = Math.max(0, Math.min(255, Math.round(((hex >>> 16) & 0xff) * mult + add)));
-  const g = Math.max(0, Math.min(255, Math.round(((hex >>> 8) & 0xff) * mult + add)));
-  const b = Math.max(0, Math.min(255, Math.round((hex & 0xff) * mult + add)));
-  return packRgba((r << 16) | (g << 8) | b);
-}
-
-function buildStageRoadColors(isNight: boolean): {
-  tarmac: Record<StageKey, number>;
-  tarmacHi: Record<StageKey, number>;
-  tarmacLo: Record<StageKey, number>;
-  stageBorder: Record<StageKey, number>;
-} {
-  const raw: Record<StageKey, number> = isNight
-    ? {
-        incubating: 0x282e3e,
-        prototype: 0x1e3247,
-        origin_trial: 0x3b2f1f,
-        shipping: 0x3e222a,
-        approved: 0x1c3a3a,
-        shipped: 0x1b3928,
-      }
-    : {
-        incubating: 0xe4e9f0,
-        prototype: 0xd5ecfc,
-        origin_trial: 0xfcecc7,
-        shipping: 0xfadbd9,
-        approved: 0xcbf0e9,
-        shipped: 0xcfefd9,
-      };
-
-  const tarmac = {} as Record<StageKey, number>;
-  const tarmacHi = {} as Record<StageKey, number>;
-  const tarmacLo = {} as Record<StageKey, number>;
-  const stageBorder = {} as Record<StageKey, number>;
-
-  for (const k of TRUNK_DISPLAY_ORDER) {
-    tarmac[k] = packRgba(raw[k]);
-    tarmacHi[k] = tintHex(raw[k], isNight ? 1.18 : 1.04, isNight ? 10 : 8);
-    tarmacLo[k] = tintHex(raw[k], isNight ? 0.8 : 0.91);
-    stageBorder[k] = packRgba(isNight ? STAGE_LINES[k].hexNight : STAGE_LINES[k].hexDay);
-  }
-  return { tarmac, tarmacHi, tarmacLo, stageBorder };
+  stageStripe: Record<StageKey, number>;
 }
 
 function getOverworldPalette(isNight: boolean): OverworldPalette {
-  const roads = buildStageRoadColors(isNight);
+  const stageStripe = {} as Record<StageKey, number>;
+  for (const k of TRUNK_DISPLAY_ORDER) {
+    // Always use bright legible stage stripes against the dark Grand Prix asphalt!
+    stageStripe[k] = packRgba(STAGE_LINES[k].hexNight);
+  }
+
   if (isNight) {
+    // Jewel-toned SNES Dark World / Starlight Overworld palette
     return {
-      ink: packRgba(0x101522),
-      softInk: packRgba(0x1b2236),
-      waterDeep: packRgba(0x162d47),
-      waterMid: packRgba(0x204263),
-      waterShallow: packRgba(0x2d5c78),
-      waterFoam: packRgba(0x7cc0d6),
-      waterBridgeShadow: packRgba(0x0f1f33),
-      waterfallWhite: packRgba(0x9bd7e8),
-      shoreSand: packRgba(0x3a3748),
-      shoreRim: packRgba(0x292736),
-      dirtPath: packRgba(0x4a3d42),
-      dirtPathEdge: packRgba(0x332a30),
-      vergeFill: packRgba(0x212735),
-      vergeEdge: packRgba(0x131722),
-      plankA: packRgba(0x704b2f),
-      plankB: packRgba(0x5d3d26),
-      plankSeam: packRgba(0x2b1a0f),
+      ink: packRgba(0x0b101d),
+      softInk: packRgba(0x161f33),
+      waterAbyss: packRgba(0x0f1f38, ALPHA_OCEAN),
+      waterDeep: packRgba(0x142b4a, ALPHA_OCEAN),
+      waterMid: packRgba(0x1c3d63, ALPHA_OCEAN),
+      waterShallow: packRgba(0x29597d, ALPHA_OCEAN),
+      waterFoam: packRgba(0x7bc4de, ALPHA_OCEAN),
+      waterBridgeShadow: packRgba(0x0b1829, ALPHA_RIVER),
+      waterfallWhite: packRgba(0x9ee0f2, ALPHA_WATERFALL),
+      shoreSand: packRgba(0x3a3752),
+      shoreRim: packRgba(0x28263d),
+      dirtPath: packRgba(0x4b4052),
+      dirtPathEdge: packRgba(0x332b3b),
+      highwayAsphalt: packRgba(0x181e2d),
+      highwayAsphaltAlt: packRgba(0x1d2436),
+      highwayShippedLane: packRgba(0x142e24),
+      highwayVergeShadow: packRgba(0x0c101a),
+      kerbRed: packRgba(0xd94848),
+      kerbCream: packRgba(0xcbd5e1),
+      laneDivider: packRgba(0x36425e),
+      plankA: packRgba(0x6e4a2f),
+      plankB: packRgba(0x5b3c25),
+      plankSeam: packRgba(0x26170d),
       railTop: packRgba(0xa6794d),
-      castleWallLight: packRgba(0x5d6782),
-      castleWallDark: packRgba(0x3b4359),
-      castleFloorA: packRgba(0x32394d),
-      castleFloorB: packRgba(0x2a3042),
-      castleShadow: packRgba(0x1a1f2e),
-      curbLight: packRgba(0x7b8ca4),
-      dashLight: packRgba(0x9fb0c7),
-      milestoneTick: packRgba(0x4b5b75),
+      castleWallLight: packRgba(0x636f8c),
+      castleWallDark: packRgba(0x3c455e),
+      castleFloorA: packRgba(0x31394f),
+      castleFloorB: packRgba(0x283042),
+      castleShadow: packRgba(0x171c2b),
+      milestoneTick: packRgba(0x4a5b7a),
       expressTick: packRgba(0xf87171),
-      padFill: packRgba(0x1b4230),
-      padHi: packRgba(0x285c44),
-      padBorder: packRgba(0x34d399),
+      padFill: packRgba(0x1b4733),
+      padHi: packRgba(0x2a694c),
+      padBorder: packRgba(0x4ade80),
       dinoDash: packRgba(0x94a3b8),
-      snowEdgeRim: packRgba(0x526b91),
-      snowEdgeShadow: packRgba(0x1c2538),
-      escarpmentLight: packRgba(0x59424b),
-      escarpmentMid: packRgba(0x43303a),
-      escarpmentDark: packRgba(0x2b1e28),
+      snowEdgeRim: packRgba(0x547099),
+      snowEdgeShadow: packRgba(0x182236),
+      escarpmentLight: packRgba(0x5c3e52),
+      escarpmentMid: packRgba(0x432b3e),
+      escarpmentDark: packRgba(0x2a1a29),
       biomes: {
         winter: {
-          base: packRgba(0x2a3752),
-          light: packRgba(0x344463),
-          shade: packRgba(0x212c42),
-          rim: packRgba(0x192234),
-          detail: packRgba(0x43577d),
-          flower: packRgba(0x7ea0cc),
-          cliffLip: packRgba(0x4a6085),
-          cliffLight: packRgba(0x313e59),
-          cliffMid: packRgba(0x242e45),
-          cliffDark: packRgba(0x171e2e),
+          base: packRgba(0x20314f),
+          light: packRgba(0x2b4066),
+          shade: packRgba(0x18253d),
+          rim: packRgba(0x121c30),
+          detail: packRgba(0x3b5582),
+          flower: packRgba(0x88b0e0),
+          cliffLip: packRgba(0x3e5885),
+          cliffLight: packRgba(0x2b3b5c),
+          cliffMid: packRgba(0x1e2a45),
+          cliffDark: packRgba(0x131b2e),
         },
         spring: {
-          base: packRgba(0x223b37),
-          light: packRgba(0x2b4a43),
-          shade: packRgba(0x1a302d),
-          rim: packRgba(0x132422),
-          detail: packRgba(0x345950),
-          flower: packRgba(0xa66b8c),
-          cliffLip: packRgba(0x32574f),
-          cliffLight: packRgba(0x2c3a44),
-          cliffMid: packRgba(0x212c36),
-          cliffDark: packRgba(0x161e26),
+          base: packRgba(0x193836),
+          light: packRgba(0x234a45),
+          shade: packRgba(0x132c2b),
+          rim: packRgba(0x0d2020),
+          detail: packRgba(0x2d5e54),
+          flower: packRgba(0xb86d98),
+          cliffLip: packRgba(0x295750),
+          cliffLight: packRgba(0x263847),
+          cliffMid: packRgba(0x1b2936),
+          cliffDark: packRgba(0x121c26),
         },
         summer: {
-          base: packRgba(0x3e323f),
-          light: packRgba(0x4b3d4a),
-          shade: packRgba(0x322734),
-          rim: packRgba(0x261d29),
-          detail: packRgba(0x5c4a55),
-          flower: packRgba(0x7a625e),
-          cliffLip: packRgba(0x594652),
-          cliffLight: packRgba(0x45333f),
-          cliffMid: packRgba(0x332530),
-          cliffDark: packRgba(0x221821),
+          base: packRgba(0x332542),
+          light: packRgba(0x423154),
+          shade: packRgba(0x281c36),
+          rim: packRgba(0x1d1429),
+          detail: packRgba(0x543e66),
+          flower: packRgba(0x82658f),
+          cliffLip: packRgba(0x4c385e),
+          cliffLight: packRgba(0x422d4a),
+          cliffMid: packRgba(0x301f38),
+          cliffDark: packRgba(0x201426),
         },
         autumn: {
-          base: packRgba(0x3e2a36),
-          light: packRgba(0x4c3440),
-          shade: packRgba(0x32212c),
-          rim: packRgba(0x241720),
-          detail: packRgba(0x5e3d44),
-          flower: packRgba(0x9e573e),
-          cliffLip: packRgba(0x593a43),
-          cliffLight: packRgba(0x422b35),
-          cliffMid: packRgba(0x301f28),
-          cliffDark: packRgba(0x20141b),
+          base: packRgba(0x3b2236),
+          light: packRgba(0x4c2d44),
+          shade: packRgba(0x2e1a2b),
+          rim: packRgba(0x21121f),
+          detail: packRgba(0x61384a),
+          flower: packRgba(0xb85b42),
+          cliffLip: packRgba(0x593446),
+          cliffLight: packRgba(0x47283a),
+          cliffMid: packRgba(0x331b2b),
+          cliffDark: packRgba(0x21111c),
         },
       },
-      ...roads,
+      stageStripe,
     };
   }
 
+  // Rich SNES Light World (deeper Link to the Past terrain + dark Grand Prix highway so vehicles pop 10x!)
   return {
-    ink: packRgba(0x263248),
-    softInk: packRgba(0x3d4e68),
-    waterDeep: packRgba(0x397ec4),
-    waterMid: packRgba(0x4c96da),
-    waterShallow: packRgba(0x77bced),
-    waterFoam: packRgba(0xebf8ff),
-    waterBridgeShadow: packRgba(0x275b91),
-    waterfallWhite: packRgba(0xf4fbff),
-    shoreSand: packRgba(0xeedaa4),
-    shoreRim: packRgba(0xc9b075),
-    dirtPath: packRgba(0xd9be8a),
-    dirtPathEdge: packRgba(0xb3945f),
-    vergeFill: packRgba(0xcfc8b4),
-    vergeEdge: packRgba(0x8e8674),
-    plankA: packRgba(0xc4894d),
-    plankB: packRgba(0xad733b),
-    plankSeam: packRgba(0x5c391d),
-    railTop: packRgba(0xe8bc80),
-    castleWallLight: packRgba(0xd8e0eb),
-    castleWallDark: packRgba(0x97a4b8),
-    castleFloorA: packRgba(0xcbd3df),
-    castleFloorB: packRgba(0xbfc8d6),
-    castleShadow: packRgba(0x8d99ad),
-    curbLight: packRgba(0xfdfbf5),
-    dashLight: packRgba(0xf8fafc),
-    milestoneTick: packRgba(0x64748b),
-    expressTick: packRgba(0xc92a2a),
-    padFill: packRgba(0xc0efd1),
-    padHi: packRgba(0xdff9e8),
-    padBorder: packRgba(0x166534),
-    dinoDash: packRgba(0x475569),
-    snowEdgeRim: packRgba(0x9db8d4),
-    snowEdgeShadow: packRgba(0x5d7a99),
-    escarpmentLight: packRgba(0xc7925c),
-    escarpmentMid: packRgba(0xa67242),
-    escarpmentDark: packRgba(0x784f2c),
+    ink: packRgba(0x1f283b),
+    softInk: packRgba(0x384863),
+    waterAbyss: packRgba(0x2a66ad, ALPHA_OCEAN),
+    waterDeep: packRgba(0x3376bf, ALPHA_OCEAN),
+    waterMid: packRgba(0x458fd6, ALPHA_OCEAN),
+    waterShallow: packRgba(0x6eb6ea, ALPHA_OCEAN),
+    waterFoam: packRgba(0xe6f7ff, ALPHA_OCEAN),
+    waterBridgeShadow: packRgba(0x225185, ALPHA_RIVER),
+    waterfallWhite: packRgba(0xf2fbff, ALPHA_WATERFALL),
+    shoreSand: packRgba(0xe8d095),
+    shoreRim: packRgba(0xbfa367),
+    dirtPath: packRgba(0xd4b67c),
+    dirtPathEdge: packRgba(0xa68752),
+    highwayAsphalt: packRgba(0x394154),
+    highwayAsphaltAlt: packRgba(0x414a5e),
+    highwayShippedLane: packRgba(0x244a37),
+    highwayVergeShadow: packRgba(0x262d3b),
+    kerbRed: packRgba(0xd93838),
+    kerbCream: packRgba(0xf7f1e1),
+    laneDivider: packRgba(0x5b6782),
+    plankA: packRgba(0xc48649),
+    plankB: packRgba(0xa86e37),
+    plankSeam: packRgba(0x57341a),
+    railTop: packRgba(0xeabf82),
+    castleWallLight: packRgba(0xd5dde8),
+    castleWallDark: packRgba(0x8e9cb0),
+    castleFloorA: packRgba(0xc4cddb),
+    castleFloorB: packRgba(0xb6c1d1),
+    castleShadow: packRgba(0x8491a6),
+    milestoneTick: packRgba(0x6a7894),
+    expressTick: packRgba(0xf87171),
+    padFill: packRgba(0x276143),
+    padHi: packRgba(0x348259),
+    padBorder: packRgba(0x4ade80),
+    dinoDash: packRgba(0xdbe4f0),
+    snowEdgeRim: packRgba(0x8ca9c9),
+    snowEdgeShadow: packRgba(0x526e8f),
+    escarpmentLight: packRgba(0xc28953),
+    escarpmentMid: packRgba(0x9e683b),
+    escarpmentDark: packRgba(0x704726),
     biomes: {
       winter: {
-        base: packRgba(0xe6eff7),
-        light: packRgba(0xf2f7fc),
-        shade: packRgba(0xd3e1ee),
-        rim: packRgba(0xb8cde0),
-        detail: packRgba(0xc4d6e8),
-        flower: packRgba(0xffffff),
-        cliffLip: packRgba(0xf5f9fd),
-        cliffLight: packRgba(0x9fb2c7),
-        cliffMid: packRgba(0x7f93ab),
-        cliffDark: packRgba(0x5c6e85),
+        base: packRgba(0xd2e1ef),
+        light: packRgba(0xe4eff8),
+        shade: packRgba(0xbad0e4),
+        rim: packRgba(0x9db8d4),
+        detail: packRgba(0xaec6de),
+        flower: packRgba(0xf7fbff),
+        cliffLip: packRgba(0xe8f2fa),
+        cliffLight: packRgba(0x8ea4bd),
+        cliffMid: packRgba(0x6f85a1),
+        cliffDark: packRgba(0x4e617a),
       },
       spring: {
-        base: packRgba(0x84bd68),
-        light: packRgba(0x98cc7a),
-        shade: packRgba(0x6ea854),
-        rim: packRgba(0x588c42),
-        detail: packRgba(0x62994b),
-        flower: packRgba(0xf7b2cc),
-        cliffLip: packRgba(0x95c977),
-        cliffLight: packRgba(0xc29e70),
-        cliffMid: packRgba(0xa68256),
-        cliffDark: packRgba(0x7d5e3b),
+        base: packRgba(0x67a852),
+        light: packRgba(0x7ec065),
+        shade: packRgba(0x529140),
+        rim: packRgba(0x3f7831),
+        detail: packRgba(0x4b873b),
+        flower: packRgba(0xf9a8cc),
+        cliffLip: packRgba(0x7cc064),
+        cliffLight: packRgba(0xb89060),
+        cliffMid: packRgba(0x997349),
+        cliffDark: packRgba(0x705130),
       },
       summer: {
-        base: packRgba(0xe8cd88),
-        light: packRgba(0xf2db9c),
-        shade: packRgba(0xd8b86e),
-        rim: packRgba(0xc29c53),
-        detail: packRgba(0xcba75c),
-        flower: packRgba(0xf7e7b7),
-        cliffLip: packRgba(0xf0d692),
-        cliffLight: packRgba(0xcb9459),
-        cliffMid: packRgba(0xad7741),
-        cliffDark: packRgba(0x82552b),
+        base: packRgba(0xdcb870),
+        light: packRgba(0xebd08c),
+        shade: packRgba(0xc99f56),
+        rim: packRgba(0xb0843e),
+        detail: packRgba(0xba8f49),
+        flower: packRgba(0xf5e0a6),
+        cliffLip: packRgba(0xe8c982),
+        cliffLight: packRgba(0xc2884c),
+        cliffMid: packRgba(0xa16b36),
+        cliffDark: packRgba(0x784c23),
       },
       autumn: {
-        base: packRgba(0xd9a662),
-        light: packRgba(0xe5b775),
-        shade: packRgba(0xc68e4c),
-        rim: packRgba(0xa87139),
-        detail: packRgba(0xb87e40),
-        flower: packRgba(0xd15036),
-        cliffLip: packRgba(0xe3b16c),
-        cliffLight: packRgba(0xb58152),
-        cliffMid: packRgba(0x96663d),
-        cliffDark: packRgba(0x6e4829),
+        base: packRgba(0xc9884a),
+        light: packRgba(0xdca05d),
+        shade: packRgba(0xb37137),
+        rim: packRgba(0x945826),
+        detail: packRgba(0xa3622d),
+        flower: packRgba(0xd94830),
+        cliffLip: packRgba(0xd99b59),
+        cliffLight: packRgba(0xab7144),
+        cliffMid: packRgba(0x8a5631),
+        cliffDark: packRgba(0x633c20),
       },
     },
-    ...roads,
+    stageStripe,
   };
 }
 
-/* ==================== SCULPTED GEOGRAPHIC BOUNDARIES & LANDMARKS ==================== */
+/* ==================== ENDLESS ISLAND COASTLINE & SCULPTED GEOGRAPHIC BOUNDARIES ==================== */
 
-/** Winding Overworld River centerline x(z), passing cleanly between M148 and M149 straight into Mirror Lake. */
+/**
+ * Signed distance to the main Overworld Continent coastline (negative = land, positive = surrounding ocean!).
+ * Wraps the entire seasonal island cleanly so surrounding ocean flows off every viewport edge with ZERO trapezoid seams.
+ */
+function islandCoastSignedDist(wx: number, wz: number): number {
+  const rx = 144;
+  const rz = 73;
+  const nx = (wx + 3) / rx;
+  const nz = (wz - 1) / rz;
+  const r = Math.hypot(nx, nz);
+  // Organic bays, coves, and headlands around the island perimeter
+  const ang = Math.atan2(nz, nx);
+  const cove =
+    Math.sin(ang * 3 + 0.4) * 0.055 +
+    Math.cos(ang * 5 - 1.1) * 0.032 +
+    Math.sin(wx * 0.065) * 0.022 +
+    Math.cos(wz * 0.08) * 0.02;
+  // Carve out the iconic Eastern Sapphire Bay in the SE corner!
+  const seBay = Math.max(0, (wx - 74) * 0.0055 + (wz - 18) * 0.0082 - 0.14);
+  return (r + cove + seBay - 1.0) * 78;
+}
+
 function riverCenterX(wz: number): number {
   const cross = courseFrame(RIVER_CROSS_U);
   const dz = wz - cross.z;
@@ -509,13 +504,12 @@ function riverCenterX(wz: number): number {
 }
 
 function riverSignedDist(wx: number, wz: number): number {
-  if (wz > 36) return 99;
+  if (wz > 36 || wz < -74) return 99;
   const rx = riverCenterX(wz);
   const halfW = wz < -24 ? 3.1 : 3.8;
   return Math.abs(wx - rx) - halfW;
 }
 
-/** Organic 2-lobe Zelda Mirror Lake nestled inside the northern bend's southern pocket, with emerald shrine island. */
 function mirrorLakeSignedDist(wx: number, wz: number): number {
   const d1 = (Math.hypot((wx + 54) / 22.5, (wz - 37) / 13.5) - 1) * 15;
   const d2 = (Math.hypot((wx + 37) / 14.5, (wz - 45) / 10.5) - 1) * 11.5;
@@ -525,41 +519,25 @@ function mirrorLakeSignedDist(wx: number, wz: number): number {
   return lake;
 }
 
-/** Eastern Sapphire Sea Bay tucked beneath the NE autumn/winter coastal climb. */
-function easternBaySignedDist(wx: number, wz: number): number {
-  const coast = (wx - 92) * 0.58 + (wz - 34) * 0.82;
-  const coves = Math.sin(wx * 0.11) * 2.8 + Math.cos(wz * 0.14) * 2.1;
-  return -(coast + coves - 14.5);
-}
-
+/** Signed distance to any water body (negative = water). */
 export function overworldWaterDist(wx: number, wz: number): number {
-  return Math.min(riverSignedDist(wx, wz), mirrorLakeSignedDist(wx, wz), easternBaySignedDist(wx, wz));
+  const oceanD = -islandCoastSignedDist(wx, wz); // negative when outside island (ocean)
+  return Math.min(oceanD, riverSignedDist(wx, wz), mirrorLakeSignedDist(wx, wz));
 }
 
-/**
- * Four sculpted geographic region borders (smooth organic ridges/cliffs + the River itself!)
- * Returns which geographic zone index (0..4) owns (wx, wz) plus signed distance to the nearest ridge border.
- */
 interface RegionQuery {
-  zoneIdx: number; // 0=West Winter, 1=Spring Meadow, 2=Summer Canyon, 3=Autumn Highlands, 4=NE Winter Citadel
-  snowEdgeDist: number; // signed distance to Snowline Ridge (0..2.2 = crisp snowbank shadow ledge!)
-  canyonEdgeDist: number; // signed distance to Summer->Autumn Stepped Escarpment
-  citadelEdgeDist: number; // signed distance to Autumn->Winter Frost Terrace
+  zoneIdx: number;
+  snowEdgeDist: number;
+  canyonEdgeDist: number;
+  citadelEdgeDist: number;
 }
 
 function queryGeographicRegion(wx: number, wz: number): RegionQuery {
-  // Border 1 (Winter -> Spring): Organic snowline ridge sweeping NW down past Mirror Lake's western shore
   const snowBorderX = -68 - wz * 0.22 + Math.sin(wz * 0.085) * 6.5 + Math.cos(wz * 0.17) * 2.4;
   const snowEdgeDist = wx - snowBorderX;
-
-  // Border 2 (Spring -> Summer): Literally the Great Overworld River & Mirror Lake's east shore!
   const riverEastX = wz > 32 ? -24 + (wz - 32) * 0.25 : riverCenterX(wz);
-
-  // Border 3 (Summer -> Autumn): Sculpted sandstone canyon escarpment curving diagonally from N ridge to SE bay cove!
   const canyonBorderX = 50 + wz * 0.26 + Math.sin(wz * 0.075 + 0.8) * 6.0 + Math.cos(wz * 0.15) * 2.2;
   const canyonEdgeDist = wx - canyonBorderX;
-
-  // Border 4 (Autumn -> Late Winter Citadel): Frosted highland terrace sweeping around M158-M159 in the NE!
   const citadelBorderX = 96 - wz * 0.18 + Math.sin(wz * 0.09 - 0.5) * 4.5;
   const citadelEdgeDist = wx - citadelBorderX;
 
@@ -573,36 +551,30 @@ function queryGeographicRegion(wx: number, wz: number): RegionQuery {
   return { zoneIdx, snowEdgeDist, canyonEdgeDist, citadelEdgeDist };
 }
 
-/** Resolves the calendar season for each of the 5 geographic zones dynamically from the user's selected date range! */
 function buildZoneSeasons(layout: TransitWorldLayout): readonly SeasonKey[] {
   const anchors = [-0.84, -0.45, 0.12, 0.64, 0.94];
   return anchors.map((u) => getSeasonAtU(u, layout.baseMs, layout.startDay, layout.endDay).primary);
 }
 
-/** Northern stepped Zelda Highland Cliff wall + Southern Summer Desert Mesa (clean 3-band rock architecture!). */
 function queryCliffBand(wx: number, wz: number): { kind: "none" | "lip" | "face" | "shadow"; depth: number } {
-  // Smooth organic northern highland ridge (zero skinny black stripes!)
   const northRidgeZ = -53.5 + Math.sin(wx * 0.045) * 4.2 + Math.cos(wx * 0.095 + 1.1) * 2.0;
   const dzN = wz - northRidgeZ;
   if (dzN >= -1.2 && dzN < 0) return { kind: "lip", depth: (dzN + 1.2) / 1.2 };
-  if (dzN >= 0 && dzN < 4.8) return { kind: "face", depth: dzN / 4.8 };
-  if (dzN >= 4.8 && dzN < 6.0) return { kind: "shadow", depth: (dzN - 4.8) / 1.2 };
+  if (dzN >= 0 && dzN < 4.6) return { kind: "face", depth: dzN / 4.6 };
+  if (dzN >= 4.6 && dzN < 5.8) return { kind: "shadow", depth: (dzN - 4.6) / 1.2 };
 
-  // Sculpted rounded Desert Mesa plateau in the southern Summer valley
   if (wx > 6 && wx < 58) {
     const endTaper = Math.min(1, Math.min(wx - 6, 58 - wx) / 7);
-    const mesaTopZ = 60.5 - endTaper * 2.2 + Math.sin(wx * 0.11) * 1.4;
+    const mesaTopZ = 59.5 - endTaper * 2.2 + Math.sin(wx * 0.11) * 1.4;
     const dzS = wz - mesaTopZ;
     if (dzS >= -1.0 && dzS < 0) return { kind: "lip", depth: (dzS + 1.0) / 1.0 };
-    if (dzS >= 0 && dzS < 4.4) return { kind: "face", depth: dzS / 4.4 };
-    if (dzS >= 4.4 && dzS < 5.4) return { kind: "shadow", depth: (dzS - 4.4) / 1.0 };
+    if (dzS >= 0 && dzS < 4.2) return { kind: "face", depth: dzS / 4.2 };
+    if (dzS >= 4.2 && dzS < 5.2) return { kind: "shadow", depth: (dzS - 4.2) / 1.0 };
   }
   return { kind: "none", depth: 0 };
 }
 
-/** Warm dirt village lane connecting Start Village cottages in the SW corner right up to the track entrance! */
 function isStartVillagePath(wx: number, wz: number): "none" | "edge" | "fill" {
-  // Path runs from cottage (-122, 36) through (-112, 38) curving NE to track entry (-105, 16)
   if (wx < -128 || wx > -98 || wz < 12 || wz > 46) return "none";
   const pathX = -121 + Math.max(0, 38 - wz) * 0.72 + Math.sin(wz * 0.2) * 2.2;
   const d = Math.abs(wx - pathX);
@@ -611,13 +583,11 @@ function isStartVillagePath(wx: number, wz: number): "none" | "edge" | "fill" {
   return "none";
 }
 
-/** Cohesive 16-bit Stone Castle Fortress in the NE summit with crenellated walls, inner shadow & courtyard flagstones. */
 function sampleCitadelFortress(wx: number, wz: number, px: number, py: number, pal: OverworldPalette): number | null {
-  const x0 = 110;
-  const x1 = 132;
+  const x0 = 109;
+  const x1 = 131;
   const z0 = -43;
   const z1 = -16;
-  // Exterior drop shadow along east & south walls
   if (wx >= x0 + 1.5 && wx <= x1 + 1.8 && wz >= z0 + 1.5 && wz <= z1 + 1.8 && (wx > x1 || wz > z1)) {
     return pal.castleShadow;
   }
@@ -627,26 +597,25 @@ function sampleCitadelFortress(wx: number, wz: number, px: number, py: number, p
   const dz = Math.min(wz - z0, z1 - wz);
   const wallT = 2.0;
 
-  // West gatehouse opening facing M159 track finish!
   const isGateOpening = wx < x0 + wallT && wz > -33.5 && wz < -25.5;
   if (!isGateOpening && (dx < wallT || dz < wallT)) {
     if (dx < 0.35 || dz < 0.35) return pal.ink;
-    // Crenellated stone battlements along perimeter walls
-    const merlon = ((px >> 2) + (py >> 2)) & 1;
-    return merlon === 0 ? pal.castleWallLight : pal.castleWallDark;
+    return (((px >> 2) + (py >> 2)) & 1) === 0 ? pal.castleWallLight : pal.castleWallDark;
   }
-  // Inner courtyard wall shadow along north & west walls
   if (wz < z0 + wallT + 1.4 || (!isGateOpening && wx < x0 + wallT + 1.2)) {
     return pal.castleShadow;
   }
-  // Clean 16-bit stone flagstone courtyard (large 12x12 paving slabs with subtle 1-px mortar lines!)
-  const fx = px % 12;
-  const fy = py % 12;
+  const fx = px % 11;
+  const fy = py % 11;
   if (fx === 0 || fy === 0) return pal.castleWallDark;
-  return ((Math.floor(px / 12) + Math.floor(py / 12)) & 1) === 0 ? pal.castleFloorA : pal.castleFloorB;
+  return ((Math.floor(px / 11) + Math.floor(py / 11)) & 1) === 0 ? pal.castleFloorA : pal.castleFloorB;
 }
 
 /* ==================== PIXEL SAMPLERS ==================== */
+
+function setAlpha(rgba: number, alpha: number): number {
+  return (rgba & 0x00ffffff) | ((alpha & 0xff) << 24);
+}
 
 function sampleWaterPixel(
   waterDist: number,
@@ -656,36 +625,27 @@ function sampleWaterPixel(
   py: number,
   pal: OverworldPalette,
 ): number {
-  // Sparkling 16-bit Waterfall where the river plunges down the northern highland cliff!
+  const isRiver = riverSignedDist(wx, wz) < 0;
   const northRidgeZ = -53.5 + Math.sin(wx * 0.045) * 4.2 + Math.cos(wx * 0.095 + 1.1) * 2.0;
-  if (riverSignedDist(wx, wz) < 0 && wz >= northRidgeZ - 0.8 && wz <= northRidgeZ + 5.6) {
-    if (wz > northRidgeZ + 4.4) return (px + py) % 2 === 0 ? pal.waterfallWhite : pal.waterShallow;
-    return (px & 3) === 1 || ((px + py) & 5) === 0 ? pal.waterfallWhite : pal.waterShallow;
+  if (isRiver && wz >= northRidgeZ - 0.8 && wz <= northRidgeZ + 5.6) {
+    const col = wz > northRidgeZ + 4.4 ? pal.waterfallWhite : pal.waterShallow;
+    return setAlpha((px & 3) === 1 || ((px + py) & 5) === 0 ? pal.waterfallWhite : col, ALPHA_WATERFALL);
   }
 
-  // Crisp 1-px dark bank ink line
-  if (waterDist > -0.35) return pal.ink;
-  // Clean white shore highlight
-  if (waterDist > -0.95) return pal.waterFoam;
-  // Clean layered SNES water contour bands (zero noisy speckle!)
-  if (waterDist > -3.2) return pal.waterShallow;
-  if (waterDist > -7.2) {
-    const wxTile = (px + ((py >> 3) & 1) * 8) % 22;
-    const wyTile = py % 14;
-    if (wyTile === 5 && wxTile >= 3 && wxTile <= 7) return pal.waterFoam;
-    return pal.waterMid;
-  }
-  const wxTile = (px + ((py >> 3) & 1) * 9) % 26;
-  const wyTile = py % 18;
-  if (wyTile === 7 && wxTile >= 4 && wxTile <= 8) return pal.waterShallow;
-  return pal.waterDeep;
+  const waterAlpha = isRiver ? ALPHA_RIVER : ALPHA_OCEAN;
+  if (waterDist > -0.38) return pal.ink;
+  if (waterDist > -1.1) return setAlpha(pal.waterFoam, waterAlpha);
+  if (waterDist > -3.8) return setAlpha(pal.waterShallow, waterAlpha);
+  if (waterDist > -9.0) return setAlpha(pal.waterMid, waterAlpha);
+  if (waterDist > -20.0) return setAlpha(pal.waterDeep, waterAlpha);
+  return setAlpha(pal.waterAbyss, waterAlpha);
 }
 
 function sampleCliffFacePixel(bp: BiomePalette, depth: number, px: number, pal: OverworldPalette): number {
   if (depth < 0.09 || depth > 0.92) return pal.softInk;
-  const colIdx = px % 10;
+  const colIdx = px % 9;
   if (colIdx === 0) return bp.cliffDark;
-  if (depth < 0.32) return colIdx < 4 ? bp.cliffLight : bp.cliffMid;
+  if (depth < 0.34) return colIdx < 4 ? bp.cliffLight : bp.cliffMid;
   if (depth < 0.68) {
     if (colIdx < 3) return bp.cliffLight;
     return colIdx < 7 ? bp.cliffMid : bp.cliffDark;
@@ -725,6 +685,19 @@ function sampleSculptedBoundary(reg: RegionQuery, wz: number, px: number, pal: O
   return null;
 }
 
+function sampleSpringAccent(
+  bp: BiomePalette,
+  lx: number,
+  ly: number,
+  ox: number,
+  oy: number,
+  h: number,
+): number | null {
+  if (h % 3 === 0 && ly === oy && (lx === ox || lx === ox + 2)) return bp.detail;
+  if (h % 3 === 0 && ly === oy + 1 && lx === ox + 1) return bp.detail;
+  return h % 7 === 0 && lx === ox && ly === oy ? bp.flower : null;
+}
+
 function sampleMicroAccent(
   season: SeasonKey,
   bp: BiomePalette,
@@ -734,11 +707,7 @@ function sampleMicroAccent(
   oy: number,
   h: number,
 ): number | null {
-  if (season === "spring") {
-    if (h % 3 === 0 && ly === oy && (lx === ox || lx === ox + 2)) return bp.detail;
-    if (h % 3 === 0 && ly === oy + 1 && lx === ox + 1) return bp.detail;
-    return h % 7 === 0 && lx === ox && ly === oy ? bp.flower : null;
-  }
+  if (season === "spring") return sampleSpringAccent(bp, lx, ly, ox, oy, h);
   if (season === "summer") {
     if (h % 3 === 0 && ly === oy && lx >= ox && lx <= ox + 3) return bp.detail;
     return h % 6 === 0 && lx === ox + 1 && ly === oy - 1 ? bp.flower : null;
@@ -766,39 +735,26 @@ function sampleOrganicBiomeGround(
   if (n > 0.62) col = bp.light;
   else if (n < 0.37) col = n > 0.345 ? bp.rim : bp.shade;
 
-  const gx = Math.floor(px / 18);
-  const gy = Math.floor(py / 18);
+  const gx = Math.floor(px / 16);
+  const gy = Math.floor(py / 16);
   const h = hash2i(gx * 13 + 5, gy * 29 + 11);
-  const accent = sampleMicroAccent(season, bp, px - gx * 18, py - gy * 18, 4 + (h % 9), 4 + ((h >>> 4) % 9), h);
+  const accent = sampleMicroAccent(season, bp, px - gx * 16, py - gy * 16, 3 + (h % 8), 3 + ((h >>> 4) % 8), h);
   return accent ?? col;
 }
 
-function sampleBridgeLanePixel(absLd: number, halfW: number, s: number, pal: OverworldPalette): number {
-  if (absLd > halfW) return pal.ink;
-  if (absLd > halfW - 0.28) return pal.railTop;
-  if ((s / 1.12) % 1 < 0.16) return pal.plankSeam;
-  return (Math.floor(s / 1.12) & 1) === 0 ? pal.plankA : pal.plankB;
-}
+function sampleBridgeHighwayPixel(d: number, s: number, pal: OverworldPalette): number {
+  const minD = STAGE_Z.incubating - 2.3;
+  const maxD = STAGE_Z.shipped + 2.6;
+  if (d < minD || d > maxD) return pal.waterBridgeShadow;
+  if (d < minD + 0.35 || d > maxD - 0.35) return pal.ink;
+  if (d < minD + 0.72 || d > maxD - 0.72) return pal.railTop;
 
-function sampleTarmacLanePixel(
-  ld: number,
-  absLd: number,
-  halfW: number,
-  s: number,
-  stage: StageKey,
-  pal: OverworldPalette,
-): number {
-  const kerbW = 0.26;
-  if (absLd > halfW) return pal.ink;
-  if (absLd > halfW - kerbW) {
-    return (Math.floor(s / 2.5) & 1) === 0 ? pal.stageBorder[stage] : pal.curbLight;
+  // Stage-colored inlaid wood runner stripes across the grand timber bridge!
+  for (const stage of TRUNK_DISPLAY_ORDER) {
+    if (Math.abs(d - STAGE_Z[stage]) < 0.24) return pal.stageStripe[stage];
   }
-  if (ld < -(halfW - kerbW - 0.22)) return pal.tarmacHi[stage];
-  if (ld > halfW - kerbW - 0.22) return pal.tarmacLo[stage];
-  if (absLd < 0.11 && Math.floor(s / 2.1) % 3 === 0) {
-    return stage === "origin_trial" || stage === "approved" ? pal.stageBorder[stage] : pal.dashLight;
-  }
-  return pal.tarmac[stage];
+  if ((s / 1.25) % 1 < 0.16) return pal.plankSeam;
+  return (Math.floor(s / 1.25) & 1) === 0 ? pal.plankA : pal.plankB;
 }
 
 function sampleMilestoneTickPixel(
@@ -806,31 +762,43 @@ function sampleMilestoneTickPixel(
   layout: TransitWorldLayout,
   pal: OverworldPalette,
 ): number | null {
-  if (proj.d < STAGE_Z.incubating - 2.3 || proj.d > DINO_RAIL_OFFSET + 0.9) return null;
   let expressMarked = false;
   for (let i = 0; i < layout.stations.length; i++) {
     const st = layout.stations[i];
     const isExpressStart = !expressMarked && st.milestone.cadenceDays <= 16 && i > 0;
     if (isExpressStart) expressMarked = true;
-    const tol = isExpressStart ? 0.0022 : 0.0014;
+    const tol = isExpressStart ? 0.0024 : 0.0014;
     if (Math.abs(proj.u - st.u) >= tol) continue;
-    const dashStep = Math.floor((proj.d + 30) / (isExpressStart ? 1.1 : 1.6));
+    const dashStep = Math.floor((proj.d + 30) / (isExpressStart ? 1.0 : 1.5));
     const dashOn = isExpressStart ? dashStep % 3 !== 2 : (dashStep & 1) === 0;
     if (dashOn) return isExpressStart ? pal.expressTick : pal.milestoneTick;
   }
   return null;
 }
 
-function sampleBridgeShadowPixel(d: number, pal: OverworldPalette): number | null {
+const LANE_DIVIDERS = [-12.1, -6.3, -0.5, 5.3, 11.7] as const;
+
+function sampleHighwayMarkings(d: number, s: number, pal: OverworldPalette): number | null {
   for (const stage of TRUNK_DISPLAY_ORDER) {
-    const halfW = stage === "shipped" ? 2.15 : 1.48;
-    const ld = d - STAGE_Z[stage];
-    if (ld > halfW + 0.24 && ld < halfW + 1.05) return pal.waterBridgeShadow;
+    if (Math.abs(d - STAGE_Z[stage]) >= 0.24) continue;
+    if (stage === "origin_trial" && Math.floor(s / 2.2) % 2 === 1) break;
+    if (stage === "incubating" && Math.floor(s / 3.0) % 3 === 2) break;
+    return pal.stageStripe[stage];
+  }
+  for (const divD of LANE_DIVIDERS) {
+    if (Math.abs(d - divD) < 0.16 && Math.floor(s / 2.4) % 2 === 0) {
+      return pal.laneDivider;
+    }
   }
   return null;
 }
 
-/** Razor-clean exact-SDF pixel evaluator for all 6 lanes, wooden river bridges, shoulders, and Dino track! */
+/**
+ * Unified High-Contrast Dark SNES Grand Prix Highway SDF:
+ *  - Red-and-cream Mario Kart outer kerbs framing ONE sleek charcoal-slate race circuit
+ *  - Bright stage-colored racing lane guide stripes (Origin Trial dashed!) so colorful cars & trails POP 10x!
+ *  - Distinct emerald victory lane for Shipped + timber grand bridge over the river!
+ */
 function sampleCleanRoadPixel(
   proj: CourseProjection,
   wx: number,
@@ -842,33 +810,32 @@ function sampleCleanRoadPixel(
 
   const d = proj.d;
   const s = proj.s;
-  const overRiver = riverSignedDist(wx, wz) < 1.25;
+  const minD = STAGE_Z.incubating - 2.3;
+  const maxD = STAGE_Z.shipped + 2.6;
 
-  for (const stage of TRUNK_DISPLAY_ORDER) {
-    const halfW = stage === "shipped" ? 2.15 : 1.48;
-    const ld = d - STAGE_Z[stage];
-    const absLd = Math.abs(ld);
-    if (absLd > halfW + 0.24) continue;
-    return overRiver
-      ? sampleBridgeLanePixel(absLd, halfW, s, pal)
-      : sampleTarmacLanePixel(ld, absLd, halfW, s, stage, pal);
+  if (riverSignedDist(wx, wz) < 1.25) {
+    return d >= minD && d <= maxD + 1.1 ? sampleBridgeHighwayPixel(d, s, pal) : null;
   }
+  if (d > maxD && d <= maxD + 0.9) return pal.highwayVergeShadow;
+  if (Math.abs(d - (DINO_RAIL_OFFSET + 0.45)) < 0.14 && Math.floor(s / 1.9) % 2 === 0) return pal.dinoDash;
+  if (d < minD || d > maxD) return null;
 
-  if (overRiver) return sampleBridgeShadowPixel(d, pal);
-  if (Math.abs(d - (DINO_RAIL_OFFSET + 0.55)) < 0.14 && Math.floor(s / 1.8) % 2 === 0) return pal.dinoDash;
+  if (d < minD + 0.3 || d > maxD - 0.3) return pal.ink;
+  if (d < minD + 0.92 || d > maxD - 0.92) {
+    return (Math.floor(s / 2.8) & 1) === 0 ? pal.kerbRed : pal.kerbCream;
+  }
 
   const tick = sampleMilestoneTickPixel(proj, layout, pal);
   if (tick !== null) return tick;
+  const mark = sampleHighwayMarkings(d, s, pal);
+  if (mark !== null) return mark;
 
-  const outerBack = STAGE_Z.incubating - 1.72;
-  const outerFront = STAGE_Z.shipped + 2.39;
-  if ((d < outerBack && d > outerBack - 0.85) || (d > outerFront && d < outerFront + 0.85)) {
-    return d < outerBack - 0.65 || d > outerFront + 0.65 ? pal.vergeEdge : pal.vergeFill;
-  }
-  return null;
+  // 6. Distinct emerald victory lane for Shipped; subtle alternating slate tones for the 5 upper tracks
+  if (d > 11.7) return pal.highwayShippedLane;
+  const laneBand = Math.floor((d + 18) / 5.8) & 1;
+  return laneBand === 0 ? pal.highwayAsphalt : pal.highwayAsphaltAlt;
 }
 
-/** Paints crisp, rotated 2x2 stone brick landing pads at each Milestone station on the Shipped lane. */
 function paintCleanMilestonePads(buf: Uint32Array, layout: TransitWorldLayout, pal: OverworldPalette): void {
   const halfT = Math.round(1.75 * PX_PER_UNIT);
   const halfN = Math.round(1.65 * PX_PER_UNIT);
@@ -894,22 +861,6 @@ function paintCleanMilestonePads(buf: Uint32Array, layout: TransitWorldLayout, p
   }
 }
 
-function paintPixelSailboat(buf: Uint32Array, cx: number, cy: number, pal: OverworldPalette, isNight: boolean): void {
-  const hull = packRgba(isNight ? 0x7a4c2d : 0xa66335);
-  const sail = packRgba(isNight ? 0xcbd5e1 : 0xfffdf5);
-  const flag = packRgba(0xdc2626);
-  for (let dy = -9; dy <= 0; dy++) setPixelSafe(buf, cx, cy + dy, pal.ink);
-  for (let dx = 1; dx <= 3; dx++) setPixelSafe(buf, cx + dx, cy - 9, flag);
-  for (let row = 0; row < 7; row++) {
-    for (let dx = 1; dx <= row + 1; dx++) {
-      setPixelSafe(buf, cx + dx, cy - 8 + row, dx === row + 1 ? pal.ink : sail);
-    }
-  }
-  for (let dx = -5; dx <= 6; dx++) setPixelSafe(buf, cx + dx, cy, hull);
-  for (let dx = -4; dx <= 5; dx++) setPixelSafe(buf, cx + dx, cy + 1, pal.ink);
-  for (let dx = -7; dx <= 7; dx += 2) setPixelSafe(buf, cx + dx, cy + 2, pal.waterFoam);
-}
-
 function sampleWorldPixel(
   wx: number,
   wz: number,
@@ -920,50 +871,41 @@ function sampleWorldPixel(
   layout: TransitWorldLayout,
   pal: OverworldPalette,
 ): number {
-  // 1. Razor-clean SDF road & wooden bridges take top priority!
   const proj = projectOntoCourse(lut, wx, wz);
   if (proj) {
     const roadCol = sampleCleanRoadPixel(proj, wx, wz, layout, pal);
     if (roadCol !== null) return roadCol;
   }
 
-  // 2. Water bodies (Waterfall, River, Mirror Lake, Eastern Sapphire Bay)
   const waterD = overworldWaterDist(wx, wz);
   if (waterD < 0) return sampleWaterPixel(waterD, wx, wz, px, py, pal);
 
-  // Clean sandy beach / riverbank rim (no jagged speckles)
-  if (waterD < 1.55) {
-    return waterD > 1.25 ? pal.shoreRim : pal.shoreSand;
+  if (waterD < 1.65) {
+    return waterD > 1.3 ? pal.shoreRim : pal.shoreSand;
   }
 
-  // 3. Cohesive NE Year-End Stone Castle Fortress
   const citadelCol = sampleCitadelFortress(wx, wz, px, py, pal);
   if (citadelCol !== null) return citadelCol;
 
-  // 4. Sculpted geographic region & seasonal biome
   const reg = queryGeographicRegion(wx, wz);
   const season = zoneSeasons[reg.zoneIdx] ?? "spring";
 
-  // 5. Stepped Northern Highland Cliffs & Southern Summer Desert Mesa
   const cliff = queryCliffBand(wx, wz);
   if (cliff.kind === "lip") return pal.biomes[season].cliffLip;
   if (cliff.kind === "face") return sampleCliffFacePixel(pal.biomes[season], cliff.depth, px, pal);
   if (cliff.kind === "shadow") return pal.biomes[season].rim;
 
-  // 6. Sculpted inter-biome ridge borders (Snowline Ridge, Sandstone Escarpment, Frost Terrace)
   const borderCol = sampleSculptedBoundary(reg, wz, px, pal);
   if (borderCol !== null) return borderCol;
 
-  // 7. Start Village winding dirt lane
   const villagePath = isStartVillagePath(wx, wz);
   if (villagePath === "fill") return pal.dirtPath;
   if (villagePath === "edge") return pal.dirtPathEdge;
 
-  // 8. Calm organic Nintendo-style biome terrain
   return sampleOrganicBiomeGround(season, wx, wz, px, py, pal);
 }
 
-/** Generates a crisp 1400x740 16-bit SNES/Mega Drive seasonal overworld circuit texture (NearestFilter). */
+/** Generates the full-bleed 1520x860 16-bit SNES seasonal island overworld texture with alpha water masks. */
 export function createMode7GroundTexture(
   layout: TransitWorldLayout,
   isNight: boolean,
@@ -990,7 +932,6 @@ export function createMode7GroundTexture(
     }
 
     paintCleanMilestonePads(buf, layout, pal);
-    paintPixelSailboat(buf, worldToPx(118), worldToPy(54), pal, isNight);
     ctx.putImageData(imgData, 0, 0);
   }
 
@@ -1002,12 +943,9 @@ export function createMode7GroundTexture(
   return tex;
 }
 
-/* ==================== DETERMINISTIC SEASONAL 16-BIT OVERWORLD PROPS ==================== */
+/* ==================== CLUSTERED SEASONAL 16-BIT OVERWORLD PROPS ==================== */
 
-/** Sprite column indices in the 6x1 seasonal prop atlas. */
 export type OverworldPropKind = 0 | 1 | 2 | 3 | 4 | 5;
-// 0 = Snowy Alpine Pine, 1 = Spring Blossom Oak, 2 = Summer Desert Cactus,
-// 3 = Autumn Fiery Maple, 4 = Hyrule Red-Roof Cottage, 5 = Stone Castle Turret
 
 export interface OverworldPropSpec {
   x: number;
@@ -1034,7 +972,7 @@ function seasonTreeKind(season: SeasonKey): OverworldPropKind {
   return 3;
 }
 
-/** Places seasonal groves, boundary treelines, desert cacti, Start Village cottages, and NE Castle bastions. */
+/** Places clustered 3-5 canopy forest groves, cacti, Start Village cottages, and NE Castle bastions safely on land. */
 export function buildOverworldProps(layout: TransitWorldLayout): OverworldPropSpec[] {
   const props: OverworldPropSpec[] = [];
   const zoneSeasons = buildZoneSeasons(layout);
@@ -1042,84 +980,86 @@ export function buildOverworldProps(layout: TransitWorldLayout): OverworldPropSp
   // 1. Hand-placed iconic overworld landmarks
   props.push({ x: -124, z: 36, kind: 4, scale: 6.4 });
   props.push({ x: -111, z: 46, kind: 4, scale: 5.6 });
-  // Tiny shrine tree on Mirror Lake's central emerald island
   props.push({ x: -55, z: 37, kind: 1, scale: 5.2 });
-  // Four corner bastions + central keep framing the NE Stone Castle Fortress!
-  props.push({ x: 111.5, z: -41.5, kind: 5, scale: 7.2 });
-  props.push({ x: 130.5, z: -41.5, kind: 5, scale: 7.2 });
-  props.push({ x: 121.0, z: -38.0, kind: 5, scale: 8.6 });
-  props.push({ x: 130.5, z: -18.5, kind: 5, scale: 6.6 });
+  props.push({ x: 110.5, z: -41.5, kind: 5, scale: 7.2 });
+  props.push({ x: 129.5, z: -41.5, kind: 5, scale: 7.2 });
+  props.push({ x: 120.0, z: -38.0, kind: 5, scale: 8.6 });
+  props.push({ x: 129.5, z: -18.5, kind: 5, scale: 6.6 });
 
-  // 2. Clustered seasonal groves reinforcing each geographic boundary & framing the course cleanly
+  // 2. Clustered forest groves (tighter natural Hyrule tree clusters instead of lonely scattered icons!)
   const candidates: readonly [number, number][] = [
-    // Winter Alpine Pine groves & Snowline treeline (West)
-    [-132, -40],
-    [-124, -46],
-    [-114, -42],
-    [-102, -46],
-    [-86, -48],
-    [-76, -44],
-    [-132, -16],
-    [-130, 22],
-    [-130, 50],
-    [-118, 58],
+    // NW Frostpine cluster + snowline treeline
+    [-128, -36],
+    [-122, -41],
+    [-116, -37],
+    [-106, -44],
+    [-98, -46],
+    [-86, -47],
+    [-78, -44],
+    [-130, -14],
+    [-128, 22],
+    [-126, 48],
+    [-116, 56],
     [-98, 52],
     [-86, 48],
-    [-82, 34],
-    [-78, 22],
-    // Spring Meadow & Northern Highland Oak groves
+    [-81, 35],
+    [-77, 23],
+    // Spring Hyrule Meadow oak groves
     [-64, -50],
-    [-50, -52],
+    [-58, -47],
+    [-48, -51],
     [-36, -50],
-    [-22, -48],
-    [-8, -42],
+    [-30, -47],
+    [-20, -47],
     [-28, 52],
-    [-14, 56],
-    // Summer Canyon Cacti (east of river, safely clear of M151..M154 label stems!)
-    [16, -34],
-    [26, -40],
-    [38, -44],
-    [12, 62],
-    [24, 65],
-    [36, 63],
-    [48, 60],
-    [20, 54],
-    [44, 54],
-    // Autumn Harvest Maple groves crowning the Sandstone Escarpment & Coastal Ridge
+    [-22, 55],
+    [-13, 56],
+    // Summer Desert Canyon cacti clusters
+    [16, -35],
+    [24, -41],
+    [35, -45],
+    [12, 61],
+    [21, 64],
+    [34, 62],
+    [46, 59],
+    [20, 53],
+    [42, 53],
+    // Autumn Amberwood Maple groves framing the escarpment & north highlands
     [54, -44],
-    [64, -48],
-    [76, -46],
-    [88, -48],
-    [60, -34],
-    [70, -36],
-    [58, 56],
-    [68, 50],
-    [76, 42],
+    [60, -48],
+    [68, -45],
+    [76, -47],
+    [84, -49],
+    [62, -35],
+    [71, -37],
+    [58, 55],
+    [66, 50],
+    [74, 43],
     // Late Winter Frost pines flanking the NE Castle Citadel
-    [102, -50],
-    [126, -52],
-    [126, -6],
-    [118, 8],
-    [108, 16],
+    [101, -49],
+    [105, -45],
+    [125, -51],
+    [124, -7],
+    [117, 7],
+    [109, 14],
   ];
 
   for (let i = 0; i < candidates.length; i++) {
     const [cx, cz] = candidates[i];
     const h = hash2i(i * 19 + 7, Math.round(cx + cz));
-    const jx = ((h & 0xff) / 255 - 0.5) * 2.6;
-    const jz = (((h >>> 8) & 0xff) / 255 - 0.5) * 2.6;
+    const jx = ((h & 0xff) / 255 - 0.5) * 2.2;
+    const jz = (((h >>> 8) & 0xff) / 255 - 0.5) * 2.2;
     const wx = cx + jx;
     const wz = cz + jz;
 
-    if (overworldWaterDist(wx, wz) < 2.4) continue;
-    if (wx >= 108 && wx <= 134 && wz >= -45 && wz <= -14) continue;
-    if (minDistToCourseCenter(wx, wz) < 23.5) continue;
+    if (overworldWaterDist(wx, wz) < 3.0) continue;
+    if (wx >= 107 && wx <= 133 && wz >= -45 && wz <= -14) continue;
+    if (minDistToCourseCenter(wx, wz) < 23.0) continue;
 
-    // Match each prop's exact geographic biome region (zero stray cacti in autumn or pines in summer!)
     const reg = queryGeographicRegion(wx, wz);
     const season = zoneSeasons[reg.zoneIdx] ?? "spring";
     const kind = seasonTreeKind(season);
-    const scale = 4.5 + (((h >>> 20) & 15) / 15) * 1.8;
+    const scale = 4.6 + (((h >>> 20) & 15) / 15) * 2.0;
     props.push({ x: wx, z: wz, kind, scale });
   }
 

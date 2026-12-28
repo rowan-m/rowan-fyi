@@ -1,3 +1,4 @@
+import { matchCategoryOrLens } from "./_stories";
 import type {
   CompactCorePayload,
   CompactEventsPayload,
@@ -587,12 +588,30 @@ export function sliceDataset(data: TimelineDataset, startMs: number, endMs: numb
   const milestones = data.milestones.filter(
     (m) => m.stableMs >= startMs - 14 * DAY_MS && m.stableMs <= endMs + 14 * DAY_MS,
   );
+  const inRangeMstones = new Set(
+    milestones.filter((m) => m.stableMs >= startMs && m.stableMs <= endMs).map((m) => m.mstone),
+  );
+  const minRangeMstone = inRangeMstones.size > 0 ? Math.min(...inRangeMstones) : 0;
 
   const features: Feature[] = [];
   const allEvents: TimelineEvent[] = [];
 
   for (const f of data.features) {
-    if (category !== "all" && f.category !== category) continue;
+    if (!matchCategoryOrLens(f, category)) continue;
+
+    // Purge pre-range already-shipped ghosts (e.g. 2021-2025 launches that only got a 2026 comment)
+    if (f.shippedMs !== null && f.shippedMs < startMs) continue;
+    // Quarantine dirty legacy-milestone records whose milestone predates the selected window (e.g. M80/M89/M143)
+    if (
+      f.shippedMs !== null &&
+      f.shippedMs >= startMs &&
+      f.shippedMs <= endMs &&
+      f.shippedMilestone !== null &&
+      minRangeMstone > 0 &&
+      f.shippedMilestone < minRangeMstone
+    ) {
+      continue;
+    }
 
     const hasStageInRange = f.stages.some((s) => s.tMs >= startMs && s.tMs <= endMs);
     const hasEventInRange = f.events.some((e) => e.tMs >= startMs && e.tMs <= endMs);
