@@ -1,4 +1,4 @@
-export type StageKey = "incubating" | "prototype" | "origin_trial" | "shipping" | "shipped";
+export type StageKey = "incubating" | "prototype" | "origin_trial" | "shipping" | "approved" | "shipped";
 
 export type EventType = "lgtm" | "gate_review" | "blink_dev" | "github_issue" | "github_comment";
 
@@ -10,6 +10,8 @@ export interface Milestone {
   stable: string;
   branchMs: number;
   stableMs: number;
+  branchDay: number;
+  stableDay: number;
   cadenceDays: number;
 }
 
@@ -17,6 +19,7 @@ export interface StageEntry {
   stage: StageKey;
   date: string;
   tMs: number;
+  day: number;
   milestone: number | null;
 }
 
@@ -25,6 +28,7 @@ export interface TimelineEvent {
   featureId: number;
   featureName: string;
   tMs: number;
+  day: number;
   date: string;
   type: EventType;
   count: number;
@@ -32,6 +36,7 @@ export interface TimelineEvent {
 
 export interface AdoptionPoint {
   tMs: number;
+  day: number;
   date: string;
   pct: number;
 }
@@ -59,9 +64,11 @@ export interface Feature {
   shippedMilestone: number | null;
   shippedDate: string | null;
   shippedMs: number | null;
+  shippedDay: number | null;
   otMilestones: [number, number | null] | null;
   currentStage: StageKey;
   firstMs: number;
+  firstDay: number;
   firstDate: string;
   lastActiveMs: number;
   stages: StageEntry[];
@@ -77,6 +84,7 @@ export interface DatasetCoverage {
   totalFeatures: number;
   shippedIn2026: number;
   withOriginTrial: number;
+  withI2sApproved?: number;
   withLgtms: number;
   withBlinkDevReplies: number;
   withGithubActivity: number;
@@ -85,6 +93,7 @@ export interface DatasetCoverage {
 }
 
 export interface TimelineDataset {
+  baseMs: number;
   generatedAt: string;
   defaultRange: { start: string; end: string };
   coverage: DatasetCoverage;
@@ -96,8 +105,11 @@ export interface TimelineDataset {
 }
 
 export interface DatasetSlice {
+  baseMs: number;
   startMs: number;
   endMs: number;
+  startDay: number;
+  endDay: number;
   milestones: Milestone[];
   features: Feature[];
   allEvents: TimelineEvent[];
@@ -186,4 +198,7 @@ export interface UrlState {
   end: string;
   featureId: number | null;
   category: string;
+  at?: string | null;
+  view?: "flat" | "3d";
+  theme?: "night" | "day";
 }

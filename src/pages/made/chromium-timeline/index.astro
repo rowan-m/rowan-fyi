@@ -6,8 +6,8 @@ import "./_style.css";
 ---
 
 <MetaOnlyLayout
-  title="Chromium Transit — 2026 Feature Timeline"
-  description="Interactive subway-map visualisation of Chromium feature development across 2026 in Chrome offline Dino aesthetics, powered by public ChromeStatus, ChromiumDash, WebStatus.dev, GitHub, and blink-dev data."
+  title="Chromium Transit — 2026 Voxel Feature Timeline"
+  description="GPU-accelerated Three.js voxel subway map of Chromium feature development across 2026 in Chrome offline Dino aesthetics, powered by public ChromeStatus, ChromiumDash, WebStatus.dev, GitHub, and blink-dev data."
   pubDate="2026-12-28"
   viewportFit="cover"
 >
@@ -16,17 +16,15 @@ import "./_style.css";
     rel="icon"
     href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🦖</text></svg>"
   />
+  <link slot="head" rel="preload" href="/data/chromium-timeline/core.json" as="fetch" crossorigin="anonymous" />
 
   <main class="ct-stage">
     <h1
       style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap"
     >
-      Chromium Transit — 2026 Feature Development Timeline
+      Chromium Transit — 2026 Voxel Feature Timeline
     </h1>
-    <canvas
-      id="transit-canvas"
-      aria-label="Interactive subway map timeline of Chromium feature development across 2026"
-    ></canvas>
+    <div id="voxel-mount"></div>
   </main>
 
   <script>

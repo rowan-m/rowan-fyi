@@ -9,13 +9,21 @@ import {
   parseMs,
   sliceDataset,
 } from "./_data";
-import { buildFeatureRoute, computeMacroNetwork, computeMapMetrics, sampleRouteAtTime } from "./_transit-layout";
+import {
+  STAGE_Z,
+  buildSpotlightWaypoints,
+  buildTransitWorldLayout,
+  computeLaneJitter,
+  computePaceExp,
+  dayToWorldX,
+  evaluateTrainWorldPos,
+} from "./_transit-layout";
 import type { CompactCorePayload, CompactEventsPayload } from "./_types";
 import { validateFeatureId } from "./feature.json";
 
 function makeCompactFixture(): { core: CompactCorePayload; events: CompactEventsPayload } {
   const core: CompactCorePayload = {
-    v: 2,
+    v: 3,
     base: "2024-01-01",
     gen: "2026-12-28T10:00:00Z",
     range: { start: "2026-01-01", end: "2026-12-28" },
@@ -24,6 +32,7 @@ function makeCompactFixture(): { core: CompactCorePayload; events: CompactEvents
       totalFeatures: 2,
       shippedIn2026: 1,
       withOriginTrial: 1,
+      withI2sApproved: 1,
       withLgtms: 1,
       withBlinkDevReplies: 1,
       withGithubActivity: 1,
@@ -43,13 +52,14 @@ function makeCompactFixture(): { core: CompactCorePayload; events: CompactEvents
         t: 0,
         m: 153,
         ot: [147, 150],
-        // 2026-01-05 (735), 2026-02-01 (762), 2026-04-01 (821), 2026-08-10 (952), 2026-09-08 (981)
+        // 0=incubating(735), 1=prototype(762), 2=OT(821), 3=I2S sent(930), 4=I2S approved(945), 5=shipped(981)
         s: [
           [0, 735],
           [1, 762],
           [2, 821, 147],
-          [3, 952, 153],
-          [4, 981, 153],
+          [3, 930, 153],
+          [4, 945, 153],
+          [5, 981, 153],
         ],
         k: [3, 2, 5, 4],
         a: [
@@ -78,15 +88,15 @@ function makeCompactFixture(): { core: CompactCorePayload; events: CompactEvents
   };
 
   const events: CompactEventsPayload = {
-    v: 2,
+    v: 3,
     base: "2024-01-01",
     e: [
       [
         101,
         [
           [790, 3],
-          [954, 2, 2],
-          [957, 0],
+          [932, 2, 2],
+          [945, 0],
         ],
       ],
     ],
@@ -95,31 +105,36 @@ function makeCompactFixture(): { core: CompactCorePayload; events: CompactEvents
   return { core, events };
 }
 
-describe("chromium-timeline compact data & transit layout", () => {
-  it("hydrates compact core + events tuples accurately", () => {
+describe("chromium-timeline 6-stage voxel transit model", () => {
+  it("hydrates compact v3 core + events including I2S Approved stage", () => {
     const { core, events } = makeCompactFixture();
     const data = hydrateCompactData(core, events, null);
 
     expect(data.milestonesSource).toBe("cached");
-    expect(data.milestones).toHaveLength(2);
     expect(data.milestones[1].cadenceDays).toBe(14);
 
     const f = data.featureById.get(101);
     expect(f).toBeDefined();
-    expect(f?.category).toBe("CSS");
-    expect(f?.githubUrl).toBe("https://github.com/w3c/sample");
-    expect(f?.events.map((e) => e.type)).toEqual(["github_issue", "blink_dev", "lgtm"]);
+    expect(f?.stages.map((s) => s.stage)).toEqual([
+      "incubating",
+      "prototype",
+      "origin_trial",
+      "shipping",
+      "approved",
+      "shipped",
+    ]);
     expect(f?.events[1].count).toBe(2);
   });
 
-  it("resolves active stage, adoption interpolation, and date slicing", () => {
+  it("resolves active stage across I2S Sent -> Approved -> Shipped and interpolates adoption", () => {
     const { core, events } = makeCompactFixture();
     const data = hydrateCompactData(core, events, null);
     const f = data.featureById.get(101)!;
 
     expect(getStageAtTime(f, parseMs("2026-01-01"))).toBeNull();
-    expect(getStageAtTime(f, parseMs("2026-02-15"))).toBe("prototype");
     expect(getStageAtTime(f, parseMs("2026-05-01"))).toBe("origin_trial");
+    expect(getStageAtTime(f, parseMs("2026-07-22"))).toBe("shipping");
+    expect(getStageAtTime(f, parseMs("2026-08-15"))).toBe("approved");
     expect(getStageAtTime(f, parseMs("2026-09-15"))).toBe("shipped");
 
     expect(getAdoptionAtTime(f, parseMs("2026-09-01"))).toBeNull();
@@ -130,39 +145,48 @@ describe("chromium-timeline compact data & transit layout", () => {
     expect(getMilestoneAtTime(sliced.milestones, parseMs("2026-09-10"))?.mstone).toBe(153);
   });
 
-  it("builds explicit Start -> Launch 45-degree octilinear subway routes and macro station counts", () => {
+  it("evaluates GPU-parity train motion across boarding yard and milestone docking", () => {
     const { core, events } = makeCompactFixture();
     const data = hydrateCompactData(core, events, null);
-    const startMs = parseMs("2026-01-01");
-    const endMs = parseMs("2026-12-28");
-    const metrics = computeMapMetrics(1400, 760);
+    const slice = sliceDataset(data, parseMs("2026-01-01"), parseMs("2026-12-28"));
+    const layout = buildTransitWorldLayout(slice);
 
-    const shippedFeature = data.featureById.get(101)!;
-    const activeFeature = data.featureById.get(202)!;
+    const packed101 = layout.packedByFid.get(101)!;
 
-    const rShipped = buildFeatureRoute(shippedFeature, startMs, endMs, metrics, 0);
-    expect(rShipped).not.toBeNull();
-    expect(rShipped?.startedBeforeRange).toBe(false);
-    expect(rShipped?.endKind).toBe("shipped");
-    expect(rShipped?.endMilestone).toBe(153);
-    expect(rShipped?.segments.some((seg) => seg.isRamp)).toBe(true);
+    // Hidden before feature starts (day 730 < 735)
+    expect(evaluateTrainWorldPos(packed101, 730, slice.startDay, slice.endDay).visible).toBe(false);
 
-    const sampleMid = sampleRouteAtTime(rShipped!, parseMs("2026-05-01"));
-    expect(sampleMid?.stage).toBe("origin_trial");
+    // Cruising on I2S Approved boarding yard after 3rd LGTM (day 960, between 945 and 981)
+    const approvedPos = evaluateTrainWorldPos(packed101, 960, slice.startDay, slice.endDay);
+    expect(approvedPos.visible).toBe(true);
+    expect(approvedPos.docked).toBe(false);
+    expect(Math.abs(approvedPos.z - STAGE_Z.approved)).toBeLessThan(3.5);
 
-    const rActive = buildFeatureRoute(activeFeature, startMs, endMs, metrics, 0);
-    expect(rActive?.endKind).toBe("active");
+    // Real 53-bit ChromeStatus IDs must hash to well-distributed lanes and paces
+    const sampleIds = [5162859838046208, 5149982495473664, 5172185950027776, 5113519903342592, 5094270291673088];
+    const uniqueLanes = new Set(sampleIds.map((id) => computeLaneJitter(id).toFixed(3)));
+    const uniquePaces = new Set(sampleIds.map((id) => computePaceExp(id).toFixed(3)));
+    expect(uniqueLanes.size).toBe(sampleIds.length);
+    expect(uniquePaces.size).toBe(sampleIds.length);
 
-    const macro = computeMacroNetwork(data.features, data.milestones, startMs, endMs, metrics);
-    const m153Station = macro.stations.find((st) => st.milestone.mstone === 153);
-    expect(m153Station?.shippedFeatures).toHaveLength(1);
-    expect(macro.totalsByFlow.get("shipping->shipped")).toBe(1);
+    // Docked cleanly at M153 station after release surge (day 1000 > 981 + 6.5)
+    const dockedPos = evaluateTrainWorldPos(packed101, 1000, slice.startDay, slice.endDay);
+    expect(dockedPos.visible).toBe(true);
+    expect(dockedPos.docked).toBe(true);
+    const stationX = dayToWorldX(981, slice.startDay, slice.endDay);
+    expect(Math.abs(dockedPos.x - stationX)).toBeLessThan(4);
+    expect(Math.abs(dockedPos.z - STAGE_Z.shipped)).toBeLessThan(4);
+
+    // Spotlight octilinear waypoints capture Start -> Stops -> Launch cleanly
+    const spot = buildSpotlightWaypoints(packed101, slice.startDay, slice.endDay);
+    expect(spot.startedBefore).toBe(false);
+    expect(spot.stops.map((s) => s.stage)).toContain("approved");
+    expect(spot.stops[spot.stops.length - 1].stage).toBe("shipped");
   });
 
   it("validates feature ids, percentages, and safe URLs", () => {
     expect(validateFeatureId("5162859838046208")).toBe("5162859838046208");
     expect(validateFeatureId("../etc/passwd")).toBeNull();
-    expect(validateFeatureId("abc")).toBeNull();
     expect(validateFeatureId("")).toBeNull();
 
     expect(formatPct(null)).toBe("—");

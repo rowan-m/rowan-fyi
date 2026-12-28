@@ -1,11 +1,10 @@
 /**
- * DOM-safe flat transit UI components (no innerHTML):
- *  - Quantified Chrome Dino loading progress screen
- *  - Top bar (presets, start/end dates, category, search, night toggle)
- *  - Bottom playback bar + Tube line legend + rowan.fyi footer
- *  - Interactive hover ticket
- *  - Station Departures Board (click any M144..M159 roundel)
- *  - Feature Route Sheet with live ChromeStatus + WebStatus.dev hydration
+ * DOM-safe flat transit UI components (no innerHTML) following Modern Web Guidance:
+ *  - Quantified Chrome Dino loading progress screen (ReadableStream bytes + step)
+ *  - Top bar (presets, start/end dates, category, search, 3D/Flat toggle, Dino Night toggle)
+ *  - Live Dino Scoreboard HUD (mutated only when discrete day changes)
+ *  - Bottom playback bar + 6-line Tube legend + rowan.fyi footer
+ *  - Interactive hover ticket, Station Departures Board, and live Feature Route Sheet
  */
 
 import {
@@ -21,7 +20,15 @@ import {
 } from "./_data";
 import { drawDino } from "./_sprites";
 import { TRUNK_DISPLAY_ORDER, type MilestoneStation } from "./_transit-layout";
-import type { AdoptionData, Feature, LiveFeatureDetail, LoadProgress, TimelineDataset, UrlState } from "./_types";
+import type {
+  AdoptionData,
+  Feature,
+  LiveFeatureDetail,
+  LoadProgress,
+  StageKey,
+  TimelineDataset,
+  UrlState,
+} from "./_types";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const CLS_SECTION_LABEL = "ct-section-label";
@@ -64,7 +71,6 @@ export interface LoaderHandle {
   hide: () => void;
 }
 
-/** Creates the quantified pixel progress bar loader with a standing Chrome Dino sprite. */
 export function mountQuantifiedLoader(): LoaderHandle {
   const dinoCanvas = el("canvas", { width: "60", height: "48", "aria-hidden": "true" });
   const ctx = dinoCanvas.getContext("2d");
@@ -102,11 +108,12 @@ export function mountQuantifiedLoader(): LoaderHandle {
     },
     showError(message) {
       pctEl.textContent = "ERR";
-      labelEl.textContent = "Failed to load Chromium data";
+      labelEl.textContent = "Unable to start visualiser";
       detailEl.textContent = message;
     },
     hide() {
       root.classList.add("hidden");
+      root.setAttribute("inert", "");
     },
   };
 }
@@ -133,7 +140,6 @@ function buildAdoptionSvg(adoption: AdoptionData | null, isNight: boolean): HTML
   svg.setAttribute("height", String(H));
   svg.style.display = "block";
 
-  // Stepped pixel-chart bars for authentic retro Chrome aesthetic
   const barW = Math.max(6, Math.floor((W - padX * 2) / Math.max(pts.length, 1)) - 2);
   for (const pt of pts) {
     const x = padX + ((pt.tMs - minT) / (maxT - minT)) * (W - padX * 2 - barW);
@@ -200,8 +206,7 @@ function renderLiveDetailSection(container: HTMLElement, feature: Feature, detai
     );
   }
   if (detail.signals.baseline) {
-    const blText = `Baseline: ${detail.signals.baseline.status}`;
-    sigNodes.push(el("span", { className: CLS_LINK_TAG }, [blText]));
+    sigNodes.push(el("span", { className: CLS_LINK_TAG }, [`Baseline: ${detail.signals.baseline.status}`]));
   }
   const cleanSigs = sigNodes.filter((n): n is HTMLElement => n !== null);
   if (cleanSigs.length) {
@@ -271,8 +276,9 @@ export interface TransitShellCallbacks {
   onHoverFeaturePreview: (feature: Feature | null) => void;
   onClearSelection: () => void;
   onThemeToggle: (isNight: boolean) => void;
-  onZoomStep: (delta: number) => void;
-  onZoomReset: () => void;
+  onViewModeToggle: (flat: boolean) => void;
+  onZoomFactor: (factor: number) => void;
+  onCameraReset: () => void;
 }
 
 export interface TransitShellHandle {
@@ -281,14 +287,14 @@ export interface TransitShellHandle {
   restartBtn: HTMLButtonElement;
   scrubber: HTMLInputElement;
   playheadReadout: HTMLElement;
-  zoomReadout: HTMLElement;
+  setScoreboard: (shipped: number, approved: number, total: number, mstoneLabel: string) => void;
+  setStageCounts: (counts: Record<StageKey, number>) => void;
   setFeaturesForSearch: (features: readonly Feature[]) => void;
   showTooltip: (feature: Feature, clientX: number, clientY: number) => void;
   hideTooltip: (immediate?: boolean) => void;
   openFeatureSheet: (feature: Feature | null, isNight: boolean) => void;
   openStationBoard: (station: MilestoneStation) => void;
   closeDrawer: () => void;
-  isDrawerOpen: () => boolean;
 }
 
 export function createTransitShell(
@@ -324,7 +330,7 @@ export function createTransitShell(
   const datePair = el("div", { className: "ct-date-pair" }, [startEl, el("span", {}, ["→"]), endEl]);
 
   const catEl = el("select", { className: "ct-field", id: "ct-category", "aria-label": "Filter by category" }, [
-    el("option", { value: "all" }, ["All lines/areas"]),
+    el("option", { value: "all" }, ["All areas"]),
     ...data.categories.map((c) => el("option", { value: c }, [c])),
   ]);
   catEl.value = initialState.category || "all";
@@ -340,6 +346,11 @@ export function createTransitShell(
   const searchResults = el("div", { className: "ct-search-results", role: "listbox" });
   const searchWrap = el("div", { className: "ct-search-wrap" }, [searchInput, searchResults]);
 
+  const viewBtn = el(
+    "button",
+    { type: "button", className: CLS_BTN, id: "ct-view-btn", title: "Toggle 3D Voxel / Top-Down Flat" },
+    ["Flat Map"],
+  );
   const themeBtn = el(
     "button",
     { type: "button", className: CLS_BTN, id: "ct-theme-btn", title: "Toggle Dino Night Mode" },
@@ -348,19 +359,25 @@ export function createTransitShell(
 
   const topbar = el("header", { className: "ct-topbar" }, [
     brand,
-    el("div", { className: "ct-controls" }, [presetEl, datePair, catEl, searchWrap, themeBtn]),
+    el("div", { className: "ct-controls" }, [presetEl, datePair, catEl, searchWrap, viewBtn, themeBtn]),
   ]);
 
-  // Zoom controls
+  // Top-right Chrome Dino Scoreboard (DOM-contained, updates only on integer day change!)
+  const scoreboard = el("div", { className: "ct-scoreboard", id: "ct-scoreboard", "aria-live": "off" }, [
+    "SHP 0000  APR 0000  TOT 0000",
+  ]);
+
+  // Bottom-left camera zoom + gesture hint
   const zoomOutBtn = el("button", { type: "button", className: CLS_BTN, "aria-label": "Zoom out" }, ["−"]);
-  const zoomReadout = el("span", { className: "ct-zoom-readout" }, ["1.0×"]);
   const zoomInBtn = el("button", { type: "button", className: CLS_BTN, "aria-label": "Zoom in" }, ["+"]);
   const zoomResetBtn = el("button", { type: "button", className: CLS_BTN }, ["Reset"]);
-  const zoomControls = el("div", { className: "ct-zoom-controls" }, [zoomOutBtn, zoomReadout, zoomInBtn, zoomResetBtn]);
+  const hintChip = el("span", { className: "ct-hint-chip" }, [
+    "Drag: pan · Right-drag: tilt · Scroll: zoom · Click train or station",
+  ]);
+  const zoomControls = el("div", { className: "ct-zoom-controls" }, [zoomOutBtn, zoomInBtn, zoomResetBtn, hintChip]);
 
-  // Follow banner
   const followName = el("strong", {
-    style: "max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;",
+    style: "max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;",
   });
   const unfollowBtn = el(
     "button",
@@ -373,18 +390,19 @@ export function createTransitShell(
     unfollowBtn,
   ]);
 
-  // Drawer (Feature Route Sheet or Station Board)
-  const drawer = el("aside", { className: "ct-drawer hidden", "aria-label": "Route details" });
+  const drawer = el("aside", { className: "ct-drawer hidden", inert: true, "aria-label": "Route details" });
   const tooltip = el("div", { className: "ct-tooltip" });
 
-  // Bottom playback + Tube line legend + rowan.fyi footer
+  // Bottom playback + 6-line Tube legend with live counts + rowan.fyi footer
   const playBtn = el("button", { type: "button", className: CLS_BTN, id: "ct-play-btn" }, ["⏸ Pause"]);
   const speedBtn = el("button", { type: "button", className: CLS_BTN, id: "ct-speed-btn", style: "min-width:44px;" }, [
     "1×",
   ]);
-  const restartBtn = el("button", { type: "button", className: CLS_BTN, id: "ct-restart-btn", title: "Restart year" }, [
-    "↺",
-  ]);
+  const restartBtn = el(
+    "button",
+    { type: "button", className: CLS_BTN, id: "ct-restart-btn", title: "Restart timeline" },
+    ["↺"],
+  );
   const scrubber = el("input", {
     type: "range",
     className: "ct-scrubber",
@@ -396,24 +414,28 @@ export function createTransitShell(
   });
   const playheadReadout = el("span", { className: "ct-playhead-readout" }, ["—"]);
 
+  const stageCountEls = new Map<StageKey, HTMLElement>();
   const legendItems: HTMLElement[] = [
-    ...TRUNK_DISPLAY_ORDER.map((k) =>
-      el("span", { className: "ct-legend-item" }, [
+    ...TRUNK_DISPLAY_ORDER.map((k) => {
+      const cntEl = el("strong", { style: "font-variant-numeric:tabular-nums;" }, ["0"]);
+      stageCountEls.set(k, cntEl);
+      return el("span", { className: "ct-legend-item" }, [
         el("span", { className: "ct-line-swatch", style: `background:${STAGE_LINES[k].colorDay};` }),
-        STAGE_LINES[k].short,
-      ]),
-    ),
+        `${STAGE_LINES[k].short} `,
+        cntEl,
+      ]);
+    }),
     el("span", {}, ["|"]),
     el("span", { className: "ct-legend-item" }, [
-      el("strong", { style: `color:${EVENT_VISUALS.lgtm.colorDay};` }, ["✓"]),
+      el("span", { className: "ct-cube-swatch", style: `background:${EVENT_VISUALS.lgtm.colorDay};` }),
       "LGTM",
     ]),
     el("span", { className: "ct-legend-item" }, [
-      el("strong", { style: `color:${EVENT_VISUALS.blink_dev.colorDay};` }, ["■"]),
+      el("span", { className: "ct-cube-swatch", style: `background:${EVENT_VISUALS.blink_dev.colorDay};` }),
       "blink-dev",
     ]),
     el("span", { className: "ct-legend-item" }, [
-      el("strong", { style: `color:${EVENT_VISUALS.github_issue.colorDay};` }, ["#"]),
+      el("span", { className: "ct-cube-swatch", style: `background:${EVENT_VISUALS.github_issue.colorDay};` }),
       "GitHub",
     ]),
   ];
@@ -422,7 +444,7 @@ export function createTransitShell(
     el("a", { href: "https://rowan.fyi" }, ["🌐 rowan.fyi"]),
     safeLink("🦋 @rowan.fyi", "https://bsky.app/profile/rowan.fyi"),
     safeLink("🦣 @rowan_m@mastodon.social", "https://mastodon.social/@rowan_m"),
-    safeLink("🐙 Code on GitHub", "https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/chromium-timeline"),
+    safeLink("🐙 Code", "https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/chromium-timeline"),
   ]);
 
   const bottombar = el("footer", { className: "ct-bottombar" }, [
@@ -430,9 +452,8 @@ export function createTransitShell(
     el("div", { className: "ct-legend-row" }, [el("div", { className: "ct-legend-items" }, legendItems), footerLinks]),
   ]);
 
-  document.body.append(topbar, zoomControls, followBanner, drawer, tooltip, bottombar);
+  document.body.append(topbar, scoreboard, zoomControls, followBanner, drawer, tooltip, bottombar);
 
-  // Sync preset dropdown
   const matchedPreset = DATE_PRESETS.find((p) => p.start === initialState.start && p.end === initialState.end);
   presetEl.value = matchedPreset ? matchedPreset.id : "custom";
 
@@ -455,7 +476,24 @@ export function createTransitShell(
   endEl.addEventListener("change", emitRange);
   catEl.addEventListener("change", () => cb.onCategoryChange(catEl.value));
 
-  let isNight = false;
+  let isFlat = initialState.view === "flat";
+  if (isFlat) {
+    viewBtn.textContent = "Voxel 3D";
+    viewBtn.classList.add("active");
+  }
+  viewBtn.addEventListener("click", () => {
+    isFlat = !isFlat;
+    viewBtn.textContent = isFlat ? "Voxel 3D" : "Flat Map";
+    viewBtn.classList.toggle("active", isFlat);
+    cb.onViewModeToggle(isFlat);
+  });
+
+  let isNight = initialState.theme === "night";
+  if (isNight) {
+    document.documentElement.dataset.theme = "night";
+    themeBtn.textContent = "☀ Day";
+    themeBtn.classList.add("active");
+  }
   themeBtn.addEventListener("click", () => {
     isNight = !isNight;
     document.documentElement.dataset.theme = isNight ? "night" : "";
@@ -464,12 +502,13 @@ export function createTransitShell(
     cb.onThemeToggle(isNight);
   });
 
-  zoomInBtn.addEventListener("click", () => cb.onZoomStep(0.6));
-  zoomOutBtn.addEventListener("click", () => cb.onZoomStep(-0.6));
-  zoomResetBtn.addEventListener("click", () => cb.onZoomReset());
+  zoomInBtn.addEventListener("click", () => cb.onZoomFactor(0.76));
+  zoomOutBtn.addEventListener("click", () => cb.onZoomFactor(1.3));
+  zoomResetBtn.addEventListener("click", () => cb.onCameraReset());
 
   const closeDrawer = () => {
     drawer.classList.add("hidden");
+    drawer.setAttribute("inert", "");
     followBanner.classList.remove("visible");
     cb.onClearSelection();
   };
@@ -492,11 +531,7 @@ export function createTransitShell(
       }
     }
     if (!hits.length) {
-      searchResults.replaceChildren(
-        el("div", { style: "padding:10px;font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);" }, [
-          "No matching features in selected range",
-        ]),
-      );
+      searchResults.replaceChildren(el("div", { style: `padding:10px;${STYLE_MONO_MUTED}` }, ["No matching features"]));
     } else {
       searchResults.replaceChildren(
         ...hits.map((f) => {
@@ -546,8 +581,8 @@ export function createTransitShell(
   const showTooltip = (feature: Feature, clientX: number, clientY: number) => {
     if (hideTimer) clearTimeout(hideTimer);
     const launchStr = feature.shippedDate
-      ? `Launched M${feature.shippedMilestone} (${feature.shippedDate})`
-      : `In ${STAGE_LINES[feature.currentStage].label}`;
+      ? `Shipped M${feature.shippedMilestone} (${feature.shippedDate})`
+      : STAGE_LINES[feature.currentStage].label;
     const links: (HTMLAnchorElement | null)[] = [
       safeLink("ChromeStatus ↗", feature.chromestatusUrl),
       safeLink("blink-dev ↗", feature.blinkDevUrl),
@@ -599,6 +634,7 @@ export function createTransitShell(
   const openFeatureSheet = (feature: Feature | null, nightMode: boolean) => {
     if (!feature) {
       drawer.classList.add("hidden");
+      drawer.setAttribute("inert", "");
       followBanner.classList.remove("visible");
       return;
     }
@@ -679,9 +715,11 @@ export function createTransitShell(
     ]);
 
     drawer.replaceChildren(head, body);
+    drawer.removeAttribute("inert");
     drawer.classList.remove("hidden");
 
     const requestedId = feature.id;
+    drawer.dataset.activeFid = String(requestedId);
     loadLiveFeatureDetail(feature)
       .then((detail) => {
         if (drawer.dataset.activeFid !== String(requestedId)) return;
@@ -691,7 +729,6 @@ export function createTransitShell(
         if (drawer.dataset.activeFid !== String(requestedId)) return;
         liveBox.replaceChildren(el("div", { style: STYLE_MONO_MUTED }, ["Live detail fetch timed out."]));
       });
-    drawer.dataset.activeFid = String(requestedId);
   };
 
   const openStationBoard = (station: MilestoneStation) => {
@@ -719,7 +756,7 @@ export function createTransitShell(
         el("span", { className: "ct-station-row-name" }, [f.name]),
         el("span", { className: "ct-station-row-meta" }, [
           el("span", {}, [`Start ${f.firstDate}`]),
-          el("span", {}, [`${days}d journey`]),
+          el("span", {}, [`${days}d`]),
           otBadge ? el("strong", { style: "color:var(--accent-orange);" }, [otBadge]) : null,
           el("span", {}, [`${f.counts.lgtms} LGTM`]),
           f.adoption ? el("strong", { style: "color:var(--accent-green);" }, [formatPct(f.adoption.latestPct)]) : null,
@@ -733,16 +770,15 @@ export function createTransitShell(
 
     const body = el("div", { className: "ct-drawer-body" }, [
       el("div", { style: STYLE_MONO_MUTED }, [
-        "Hover any feature to trace its full Start → Launch route across the map. Click to inspect live details.",
+        "Hover a feature to trace its full Start → Launch 3D route across the board. Click to inspect live details.",
       ]),
       rows.length
         ? el("div", { className: "ct-station-list" }, rows)
-        : el("div", { style: STYLE_MONO_MUTED }, [
-            "No features in the current category filter shipped in this milestone.",
-          ]),
+        : el("div", { style: STYLE_MONO_MUTED }, ["No features in this category filter shipped in this milestone."]),
     ]);
 
     drawer.replaceChildren(head, body);
+    drawer.removeAttribute("inert");
     drawer.classList.remove("hidden");
   };
 
@@ -752,7 +788,17 @@ export function createTransitShell(
     restartBtn,
     scrubber,
     playheadReadout,
-    zoomReadout,
+    setScoreboard(shipped, approved, total, mstoneLabel) {
+      const s = String(shipped).padStart(4, "0");
+      const a = String(approved).padStart(4, "0");
+      const t = String(total).padStart(4, "0");
+      scoreboard.textContent = `SHP ${s}  APR ${a}  TOT ${t}  ${mstoneLabel}`;
+    },
+    setStageCounts(counts) {
+      for (const [k, node] of stageCountEls) {
+        node.textContent = String(counts[k]);
+      }
+    },
     setFeaturesForSearch(feats) {
       searchable = feats;
     },
@@ -761,6 +807,5 @@ export function createTransitShell(
     openFeatureSheet,
     openStationBoard,
     closeDrawer,
-    isDrawerOpen: () => !drawer.classList.contains("hidden"),
   };
 }

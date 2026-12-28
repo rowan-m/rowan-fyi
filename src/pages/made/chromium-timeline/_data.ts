@@ -18,7 +18,23 @@ import type {
 
 export const DAY_MS = 86_400_000;
 
-export const STAGE_ORDER: readonly StageKey[] = ["incubating", "prototype", "origin_trial", "shipping", "shipped"];
+export const STAGE_ORDER: readonly StageKey[] = [
+  "incubating",
+  "prototype",
+  "origin_trial",
+  "shipping",
+  "approved",
+  "shipped",
+];
+
+export const STAGE_INDEX_MAP: Readonly<Record<StageKey, number>> = {
+  incubating: 0,
+  prototype: 1,
+  origin_trial: 2,
+  shipping: 3,
+  approved: 4,
+  shipped: 5,
+};
 
 const STAGE_BY_IDX: readonly StageKey[] = STAGE_ORDER;
 const EVENT_BY_IDX: readonly EventType[] = ["lgtm", "gate_review", "blink_dev", "github_issue", "github_comment"];
@@ -27,47 +43,61 @@ const FTYPE_BY_IDX: readonly FeatureType[] = ["new", "existing", "psa", "depreca
 export interface LineVisual {
   label: string;
   short: string;
-  tubeName: string;
   colorDay: string;
   colorNight: string;
+  hexDay: number;
+  hexNight: number;
 }
 
-/** Authentic London Underground inspired line palette (flat, crisp on both #f7f7f7 paper and #202124 Dino night). */
+/** Flat London Underground inspired line palette for daylight Chrome Dino paper & Dino Night mode. */
 export const STAGE_LINES: Record<StageKey, LineVisual> = {
   origin_trial: {
     label: "Origin Trial (I2E)",
     short: "OT / I2E",
-    tubeName: "Origin Trial Loop",
     colorDay: "#EE7C0E",
     colorNight: "#F59E0B",
+    hexDay: 0xee7c0e,
+    hexNight: 0xf59e0b,
   },
   incubating: {
     label: "Incubating",
     short: "Incubate",
-    tubeName: "Incubate Line",
     colorDay: "#757575",
     colorNight: "#9E9E9E",
+    hexDay: 0x757575,
+    hexNight: 0x9e9e9e,
   },
   prototype: {
     label: "Prototype (I2P)",
     short: "I2P",
-    tubeName: "Prototype Line",
     colorDay: "#0098D4",
     colorNight: "#38BDF8",
+    hexDay: 0x0098d4,
+    hexNight: 0x38bdf8,
   },
   shipping: {
-    label: "Intent to Ship (I2S)",
-    short: "I2S",
-    tubeName: "Ship Review Line",
+    label: "I2S Sent (Review)",
+    short: "I2S Sent",
     colorDay: "#E32017",
     colorNight: "#F87171",
+    hexDay: 0xe32017,
+    hexNight: 0xf87171,
+  },
+  approved: {
+    label: "I2S Approved (3× LGTM)",
+    short: "Approved",
+    colorDay: "#009688",
+    colorNight: "#2DD4BF",
+    hexDay: 0x009688,
+    hexNight: 0x2dd4bf,
   },
   shipped: {
-    label: "Shipped (Stable)",
+    label: "Shipped (Live)",
     short: "Shipped",
-    tubeName: "Stable Mainline",
     colorDay: "#00782A",
     colorNight: "#34D399",
+    hexDay: 0x00782a,
+    hexNight: 0x34d399,
   },
 };
 
@@ -76,14 +106,51 @@ export interface EventVisual {
   short: string;
   colorDay: string;
   colorNight: string;
+  hexDay: number;
+  hexNight: number;
 }
 
 export const EVENT_VISUALS: Record<EventType, EventVisual> = {
-  lgtm: { label: "API Owner LGTM", short: "LGTM", colorDay: "#00782A", colorNight: "#34D399" },
-  gate_review: { label: "Gate Review", short: "Gate", colorDay: "#535353", colorNight: "#BDBDBD" },
-  blink_dev: { label: "blink-dev Reply", short: "blink-dev", colorDay: "#003688", colorNight: "#60A5FA" },
-  github_issue: { label: "GitHub Issue / PR", short: "GitHub", colorDay: "#C96A00", colorNight: "#FBBF24" },
-  github_comment: { label: "GitHub Comment", short: "GH Note", colorDay: "#C96A00", colorNight: "#FBBF24" },
+  lgtm: {
+    label: "API Owner LGTM",
+    short: "LGTM",
+    colorDay: "#00782A",
+    colorNight: "#34D399",
+    hexDay: 0x00782a,
+    hexNight: 0x34d399,
+  },
+  gate_review: {
+    label: "Gate Review",
+    short: "Gate",
+    colorDay: "#535353",
+    colorNight: "#BDBDBD",
+    hexDay: 0x535353,
+    hexNight: 0xbdbdbd,
+  },
+  blink_dev: {
+    label: "blink-dev Reply",
+    short: "blink-dev",
+    colorDay: "#003688",
+    colorNight: "#60A5FA",
+    hexDay: 0x003688,
+    hexNight: 0x60a5fa,
+  },
+  github_issue: {
+    label: "GitHub Issue / PR",
+    short: "GitHub",
+    colorDay: "#C96A00",
+    colorNight: "#FBBF24",
+    hexDay: 0xc96a00,
+    hexNight: 0xfbbf24,
+  },
+  github_comment: {
+    label: "GitHub Comment",
+    short: "GH Note",
+    colorDay: "#C96A00",
+    colorNight: "#FBBF24",
+    hexDay: 0xc96a00,
+    hexNight: 0xfbbf24,
+  },
 };
 
 export interface DatePreset {
@@ -95,15 +162,32 @@ export interface DatePreset {
 
 export const DATE_PRESETS: readonly DatePreset[] = [
   { id: "2026", label: "2026 Year in Review", start: "2026-01-01", end: "2026-12-28" },
-  { id: "2026-h2", label: "H2 2026 (2-Week Cadence)", start: "2026-07-01", end: "2026-12-28" },
+  { id: "2026-h2", label: "H2 2026 (2-Week Shift)", start: "2026-07-01", end: "2026-12-28" },
   { id: "2026-h1", label: "H1 2026 (4-Week Cadence)", start: "2026-01-01", end: "2026-06-30" },
   { id: "2025-2026", label: "2025–2026 Two-Year View", start: "2025-01-01", end: "2026-12-28" },
 ];
+
+/** Modern Web Guidance `break-up-long-tasks`: yields to main thread using scheduler.yield() with setTimeout fallback. */
+export async function yieldToMain(): Promise<void> {
+  const win =
+    typeof window !== "undefined" ? (window as Window & { scheduler?: { yield?: () => Promise<void> } }) : null;
+  if (win?.scheduler?.yield) {
+    await win.scheduler.yield();
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
 
 export function parseMs(iso: string | null | undefined): number {
   if (!iso) return Number.NaN;
   const s = iso.length === 10 ? `${iso}T00:00:00Z` : iso;
   return Date.parse(s);
+}
+
+export function msToDayOffset(baseMs: number, tMs: number): number {
+  return (tMs - baseMs) / DAY_MS;
 }
 
 export function dayOffsetToMs(baseMs: number, offset: number): number {
@@ -123,12 +207,11 @@ export function formatNiceDate(ms: number): string {
   });
 }
 
-export function formatShortMonthDay(ms: number): string {
-  return new Date(ms).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
+const MONTHS_3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"] as const;
+
+export function formatShortMon3(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getUTCDate()} ${MONTHS_3[d.getUTCMonth()]}`;
 }
 
 export function formatPct(pct: number | null | undefined): string {
@@ -161,7 +244,11 @@ export function readUrlState(defaultStart = "2026-01-01", defaultEnd = "2026-12-
   const parsedFid = rawFid ? Number(rawFid) : Number.NaN;
   const featureId = Number.isFinite(parsedFid) ? parsedFid : null;
   const category = params.get("cat") || "all";
-  return { start, end, featureId, category };
+  const rawAt = params.get("at");
+  const at = rawAt && /^\d{4}-\d{2}-\d{2}$/.test(rawAt) ? rawAt : null;
+  const view = params.get("view") === "flat" ? "flat" : "3d";
+  const theme = params.get("theme") === "night" ? "night" : "day";
+  return { start, end, featureId, category, at, view, theme };
 }
 
 export function writeUrlState({ start, end, featureId, category }: UrlState): void {
@@ -175,7 +262,6 @@ export function writeUrlState({ start, end, featureId, category }: UrlState): vo
   window.history.replaceState(null, "", next);
 }
 
-/** Streams a JSON response via ReadableStream with live byte progress callbacks. */
 async function fetchJsonWithProgress<T>(
   url: string,
   fallbackBytes: number,
@@ -212,12 +298,10 @@ async function fetchJsonWithProgress<T>(
     merged.set(chunk, pos);
     pos += chunk.byteLength;
   }
-  const decoded = new TextDecoder().decode(merged);
-  return JSON.parse(decoded) as T;
+  return JSON.parse(new TextDecoder().decode(merged)) as T;
 }
 
-/** Fetches live Chrome milestone schedules directly from ChromiumDash (CORS: *). */
-async function fetchLiveMilestones(): Promise<Milestone[] | null> {
+async function fetchLiveMilestones(baseMs: number): Promise<Milestone[] | null> {
   try {
     const res = await fetch("https://chromiumdash.appspot.com/fetch_milestone_schedule?mstone=132&n=32", {
       signal: AbortSignal.timeout(5500),
@@ -238,14 +322,17 @@ async function fetchLiveMilestones(): Promise<Milestone[] | null> {
       const stable = m.stable_date.slice(0, 10);
       const branch = typeof m.branch_point === "string" ? m.branch_point.slice(0, 10) : null;
       const stableMs = parseMs(stable);
+      const branchMs = branch ? parseMs(branch) : Number.NaN;
       const prevMs = idx > 0 ? parseMs(list[idx - 1].stable_date.slice(0, 10)) : stableMs - 28 * DAY_MS;
       const cadenceDays = Math.max(7, Math.round((stableMs - prevMs) / DAY_MS));
       return {
         mstone: m.mstone,
         branch,
         stable,
-        branchMs: branch ? parseMs(branch) : Number.NaN,
+        branchMs,
         stableMs,
+        branchDay: branch ? msToDayOffset(baseMs, branchMs) : Number.NaN,
+        stableDay: msToDayOffset(baseMs, stableMs),
         cadenceDays,
       };
     });
@@ -273,6 +360,8 @@ export function hydrateCompactData(
             stable: formatIsoDate(stableMs),
             branchMs,
             stableMs,
+            branchDay: branchOff ?? Number.NaN,
+            stableDay: stableOff,
             cadenceDays,
           };
         });
@@ -288,16 +377,18 @@ export function hydrateCompactData(
     const stages: StageEntry[] = rec.s
       .map((tuple) => {
         const stage = STAGE_BY_IDX[tuple[0]] ?? "incubating";
-        const tMs = dayOffsetToMs(baseMs, tuple[1]);
+        const day = tuple[1];
+        const tMs = dayOffsetToMs(baseMs, day);
         const milestone = tuple.length >= 3 && typeof tuple[2] === "number" ? tuple[2] : null;
-        return { stage, date: formatIsoDate(tMs), tMs, milestone };
+        return { stage, date: formatIsoDate(tMs), tMs, day, milestone };
       })
       .sort((a, b) => a.tMs - b.tMs);
 
     const rawEvents = eventsByFid.get(rec.i) ?? [];
     const events: TimelineEvent[] = rawEvents
       .map((tuple, idx) => {
-        const tMs = dayOffsetToMs(baseMs, tuple[0]);
+        const day = tuple[0];
+        const tMs = dayOffsetToMs(baseMs, day);
         const type = EVENT_BY_IDX[tuple[1]] ?? "gate_review";
         const count = tuple.length >= 3 && typeof tuple[2] === "number" ? tuple[2] : 1;
         return {
@@ -305,6 +396,7 @@ export function hydrateCompactData(
           featureId: rec.i,
           featureName: rec.n,
           tMs,
+          day,
           date: formatIsoDate(tMs),
           type,
           count,
@@ -317,14 +409,16 @@ export function hydrateCompactData(
       const [webFeature, latestPct, rawPts] = rec.a;
       const pts = rawPts.map(([dayOff, pct]) => {
         const tMs = dayOffsetToMs(baseMs, dayOff);
-        return { tMs, date: formatIsoDate(tMs), pct };
+        return { tMs, day: dayOff, date: formatIsoDate(tMs), pct };
       });
       const peakPct = pts.reduce((acc, p) => Math.max(acc, p.pct), latestPct);
       adoption = { webFeature, latestPct, peakPct, pts };
     }
 
     const shippedStage = stages.find((s) => s.stage === "shipped") ?? null;
-    const firstMs = stages.length ? stages[0].tMs : baseMs;
+    const firstStage = stages[0];
+    const firstMs = firstStage ? firstStage.tMs : baseMs;
+    const firstDay = firstStage ? firstStage.day : 0;
     const lastStageMs = stages.length ? stages[stages.length - 1].tMs : firstMs;
     const lastEventMs = events.length ? events[events.length - 1].tMs : firstMs;
     const [lgtms, gateReviews, blinkDevReplies, githubTotal] = rec.k;
@@ -341,9 +435,11 @@ export function hydrateCompactData(
       shippedMilestone: rec.m ?? shippedStage?.milestone ?? null,
       shippedDate: shippedStage ? shippedStage.date : null,
       shippedMs: shippedStage ? shippedStage.tMs : null,
+      shippedDay: shippedStage ? shippedStage.day : null,
       otMilestones: rec.ot ?? null,
       currentStage: stages.length ? stages[stages.length - 1].stage : "incubating",
       firstMs,
+      firstDay,
       firstDate: formatIsoDate(firstMs),
       lastActiveMs: Math.max(firstMs, lastStageMs, lastEventMs),
       stages,
@@ -366,6 +462,7 @@ export function hydrateCompactData(
   const categories = [...core.cats].sort((a, b) => a.localeCompare(b));
 
   return {
+    baseMs,
     generatedAt: core.gen,
     defaultRange: core.range,
     coverage: core.cov,
@@ -379,16 +476,11 @@ export function hydrateCompactData(
 
 let loadedDatasetPromise: Promise<TimelineDataset> | null = null;
 
-/**
- * Loads the split dataset with real byte-level quantified progress across 3 stages:
- *   1/3: Live Chrome release schedule from chromiumdash.appspot.com (CORS *)
- *   2/3: Compact core.json index (~52 KB gzip / ~174 KB raw)
- *   3/3: Compact events.json activity ticks (~38 KB gzip / ~140 KB raw)
- */
 export function loadTimelineProgressive(onProgress: (p: LoadProgress) => void): Promise<TimelineDataset> {
   if (loadedDatasetPromise) return loadedDatasetPromise;
 
   loadedDatasetPromise = (async () => {
+    const baseMsFallback = parseMs("2024-01-01");
     onProgress({
       step: 1,
       totalSteps: 3,
@@ -397,8 +489,7 @@ export function loadTimelineProgressive(onProgress: (p: LoadProgress) => void): 
       detail: "chromiumdash.appspot.com",
     });
 
-    const liveMilestonesPromise = fetchLiveMilestones();
-
+    const liveMilestonesPromise = fetchLiveMilestones(baseMsFallback);
     const corePromise = fetchJsonWithProgress<CompactCorePayload>(
       "/data/chromium-timeline/core.json",
       178_000,
@@ -407,7 +498,7 @@ export function loadTimelineProgressive(onProgress: (p: LoadProgress) => void): 
         onProgress({
           step: 2,
           totalSteps: 3,
-          percent: Math.round(18 + frac * 42),
+          percent: Math.round(16 + frac * 42),
           label: "Step 2/3 · Loading 2026 feature index",
           detail: `${formatKb(loaded)} / ${formatKb(total)}`,
         });
@@ -415,6 +506,7 @@ export function loadTimelineProgressive(onProgress: (p: LoadProgress) => void): 
     );
 
     const [liveMilestones, core] = await Promise.all([liveMilestonesPromise, corePromise]);
+    await yieldToMain();
 
     const eventsPayload = await fetchJsonWithProgress<CompactEventsPayload>(
       "/data/chromium-timeline/events.json",
@@ -424,8 +516,8 @@ export function loadTimelineProgressive(onProgress: (p: LoadProgress) => void): 
         onProgress({
           step: 3,
           totalSteps: 3,
-          percent: Math.round(62 + frac * 34),
-          label: "Step 3/3 · Streaming LGTM, blink-dev & GitHub activity",
+          percent: Math.round(60 + frac * 34),
+          label: "Step 3/3 · Streaming LGTM, blink-dev & GitHub ticks",
           detail: `${formatKb(loaded)} / ${formatKb(total)}`,
         });
       },
@@ -434,21 +526,20 @@ export function loadTimelineProgressive(onProgress: (p: LoadProgress) => void): 
     onProgress({
       step: 3,
       totalSteps: 3,
-      percent: 98,
-      label: "Step 3/3 · Plotting transit lines & stations",
-      detail: `${core.f.length} features`,
+      percent: 96,
+      label: "Step 3/3 · Uploading GPU voxel buffers",
+      detail: `${core.f.length} trains`,
     });
+    await yieldToMain();
 
     const dataset = hydrateCompactData(core, eventsPayload, liveMilestones);
-
     onProgress({
       step: 3,
       totalSteps: 3,
       percent: 100,
       label: "Ready",
-      detail: `${dataset.features.length} features · ${dataset.milestonesSource === "live" ? "live schedule" : "cached schedule"}`,
+      detail: `${dataset.features.length} features · ${dataset.milestonesSource === "live" ? "live schedule" : "cached"}`,
     });
-
     return dataset;
   })();
 
@@ -457,7 +548,6 @@ export function loadTimelineProgressive(onProgress: (p: LoadProgress) => void): 
 
 const liveDetailCache = new Map<number, Promise<LiveFeatureDetail>>();
 
-/** Fetches live on-demand feature details from our cached ChromeStatus endpoint + webstatus.dev (CORS). */
 export function loadLiveFeatureDetail(feature: Feature): Promise<LiveFeatureDetail> {
   const existing = liveDetailCache.get(feature.id);
   if (existing) return existing;
@@ -570,5 +660,14 @@ export function sliceDataset(data: TimelineDataset, startMs: number, endMs: numb
 
   allEvents.sort((a, b) => a.tMs - b.tMs);
 
-  return { startMs, endMs, milestones, features, allEvents };
+  return {
+    baseMs: data.baseMs,
+    startMs,
+    endMs,
+    startDay: msToDayOffset(data.baseMs, startMs),
+    endDay: msToDayOffset(data.baseMs, endMs),
+    milestones,
+    features,
+    allEvents,
+  };
 }
