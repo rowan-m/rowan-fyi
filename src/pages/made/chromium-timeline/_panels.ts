@@ -1,10 +1,11 @@
 /**
- * DOM-safe flat transit UI components (no innerHTML) following Modern Web Guidance:
- *  - Quantified Chrome Dino loading progress screen (ReadableStream bytes + step)
- *  - Top bar (presets, start/end dates, category, search, 3D/Flat toggle, Dino Night toggle)
- *  - Live Dino Scoreboard HUD (mutated only when discrete day changes)
- *  - Bottom playback bar + 6-line Tube legend + rowan.fyi footer
- *  - Interactive hover ticket, Station Departures Board, and live Feature Route Sheet
+ * DOM-safe 16-bit SNES flat UI components (zero innerHTML) following Modern Web Guidance:
+ *  - Quantified Chrome Dino loading screen (ReadableStream bytes + step)
+ *  - Top bar with pixel Dino icon (no Underground roundel), presets, dates, category, search, Mode 7 / Flat & Night toggles
+ *  - Scoreboard HUD (updates only on discrete day or mini-game score ticks)
+ *  - Hidden Dino Bar-Chart Jumper mini-game HUD & Game Over overlay (invisible until triggered!)
+ *  - Bottom playback bar + human-readable 6-stage lifecycle legend + rowan.fyi footer
+ *  - Hover ticket, Milestone Bar Departures Board, and live ChromeStatus Feature Route Sheet (zero usage stats)
  */
 
 import {
@@ -12,25 +13,15 @@ import {
   DAY_MS,
   EVENT_VISUALS,
   STAGE_LINES,
-  formatIsoDate,
   formatNiceDate,
-  formatPct,
   isSafeHttpUrl,
   loadLiveFeatureDetail,
 } from "./_data";
-import { drawDino } from "./_sprites";
+import type { DinoGameSnapshot } from "./_dino-game";
+import { drawMiniDino } from "./_snes-assets";
 import { TRUNK_DISPLAY_ORDER, type MilestoneStation } from "./_transit-layout";
-import type {
-  AdoptionData,
-  Feature,
-  LiveFeatureDetail,
-  LoadProgress,
-  StageKey,
-  TimelineDataset,
-  UrlState,
-} from "./_types";
+import type { Feature, LiveFeatureDetail, LoadProgress, StageKey, TimelineDataset, UrlState } from "./_types";
 
-const SVG_NS = "http://www.w3.org/2000/svg";
 const CLS_SECTION_LABEL = "ct-section-label";
 const CLS_LINK_TAG = "ct-link-tag";
 const CLS_BTN = "ct-btn";
@@ -65,6 +56,16 @@ function safeLink(label: string, url: string | null | undefined, className?: str
   return el("a", { href: url, target: "_blank", rel: "noopener noreferrer", className }, [label]);
 }
 
+function createBrandDinoCanvas(isNight: boolean): HTMLCanvasElement {
+  const c = el("canvas", { width: "22", height: "26", className: "ct-brand-dino", "aria-hidden": "true" });
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    ctx.imageSmoothingEnabled = false;
+    drawMiniDino(ctx, 11, 24, 1, isNight ? "#e8eaed" : "#535353", isNight ? "#232632" : "#ffffff");
+  }
+  return c;
+}
+
 export interface LoaderHandle {
   update: (progress: LoadProgress) => void;
   showError: (message: string) => void;
@@ -72,11 +73,11 @@ export interface LoaderHandle {
 }
 
 export function mountQuantifiedLoader(): LoaderHandle {
-  const dinoCanvas = el("canvas", { width: "60", height: "48", "aria-hidden": "true" });
+  const dinoCanvas = el("canvas", { width: "44", height: "52", "aria-hidden": "true" });
   const ctx = dinoCanvas.getContext("2d");
   if (ctx) {
     ctx.imageSmoothingEnabled = false;
-    drawDino(ctx, 30, 44, 2, "#535353", "idle");
+    drawMiniDino(ctx, 22, 48, 2, "#535353", "#ffffff");
   }
 
   const pctEl = el("span", { className: "ct-loader-pct" }, ["0%"]);
@@ -88,7 +89,7 @@ export function mountQuantifiedLoader(): LoaderHandle {
     el("div", { className: "ct-loader-top" }, [
       el("div", { style: "display:flex;align-items:flex-end;gap:10px;" }, [
         dinoCanvas,
-        el("h2", { className: "ct-loader-title" }, ["Chromium Transit"]),
+        el("h2", { className: "ct-loader-title" }, ["Chromium Timeline"]),
       ]),
       pctEl,
     ]),
@@ -118,70 +119,7 @@ export function mountQuantifiedLoader(): LoaderHandle {
   };
 }
 
-function buildAdoptionSvg(adoption: AdoptionData | null, isNight: boolean): HTMLElement {
-  if (!adoption || !adoption.pts.length) {
-    return el("div", { className: "ct-adopt-panel", style: STYLE_MONO_MUTED }, [
-      "Not yet publicly instrumented via WebDX UseCounter on webstatus.dev.",
-    ]);
-  }
-  const pts = adoption.pts;
-  const W = 336;
-  const H = 64;
-  const padX = 4;
-  const padY = 8;
-  const minT = pts[0].tMs;
-  const maxT = Math.max(minT + DAY_MS, pts[pts.length - 1].tMs);
-  const maxP = Math.max(0.0001, ...pts.map((p) => p.pct));
-  const stroke = isNight ? "#34D399" : "#00782A";
-
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  svg.setAttribute("width", "100%");
-  svg.setAttribute("height", String(H));
-  svg.style.display = "block";
-
-  const barW = Math.max(6, Math.floor((W - padX * 2) / Math.max(pts.length, 1)) - 2);
-  for (const pt of pts) {
-    const x = padX + ((pt.tMs - minT) / (maxT - minT)) * (W - padX * 2 - barW);
-    const barH = Math.max(2, Math.round((pt.pct / maxP) * (H - padY * 2)));
-    const rect = document.createElementNS(SVG_NS, "rect");
-    rect.setAttribute("x", String(Math.round(x)));
-    rect.setAttribute("y", String(H - padY - barH));
-    rect.setAttribute("width", String(barW));
-    rect.setAttribute("height", String(barH));
-    rect.setAttribute("fill", stroke);
-    svg.append(rect);
-  }
-
-  return el("div", { className: "ct-adopt-panel" }, [
-    el(
-      "div",
-      {
-        style:
-          "display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:11px;margin-bottom:4px;",
-      },
-      [
-        el("strong", {}, [`web_feature: ${adoption.webFeature}`]),
-        el("strong", { style: `color:${stroke};` }, [`${formatPct(adoption.latestPct)} page loads`]),
-      ],
-    ),
-    svg,
-    el(
-      "div",
-      {
-        style:
-          "display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10px;color:var(--ink-muted);margin-top:2px;",
-      },
-      [
-        el("span", {}, [formatIsoDate(pts[0].tMs)]),
-        el("span", {}, [`Peak ${formatPct(adoption.peakPct)}`]),
-        el("span", {}, [formatIsoDate(pts[pts.length - 1].tMs)]),
-      ],
-    ),
-  ]);
-}
-
-function renderLiveDetailSection(container: HTMLElement, feature: Feature, detail: LiveFeatureDetail): void {
+function renderLiveDetailSection(container: HTMLElement, detail: LiveFeatureDetail): void {
   const parts: HTMLElement[] = [];
 
   if (detail.summary) {
@@ -205,14 +143,11 @@ function renderLiveDetailSection(container: HTMLElement, feature: Feature, detai
         : el("span", { className: CLS_LINK_TAG }, [`Safari: ${detail.signals.safari.text}`]),
     );
   }
-  if (detail.signals.baseline) {
-    sigNodes.push(el("span", { className: CLS_LINK_TAG }, [`Baseline: ${detail.signals.baseline.status}`]));
-  }
   const cleanSigs = sigNodes.filter((n): n is HTMLElement => n !== null);
   if (cleanSigs.length) {
     parts.push(
       el("div", {}, [
-        el("h3", { className: CLS_SECTION_LABEL }, ["Ecosystem Signals (Live)"]),
+        el("h3", { className: CLS_SECTION_LABEL }, ["Browser Vendor Signals (Live)"]),
         el("div", { className: "ct-link-row" }, cleanSigs),
       ]),
     );
@@ -224,15 +159,12 @@ function renderLiveDetailSection(container: HTMLElement, feature: Feature, detai
     ...detail.blinkDevUrls.map((b) => safeLink(`blink-dev (${b.stage}) ↗`, b.url, CLS_LINK_TAG)),
     safeLink("W3C TAG ↗", detail.tagReviewUrl, CLS_LINK_TAG),
     safeLink("Chromium Bug ↗", detail.bugUrl, CLS_LINK_TAG),
-    feature.adoption
-      ? safeLink("WebStatus.dev ↗", `https://webstatus.dev/features/${feature.adoption.webFeature}`, CLS_LINK_TAG)
-      : null,
   ];
   const validExtra = extraLinks.filter((a): a is HTMLAnchorElement => a !== null);
   if (validExtra.length) {
     parts.push(
       el("div", {}, [
-        el("h3", { className: CLS_SECTION_LABEL }, ["Live Spec, Thread & Issue Links"]),
+        el("h3", { className: CLS_SECTION_LABEL }, ["Spec, Thread & Issue Links"]),
         el("div", { className: "ct-link-row" }, validExtra),
       ]),
     );
@@ -279,6 +211,9 @@ export interface TransitShellCallbacks {
   onViewModeToggle: (flat: boolean) => void;
   onZoomFactor: (factor: number) => void;
   onCameraReset: () => void;
+  onDinoRetry: () => void;
+  onDinoExit: () => void;
+  onDinoMuteToggle: (muted: boolean) => void;
 }
 
 export interface TransitShellHandle {
@@ -291,10 +226,12 @@ export interface TransitShellHandle {
   setStageCounts: (counts: Record<StageKey, number>) => void;
   setFeaturesForSearch: (features: readonly Feature[]) => void;
   showTooltip: (feature: Feature, clientX: number, clientY: number) => void;
+  showDinoHintTooltip: (clientX: number, clientY: number) => void;
   hideTooltip: (immediate?: boolean) => void;
   openFeatureSheet: (feature: Feature | null, isNight: boolean) => void;
   openStationBoard: (station: MilestoneStation) => void;
   closeDrawer: () => void;
+  updateDinoGameHud: (snap: DinoGameSnapshot) => void;
 }
 
 export function createTransitShell(
@@ -302,10 +239,9 @@ export function createTransitShell(
   initialState: UrlState,
   cb: TransitShellCallbacks,
 ): TransitShellHandle {
-  const brand = el("a", { className: "ct-brand", href: "/made/chromium-timeline/" }, [
-    el("span", { className: "ct-roundel-mini", "aria-hidden": "true" }),
-    "Chromium Transit",
-  ]);
+  let isNight = initialState.theme === "night";
+  const brandDino = createBrandDinoCanvas(isNight);
+  const brand = el("a", { className: "ct-brand", href: "/made/chromium-timeline/" }, [brandDino, "Chromium Timeline"]);
 
   const presetEl = el("select", { className: "ct-field", id: "ct-preset", "aria-label": "Date range preset" }, [
     ...DATE_PRESETS.map((p) => el("option", { value: p.id }, [p.label])),
@@ -339,7 +275,7 @@ export function createTransitShell(
     type: "search",
     id: "ct-search",
     className: "ct-field",
-    placeholder: "Find feature route…",
+    placeholder: "Find feature…",
     autocomplete: "off",
     "aria-label": "Search features",
   });
@@ -348,7 +284,7 @@ export function createTransitShell(
 
   const viewBtn = el(
     "button",
-    { type: "button", className: CLS_BTN, id: "ct-view-btn", title: "Toggle 3D Voxel / Top-Down Flat" },
+    { type: "button", className: CLS_BTN, id: "ct-view-btn", title: "Toggle SNES Mode 7 / Top-Down Flat" },
     ["Flat Map"],
   );
   const themeBtn = el(
@@ -362,17 +298,54 @@ export function createTransitShell(
     el("div", { className: "ct-controls" }, [presetEl, datePair, catEl, searchWrap, viewBtn, themeBtn]),
   ]);
 
-  // Top-right Chrome Dino Scoreboard (DOM-contained, updates only on integer day change!)
   const scoreboard = el("div", { className: "ct-scoreboard", id: "ct-scoreboard", "aria-live": "off" }, [
     "SHP 0000  APR 0000  TOT 0000",
   ]);
+
+  // Hidden Dino Bar-Chart Jumper mini-game HUD + Game Over card (completely hidden until activated!)
+  const dinoStatusText = el("span", {}, ["★ DINO RUNNER · ↑ / SPACE: JUMP · ↓: FAST-FALL"]);
+  const dinoMuteBtn = el(
+    "button",
+    { type: "button", className: CLS_BTN, style: "height:22px;padding:0 6px;font-size:10.5px;" },
+    ["♪ SFX"],
+  );
+  const dinoExitBtn = el(
+    "button",
+    { type: "button", className: CLS_BTN, style: "height:22px;padding:0 6px;font-size:10.5px;" },
+    ["Exit (Esc)"],
+  );
+  const dinoHud = el("div", { className: "ct-dino-hud" }, [dinoStatusText, dinoMuteBtn, dinoExitBtn]);
+
+  const gameOverTitle = el("h2", { className: "ct-gameover-title" }, ["GAME OVER"]);
+  const gameOverDetail = el("p", { className: "ct-gameover-detail" }, [""]);
+  const retryBtn = el("button", { type: "button", className: CLS_BTN }, ["↺ Retry (Space)"]);
+  const exitModalBtn = el("button", { type: "button", className: CLS_BTN }, ["Resume Timeline (Esc)"]);
+  const gameOverCard = el(
+    "div",
+    { className: "ct-gameover-card", role: "dialog", "aria-label": "Dino mini-game over" },
+    [
+      gameOverTitle,
+      gameOverDetail,
+      el("div", { style: "display:flex;gap:8px;justify-content:center;" }, [retryBtn, exitModalBtn]),
+    ],
+  );
+
+  let sfxMuted = false;
+  dinoMuteBtn.addEventListener("click", () => {
+    sfxMuted = !sfxMuted;
+    dinoMuteBtn.textContent = sfxMuted ? "✕ Muted" : "♪ SFX";
+    cb.onDinoMuteToggle(sfxMuted);
+  });
+  dinoExitBtn.addEventListener("click", () => cb.onDinoExit());
+  exitModalBtn.addEventListener("click", () => cb.onDinoExit());
+  retryBtn.addEventListener("click", () => cb.onDinoRetry());
 
   // Bottom-left camera zoom + gesture hint
   const zoomOutBtn = el("button", { type: "button", className: CLS_BTN, "aria-label": "Zoom out" }, ["−"]);
   const zoomInBtn = el("button", { type: "button", className: CLS_BTN, "aria-label": "Zoom in" }, ["+"]);
   const zoomResetBtn = el("button", { type: "button", className: CLS_BTN }, ["Reset"]);
   const hintChip = el("span", { className: "ct-hint-chip" }, [
-    "Drag: pan · Right-drag: tilt · Scroll: zoom · Click train or station",
+    "Drag: pan · Right-drag: tilt · Scroll: zoom · Click feature or release bar",
   ]);
   const zoomControls = el("div", { className: "ct-zoom-controls" }, [zoomOutBtn, zoomInBtn, zoomResetBtn, hintChip]);
 
@@ -385,15 +358,19 @@ export function createTransitShell(
     ["Clear"],
   );
   const followBanner = el("div", { className: "ct-follow-banner" }, [
-    el("span", { style: "color:var(--ink-muted);" }, ["ROUTE:"]),
+    el("span", { style: "color:var(--ink-muted);" }, ["FEATURE:"]),
     followName,
     unfollowBtn,
   ]);
 
-  const drawer = el("aside", { className: "ct-drawer hidden", inert: true, "aria-label": "Route details" });
+  const drawer = el("aside", {
+    className: "ct-drawer hidden",
+    inert: true,
+    "aria-label": "Feature and release details",
+  });
   const tooltip = el("div", { className: "ct-tooltip" });
 
-  // Bottom playback + 6-line Tube legend with live counts + rowan.fyi footer
+  // Bottom playback + human-readable 6-stage lifecycle legend + rowan.fyi footer
   const playBtn = el("button", { type: "button", className: CLS_BTN, id: "ct-play-btn" }, ["⏸ Pause"]);
   const speedBtn = el("button", { type: "button", className: CLS_BTN, id: "ct-speed-btn", style: "min-width:44px;" }, [
     "1×",
@@ -452,7 +429,17 @@ export function createTransitShell(
     el("div", { className: "ct-legend-row" }, [el("div", { className: "ct-legend-items" }, legendItems), footerLinks]),
   ]);
 
-  document.body.append(topbar, scoreboard, zoomControls, followBanner, drawer, tooltip, bottombar);
+  document.body.append(
+    topbar,
+    scoreboard,
+    dinoHud,
+    gameOverCard,
+    zoomControls,
+    followBanner,
+    drawer,
+    tooltip,
+    bottombar,
+  );
 
   const matchedPreset = DATE_PRESETS.find((p) => p.start === initialState.start && p.end === initialState.end);
   presetEl.value = matchedPreset ? matchedPreset.id : "custom";
@@ -478,27 +465,33 @@ export function createTransitShell(
 
   let isFlat = initialState.view === "flat";
   if (isFlat) {
-    viewBtn.textContent = "Voxel 3D";
+    viewBtn.textContent = "Mode 7 3D";
     viewBtn.classList.add("active");
   }
   viewBtn.addEventListener("click", () => {
     isFlat = !isFlat;
-    viewBtn.textContent = isFlat ? "Voxel 3D" : "Flat Map";
+    viewBtn.textContent = isFlat ? "Mode 7 3D" : "Flat Map";
     viewBtn.classList.toggle("active", isFlat);
     cb.onViewModeToggle(isFlat);
   });
 
-  let isNight = initialState.theme === "night";
   if (isNight) {
     document.documentElement.dataset.theme = "night";
     themeBtn.textContent = "☀ Day";
     themeBtn.classList.add("active");
   }
+  const redrawBrandDino = (night: boolean) => {
+    const ctx = brandDino.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, brandDino.width, brandDino.height);
+    drawMiniDino(ctx, 11, 24, 1, night ? "#e8eaed" : "#535353", night ? "#232632" : "#ffffff");
+  };
   themeBtn.addEventListener("click", () => {
     isNight = !isNight;
     document.documentElement.dataset.theme = isNight ? "night" : "";
     themeBtn.textContent = isNight ? "☀ Day" : "☾ Night";
     themeBtn.classList.toggle("active", isNight);
+    redrawBrandDino(isNight);
     cb.onThemeToggle(isNight);
   });
 
@@ -541,7 +534,7 @@ export function createTransitShell(
             el("span", { className: "ct-search-meta" }, [
               el("strong", {}, [mLabel]),
               el("span", {}, [`Start ${f.firstDate}`]),
-              el("span", {}, [f.shippedDate ? `Ship ${f.shippedDate}` : "In flight"]),
+              el("span", {}, [f.shippedDate ? `Shipped ${f.shippedDate}` : "In flight"]),
               el("span", {}, [f.category]),
             ]),
           ]);
@@ -578,6 +571,16 @@ export function createTransitShell(
     tooltip.classList.remove("visible");
   });
 
+  const placeTooltip = (clientX: number, clientY: number) => {
+    const rect = tooltip.getBoundingClientRect();
+    let x = clientX + 14;
+    let y = clientY + 14;
+    if (x + rect.width + 12 > window.innerWidth) x = Math.max(12, clientX - rect.width - 14);
+    if (y + rect.height + 72 > window.innerHeight) y = Math.max(58, clientY - rect.height - 14);
+    tooltip.style.left = `${x}px`;
+    tooltip.style.top = `${y}px`;
+  };
+
   const showTooltip = (feature: Feature, clientX: number, clientY: number) => {
     if (hideTimer) clearTimeout(hideTimer);
     const launchStr = feature.shippedDate
@@ -599,8 +602,7 @@ export function createTransitShell(
       el("div", { className: "ct-tt-meta" }, [
         el("span", {}, [`${feature.counts.lgtms} LGTM`]),
         el("span", {}, [`${feature.counts.blinkDevReplies} blink-dev`]),
-        el("span", {}, [`${feature.counts.githubTotal} GH`]),
-        feature.adoption ? el("span", {}, [`${formatPct(feature.adoption.latestPct)} usage`]) : null,
+        el("span", {}, [`${feature.counts.githubTotal} GitHub`]),
       ]),
       el(
         "div",
@@ -609,14 +611,17 @@ export function createTransitShell(
       ),
     );
     tooltip.classList.add("visible");
+    placeTooltip(clientX, clientY);
+  };
 
-    const rect = tooltip.getBoundingClientRect();
-    let x = clientX + 14;
-    let y = clientY + 14;
-    if (x + rect.width + 12 > window.innerWidth) x = Math.max(12, clientX - rect.width - 14);
-    if (y + rect.height + 72 > window.innerHeight) y = Math.max(58, clientY - rect.height - 14);
-    tooltip.style.left = `${x}px`;
-    tooltip.style.top = `${y}px`;
+  const showDinoHintTooltip = (clientX: number, clientY: number) => {
+    if (hideTimer) clearTimeout(hideTimer);
+    tooltip.replaceChildren(
+      el("div", { className: "ct-tt-title" }, ["Chrome Dino"]),
+      el("div", { className: "ct-tt-meta" }, ["Click or press ↑ to jump the release bars!"]),
+    );
+    tooltip.classList.add("visible");
+    placeTooltip(clientX, clientY);
   };
 
   const hideTooltip = (immediate = false) => {
@@ -700,16 +705,12 @@ export function createTransitShell(
     );
 
     const liveBox = el("div", { style: "display:flex;flex-direction:column;gap:10px;" }, [
-      el("div", { style: STYLE_MONO_MUTED }, ["Fetching live ChromeStatus & WebStatus details…"]),
+      el("div", { style: STYLE_MONO_MUTED }, ["Fetching live ChromeStatus details…"]),
     ]);
 
     const body = el("div", { className: "ct-drawer-body" }, [
       statGrid,
-      el("div", {}, [el("h3", { className: CLS_SECTION_LABEL }, ["Route Stops (Start → Launch)"]), stopsList]),
-      el("div", {}, [
-        el("h3", { className: CLS_SECTION_LABEL }, ["Chrome Adoption"]),
-        buildAdoptionSvg(feature.adoption, nightMode),
-      ]),
+      el("div", {}, [el("h3", { className: CLS_SECTION_LABEL }, ["Lifecycle Progression"]), stopsList]),
       el("div", {}, [el("h3", { className: CLS_SECTION_LABEL }, ["Direct Links"]), primaryLinks]),
       liveBox,
     ]);
@@ -723,7 +724,7 @@ export function createTransitShell(
     loadLiveFeatureDetail(feature)
       .then((detail) => {
         if (drawer.dataset.activeFid !== String(requestedId)) return;
-        renderLiveDetailSection(liveBox, feature, detail);
+        renderLiveDetailSection(liveBox, detail);
       })
       .catch(() => {
         if (drawer.dataset.activeFid !== String(requestedId)) return;
@@ -736,11 +737,11 @@ export function createTransitShell(
     const closeBtn = el("button", { type: "button", className: CLS_BTN, style: "height:24px;padding:0 7px;" }, ["✕"]);
     closeBtn.addEventListener("click", closeDrawer);
 
-    const cadenceTag = station.milestone.cadenceDays <= 16 ? " · 2-Week Express" : " · 4-Week Cadence";
+    const cadenceTag = station.milestone.cadenceDays <= 16 ? " · 2-Week Cadence" : " · 4-Week Cadence";
     const head = el("div", { className: "ct-drawer-head" }, [
       el("div", {}, [
         el("div", { className: "ct-drawer-kicker" }, [
-          `STATION BOARD · ${formatNiceDate(station.milestone.stableMs)}${cadenceTag}`,
+          `RELEASE BAR · ${formatNiceDate(station.milestone.stableMs)}${cadenceTag}`,
         ]),
         el("h2", { className: "ct-drawer-title" }, [
           `Chrome M${station.milestone.mstone} (${station.shippedFeatures.length} shipped)`,
@@ -759,7 +760,7 @@ export function createTransitShell(
           el("span", {}, [`${days}d`]),
           otBadge ? el("strong", { style: "color:var(--accent-orange);" }, [otBadge]) : null,
           el("span", {}, [`${f.counts.lgtms} LGTM`]),
-          f.adoption ? el("strong", { style: "color:var(--accent-green);" }, [formatPct(f.adoption.latestPct)]) : null,
+          el("span", {}, [`${f.counts.blinkDevReplies} blink-dev`]),
         ]),
       ]);
       row.addEventListener("pointerenter", () => cb.onHoverFeaturePreview(f));
@@ -770,7 +771,7 @@ export function createTransitShell(
 
     const body = el("div", { className: "ct-drawer-body" }, [
       el("div", { style: STYLE_MONO_MUTED }, [
-        "Hover a feature to trace its full Start → Launch 3D route across the board. Click to inspect live details.",
+        "Hover a feature to trace its Start → Shipped route across the Mode 7 map. Click for live details.",
       ]),
       rows.length
         ? el("div", { className: "ct-station-list" }, rows)
@@ -780,6 +781,30 @@ export function createTransitShell(
     drawer.replaceChildren(head, body);
     drawer.removeAttribute("inert");
     drawer.classList.remove("hidden");
+  };
+
+  let lastClearedBanner = "";
+  const updateDinoGameHud = (snap: DinoGameSnapshot) => {
+    dinoHud.classList.toggle("visible", snap.active);
+    gameOverCard.classList.toggle("visible", snap.active && snap.gameOver);
+    if (!snap.active) return;
+
+    const hi = String(snap.highScore).padStart(5, "0");
+    const sc = String(snap.score).padStart(5, "0");
+    scoreboard.textContent = `HI ${hi}  ${sc}  LAP ${snap.lap}`;
+
+    if (snap.clearedMstone) {
+      lastClearedBanner = `★ CLEARED M${snap.clearedMstone} (+100)! · ↑ / SPACE: JUMP · ↓: FAST-FALL`;
+      dinoStatusText.textContent = lastClearedBanner;
+    } else if (!lastClearedBanner) {
+      dinoStatusText.textContent = "★ DINO RUNNER · ↑ / SPACE: JUMP OVER RELEASE BARS · ↓: FAST-FALL";
+    }
+
+    if (snap.gameOver && snap.hitStation) {
+      gameOverTitle.textContent = `BONKED ON CHROME M${snap.hitStation.mstone}!`;
+      gameOverDetail.textContent = `${snap.hitStation.shippedCount} shipped features in M${snap.hitStation.mstone} · Score ${sc} · High ${hi}`;
+      lastClearedBanner = "";
+    }
   };
 
   return {
@@ -803,9 +828,11 @@ export function createTransitShell(
       searchable = feats;
     },
     showTooltip,
+    showDinoHintTooltip,
     hideTooltip,
     openFeatureSheet,
     openStationBoard,
     closeDrawer,
+    updateDinoGameHud,
   };
 }

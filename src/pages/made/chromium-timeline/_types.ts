@@ -34,20 +34,6 @@ export interface TimelineEvent {
   count: number;
 }
 
-export interface AdoptionPoint {
-  tMs: number;
-  day: number;
-  date: string;
-  pct: number;
-}
-
-export interface AdoptionData {
-  webFeature: string;
-  latestPct: number;
-  peakPct: number;
-  pts: AdoptionPoint[];
-}
-
 export interface FeatureCounts {
   lgtms: number;
   gateReviews: number;
@@ -74,7 +60,6 @@ export interface Feature {
   stages: StageEntry[];
   events: TimelineEvent[];
   counts: FeatureCounts;
-  adoption: AdoptionData | null;
   chromestatusUrl: string;
   blinkDevUrl: string | null;
   githubUrl: string | null;
@@ -88,7 +73,6 @@ export interface DatasetCoverage {
   withLgtms: number;
   withBlinkDevReplies: number;
   withGithubActivity: number;
-  withAdoption: number;
   totalEvents: number;
 }
 
@@ -159,7 +143,6 @@ export interface LiveFeatureDetail {
 
 export type CompactStageTuple = [number, number] | [number, number, number];
 export type CompactEventTuple = [number, number] | [number, number, number];
-export type CompactAdoptionTuple = [string, number, [number, number][]];
 
 export interface CompactFeatureRecord {
   i: number;
@@ -170,7 +153,6 @@ export interface CompactFeatureRecord {
   ot?: [number, number | null];
   s: CompactStageTuple[];
   k: [number, number, number, number];
-  a?: CompactAdoptionTuple;
   b?: string;
   g?: string;
   u?: string;
@@ -201,4 +183,5 @@ export interface UrlState {
   at?: string | null;
   view?: "flat" | "3d";
   theme?: "night" | "day";
+  dinoGame?: boolean;
 }

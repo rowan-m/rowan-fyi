@@ -8,20 +8,20 @@
 
 :root {
   color-scheme: light;
-  /* Authentic Chrome Offline Dino (chrome://dino) daylight paper palette */
-  --bg: #f7f7f7;
+  /* SNES Dino Desert daylight palette (flat 16-bit bevels, zero neon/glass) */
+  --bg: #f2eee4;
   --bg-card: #ffffff;
-  --bg-subtle: #ececec;
+  --bg-subtle: #ebe6d9;
   --ink: #535353;
-  --ink-strong: #2b2b2b;
-  --ink-muted: #666666;
-  --rule: #d6d6d6;
-  --border: #535353;
-  --shadow: #d4d4d4;
-  --accent-red: #e32017;
-  --accent-blue: #0098d4;
-  --accent-green: #00782a;
-  --accent-orange: #ee7c0e;
+  --ink-strong: #1e293b;
+  --ink-muted: #64748b;
+  --rule: #cfc7b4;
+  --border: #334155;
+  --shadow: #c7bfa9;
+  --accent-red: #dc2626;
+  --accent-blue: #0284c7;
+  --accent-green: #15803d;
+  --accent-orange: #d97706;
 
   --font-display: "Share Tech", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
@@ -33,20 +33,20 @@
 
 :root[data-theme="night"] {
   color-scheme: dark;
-  /* Authentic chrome://dino 700-point night-cycle palette (flat, zero neon) */
-  --bg: #202124;
-  --bg-card: #2b2c30;
-  --bg-subtle: #33353a;
-  --ink: #acacac;
-  --ink-strong: #e8eaed;
-  --ink-muted: #9aa0a6;
-  --rule: #3f4147;
-  --border: #acacac;
-  --shadow: #111214;
+  /* Authentic 16-bit Dino Starlight Night palette */
+  --bg: #181b24;
+  --bg-card: #232632;
+  --bg-subtle: #2c3040;
+  --ink: #cbd5e1;
+  --ink-strong: #f1f5f9;
+  --ink-muted: #94a3b8;
+  --rule: #3a3f52;
+  --border: #94a3b8;
+  --shadow: #0d0f14;
   --accent-red: #f87171;
   --accent-blue: #38bdf8;
-  --accent-green: #34d399;
-  --accent-orange: #f59e0b;
+  --accent-green: #4ade80;
+  --accent-orange: #fbbf24;
 }
 
 *,
@@ -77,7 +77,7 @@ a:hover {
   color: var(--accent-blue);
 }
 
-/* Flat crisp transit top bar — isolated via CSS containment (MWG) */
+/* Crisp 16-bit SNES top bar — isolated via CSS containment (MWG) */
 .ct-topbar {
   position: fixed;
   top: 0;
@@ -91,6 +91,7 @@ a:hover {
   padding: 0 12px;
   background: var(--bg-card);
   border-bottom: 2px solid var(--border);
+  box-shadow: 0 2px 0 var(--shadow);
   contain: layout style;
 }
 
@@ -107,24 +108,10 @@ a:hover {
   text-decoration: none;
 }
 
-.ct-roundel-mini {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 3.5px solid var(--accent-red);
-  position: relative;
-  display: inline-block;
+.ct-brand-dino {
+  image-rendering: pixelated;
+  display: block;
   flex-shrink: 0;
-}
-.ct-roundel-mini::after {
-  content: "";
-  position: absolute;
-  left: -4px;
-  right: -4px;
-  top: 50%;
-  height: 4px;
-  transform: translateY(-50%);
-  background: var(--accent-blue);
 }
 
 .ct-controls {
@@ -195,7 +182,7 @@ a:hover {
 
 .ct-search-wrap {
   position: relative;
-  width: 195px;
+  width: 185px;
 }
 .ct-search-wrap input {
   width: 100%;
@@ -249,7 +236,7 @@ a:hover {
   color: var(--ink-muted);
 }
 
-/* Main WebGL diorama stage */
+/* Main SNES Mode 7 WebGL stage */
 .ct-stage {
   position: fixed;
   top: var(--topbar-h);
@@ -276,7 +263,7 @@ a:hover {
   cursor: pointer;
 }
 
-/* Chrome Dino Scoreboard (top-right of diorama, isolated containment) */
+/* SNES Scoreboard HUD (top-right, isolated containment) */
 .ct-scoreboard {
   position: fixed;
   top: calc(var(--topbar-h) + 10px);
@@ -285,7 +272,9 @@ a:hover {
   padding: 4px 10px;
   background: var(--bg-card);
   border: 2px solid var(--border);
-  box-shadow: 2px 2px 0 var(--shadow);
+  box-shadow:
+    inset 0 0 0 2px var(--rule),
+    3px 3px 0 var(--shadow);
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 700;
@@ -293,6 +282,68 @@ a:hover {
   letter-spacing: 0.04em;
   color: var(--ink-strong);
   contain: layout style paint;
+}
+
+/* Hidden Dino Bar-Chart Jumper HUD (only shown when player triggers the Easter egg!) */
+.ct-dino-hud {
+  position: fixed;
+  top: calc(var(--topbar-h) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 44;
+  display: none;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px;
+  background: var(--bg-card);
+  border: 2px solid var(--border);
+  box-shadow:
+    inset 0 0 0 2px var(--rule),
+    3px 3px 0 var(--shadow);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-strong);
+  white-space: nowrap;
+}
+.ct-dino-hud.visible {
+  display: inline-flex;
+}
+
+.ct-gameover-card {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 52;
+  width: min(380px, calc(100vw - 32px));
+  padding: 16px 18px;
+  background: var(--bg-card);
+  border: 3px solid var(--border);
+  box-shadow:
+    inset 0 0 0 2px var(--rule),
+    5px 5px 0 var(--shadow);
+  text-align: center;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+.ct-gameover-card.visible {
+  display: flex;
+}
+.ct-gameover-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent-red);
+}
+.ct-gameover-detail {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-strong);
 }
 
 /* Zoom & camera controls bottom-left */
@@ -343,7 +394,7 @@ a:hover {
   display: inline-flex;
 }
 
-/* Right-side flat Station Board / Feature Route Sheet (MWG content-visibility optimization) */
+/* Right-side SNES Release Board / Feature Sheet (MWG content-visibility optimization) */
 .ct-drawer {
   position: fixed;
   top: calc(var(--topbar-h) + 46px);
@@ -353,7 +404,9 @@ a:hover {
   z-index: 45;
   background: var(--bg-card);
   border: 2px solid var(--border);
-  box-shadow: 4px 4px 0 var(--shadow);
+  box-shadow:
+    inset 0 0 0 2px var(--rule),
+    4px 4px 0 var(--shadow);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -464,7 +517,6 @@ a:hover {
   top: 3px;
   width: 10px;
   height: 10px;
-  border-radius: 50%;
   background: var(--bg-card);
   border: 2.5px solid var(--stop-color, var(--border));
 }
@@ -474,7 +526,7 @@ a:hover {
   flex-direction: column;
   border-top: 1px solid var(--rule);
 }
-/* MWG defer-rendering-heavy-content for scrollable station lists */
+/* MWG defer-rendering-heavy-content for scrollable release lists */
 .ct-station-row {
   display: flex;
   flex-direction: column;
@@ -533,12 +585,6 @@ a:hover {
   color: var(--bg-card);
 }
 
-.ct-adopt-panel {
-  border: 1.5px solid var(--border);
-  padding: 8px;
-  background: var(--bg);
-}
-
 .ct-activity-list {
   display: flex;
   flex-direction: column;
@@ -594,7 +640,7 @@ a:hover {
   font-size: 11px;
 }
 
-/* Bottom playback + 6-line Tube legend + rowan.fyi footer */
+/* Bottom playback + human-readable lifecycle legend + rowan.fyi footer */
 .ct-bottombar {
   position: fixed;
   left: 0;
@@ -660,8 +706,8 @@ a:hover {
 }
 
 .ct-line-swatch {
-  width: 11px;
-  height: 4px;
+  width: 10px;
+  height: 5px;
   display: inline-block;
 }
 .ct-cube-swatch {
@@ -706,7 +752,9 @@ a:hover {
   padding: 20px 22px;
   background: var(--bg-card);
   border: 2px solid var(--border);
-  box-shadow: 4px 4px 0 var(--shadow);
+  box-shadow:
+    inset 0 0 0 2px var(--rule),
+    4px 4px 0 var(--shadow);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -760,9 +808,9 @@ a:hover {
   color: var(--ink-muted);
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1220px) {
   .ct-search-wrap {
-    width: 148px;
+    width: 142px;
   }
   .ct-hint-chip,
   .ct-footer-links {

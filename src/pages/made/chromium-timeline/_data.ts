@@ -1,5 +1,4 @@
 import type {
-  AdoptionData,
   CompactCorePayload,
   CompactEventsPayload,
   DatasetSlice,
@@ -49,55 +48,55 @@ export interface LineVisual {
   hexNight: number;
 }
 
-/** Flat London Underground inspired line palette for daylight Chrome Dino paper & Dino Night mode. */
+/** Human-readable 16-bit SNES circuit palette ordered top-to-bottom along Chromium's standard lifecycle. */
 export const STAGE_LINES: Record<StageKey, LineVisual> = {
-  origin_trial: {
-    label: "Origin Trial (I2E)",
-    short: "OT / I2E",
-    colorDay: "#EE7C0E",
-    colorNight: "#F59E0B",
-    hexDay: 0xee7c0e,
-    hexNight: 0xf59e0b,
-  },
   incubating: {
     label: "Incubating",
-    short: "Incubate",
-    colorDay: "#757575",
-    colorNight: "#9E9E9E",
-    hexDay: 0x757575,
-    hexNight: 0x9e9e9e,
+    short: "Incubating",
+    colorDay: "#64748B",
+    colorNight: "#94A3B8",
+    hexDay: 0x64748b,
+    hexNight: 0x94a3b8,
   },
   prototype: {
-    label: "Prototype (I2P)",
-    short: "I2P",
-    colorDay: "#0098D4",
+    label: "Prototyping",
+    short: "Prototyping",
+    colorDay: "#0284C7",
     colorNight: "#38BDF8",
-    hexDay: 0x0098d4,
+    hexDay: 0x0284c7,
     hexNight: 0x38bdf8,
   },
+  origin_trial: {
+    label: "Origin Trial",
+    short: "Origin Trial",
+    colorDay: "#D97706",
+    colorNight: "#FBBF24",
+    hexDay: 0xd97706,
+    hexNight: 0xfbbf24,
+  },
   shipping: {
-    label: "I2S Sent (Review)",
-    short: "I2S Sent",
-    colorDay: "#E32017",
+    label: "Intent to Ship",
+    short: "Intent to Ship",
+    colorDay: "#DC2626",
     colorNight: "#F87171",
-    hexDay: 0xe32017,
+    hexDay: 0xdc2626,
     hexNight: 0xf87171,
   },
   approved: {
-    label: "I2S Approved (3× LGTM)",
+    label: "Approved (3× LGTM)",
     short: "Approved",
-    colorDay: "#009688",
+    colorDay: "#0D9488",
     colorNight: "#2DD4BF",
-    hexDay: 0x009688,
+    hexDay: 0x0d9488,
     hexNight: 0x2dd4bf,
   },
   shipped: {
-    label: "Shipped (Live)",
+    label: "Shipped",
     short: "Shipped",
-    colorDay: "#00782A",
-    colorNight: "#34D399",
-    hexDay: 0x00782a,
-    hexNight: 0x34d399,
+    colorDay: "#15803D",
+    colorNight: "#4ADE80",
+    hexDay: 0x15803d,
+    hexNight: 0x4ade80,
   },
 };
 
@@ -214,14 +213,6 @@ export function formatShortMon3(ms: number): string {
   return `${d.getUTCDate()} ${MONTHS_3[d.getUTCMonth()]}`;
 }
 
-export function formatPct(pct: number | null | undefined): string {
-  if (pct == null || Number.isNaN(pct)) return "—";
-  if (pct >= 10) return `${pct.toFixed(1)}%`;
-  if (pct >= 1) return `${pct.toFixed(2)}%`;
-  if (pct >= 0.01) return `${pct.toFixed(3)}%`;
-  return `${pct.toFixed(4)}%`;
-}
-
 export function formatKb(bytes: number): string {
   return `${(bytes / 1024).toFixed(0)} KB`;
 }
@@ -248,7 +239,8 @@ export function readUrlState(defaultStart = "2026-01-01", defaultEnd = "2026-12-
   const at = rawAt && /^\d{4}-\d{2}-\d{2}$/.test(rawAt) ? rawAt : null;
   const view = params.get("view") === "flat" ? "flat" : "3d";
   const theme = params.get("theme") === "night" ? "night" : "day";
-  return { start, end, featureId, category, at, view, theme };
+  const dinoGame = params.get("dino") === "play";
+  return { start, end, featureId, category, at, view, theme, dinoGame };
 }
 
 export function writeUrlState({ start, end, featureId, category }: UrlState): void {
@@ -404,17 +396,6 @@ export function hydrateCompactData(
       })
       .sort((a, b) => a.tMs - b.tMs);
 
-    let adoption: AdoptionData | null = null;
-    if (rec.a) {
-      const [webFeature, latestPct, rawPts] = rec.a;
-      const pts = rawPts.map(([dayOff, pct]) => {
-        const tMs = dayOffsetToMs(baseMs, dayOff);
-        return { tMs, day: dayOff, date: formatIsoDate(tMs), pct };
-      });
-      const peakPct = pts.reduce((acc, p) => Math.max(acc, p.pct), latestPct);
-      adoption = { webFeature, latestPct, peakPct, pts };
-    }
-
     const shippedStage = stages.find((s) => s.stage === "shipped") ?? null;
     const firstStage = stages[0];
     const firstMs = firstStage ? firstStage.tMs : baseMs;
@@ -451,7 +432,6 @@ export function hydrateCompactData(
         githubTotal,
         totalActivity: lgtms + gateReviews + blinkDevReplies + githubTotal,
       },
-      adoption,
       chromestatusUrl: `https://chromestatus.com/feature/${rec.i}`,
       blinkDevUrl: rec.b && isSafeHttpUrl(rec.b) ? rec.b : null,
       githubUrl,
@@ -492,7 +472,7 @@ export function loadTimelineProgressive(onProgress: (p: LoadProgress) => void): 
     const liveMilestonesPromise = fetchLiveMilestones(baseMsFallback);
     const corePromise = fetchJsonWithProgress<CompactCorePayload>(
       "/data/chromium-timeline/core.json",
-      178_000,
+      145_000,
       (loaded, total) => {
         const frac = Math.min(1, loaded / Math.max(1, total));
         onProgress({
@@ -517,7 +497,7 @@ export function loadTimelineProgressive(onProgress: (p: LoadProgress) => void): 
           step: 3,
           totalSteps: 3,
           percent: Math.round(60 + frac * 34),
-          label: "Step 3/3 · Streaming LGTM, blink-dev & GitHub ticks",
+          label: "Step 3/3 · Streaming LGTM, blink-dev & GitHub events",
           detail: `${formatKb(loaded)} / ${formatKb(total)}`,
         });
       },
@@ -527,8 +507,8 @@ export function loadTimelineProgressive(onProgress: (p: LoadProgress) => void): 
       step: 3,
       totalSteps: 3,
       percent: 96,
-      label: "Step 3/3 · Uploading GPU voxel buffers",
-      detail: `${core.f.length} trains`,
+      label: "Step 3/3 · Building Mode 7 circuit & sprite buffers",
+      detail: `${core.f.length} features`,
     });
     await yieldToMain();
 
@@ -568,25 +548,15 @@ export function loadLiveFeatureDetail(feature: Feature): Promise<LiveFeatureDeta
       source: "fallback",
     };
 
-    const [csRes, wsRes] = await Promise.allSettled([
-      fetch(`/made/chromium-timeline/feature.json?id=${feature.id}`).then((r) =>
-        r.ok ? (r.json() as Promise<LiveFeatureDetail>) : null,
-      ),
-      feature.adoption?.webFeature
-        ? fetch(`https://api.webstatus.dev/v1/features/${encodeURIComponent(feature.adoption.webFeature)}`).then((r) =>
-            r.ok ? (r.json() as Promise<{ baseline?: { status?: string; low_date?: string } }>) : null,
-          )
-        : Promise.resolve(null),
-    ]);
-
-    const detail = csRes.status === "fulfilled" && csRes.value ? csRes.value : fallback;
-    if (wsRes.status === "fulfilled" && wsRes.value?.baseline?.status) {
-      detail.signals.baseline = {
-        status: wsRes.value.baseline.status,
-        lowDate: wsRes.value.baseline.low_date ?? null,
-      };
+    try {
+      const res = await fetch(`/made/chromium-timeline/feature.json?id=${feature.id}`);
+      if (res.ok) {
+        return (await res.json()) as LiveFeatureDetail;
+      }
+    } catch {
+      // Fallback returned below
     }
-    return detail;
+    return fallback;
   })();
 
   liveDetailCache.set(feature.id, p);
@@ -602,25 +572,6 @@ export function getStageAtTime(feature: Feature, tMs: number): StageKey | null {
     else break;
   }
   return active;
-}
-
-export function getAdoptionAtTime(feature: Feature, tMs: number): number | null {
-  const pts = feature.adoption?.pts;
-  if (!pts || !pts.length) return null;
-  if (tMs < pts[0].tMs) return null;
-  if (tMs >= pts[pts.length - 1].tMs) return pts[pts.length - 1].pct;
-
-  let lo = 0;
-  let hi = pts.length - 1;
-  while (lo + 1 < hi) {
-    const mid = (lo + hi) >> 1;
-    if (pts[mid].tMs <= tMs) lo = mid;
-    else hi = mid;
-  }
-  const a = pts[lo];
-  const b = pts[hi];
-  const frac = b.tMs > a.tMs ? (tMs - a.tMs) / (b.tMs - a.tMs) : 0;
-  return a.pct + (b.pct - a.pct) * frac;
 }
 
 export function getMilestoneAtTime(milestones: readonly Milestone[], tMs: number): Milestone | null {

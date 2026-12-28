@@ -1,6 +1,7 @@
 /**
- * Thin coordinator wiring the quantified loader, GPU-offloaded Three.js VoxelTransitScene,
- * zero-thrash playback HUD updates, visibilitychange pausing, prefers-reduced-motion, and pointer hit-testing.
+ * Thin coordinator wiring the quantified loader, GPU-offloaded SNES Mode 7 scene,
+ * zero-thrash playback HUD updates, visibilitychange pausing, prefers-reduced-motion,
+ * pointer hit-testing, and the hidden Chrome Dino Bar-Chart Jumper mini-game.
  */
 
 import {
@@ -15,18 +16,22 @@ import {
   sliceDataset,
   writeUrlState,
 } from "./_data";
+import { DinoBarGame } from "./_dino-game";
 import { createTransitShell, mountQuantifiedLoader, type TransitShellHandle } from "./_panels";
+import { RetroSfx } from "./_snes-assets";
 import { buildTransitWorldLayout, type TransitWorldLayout } from "./_transit-layout";
 import { VoxelTransitScene } from "./_voxel-scene";
 import type { DatasetSlice, Feature, StageKey, TimelineDataset } from "./_types";
 
 const SPEEDS = [0.5, 1, 2, 4] as const;
-const DURATION_SEC = 32;
+const DURATION_SEC = 42;
 
 interface CoordinatorState {
   data: TimelineDataset;
   scene: VoxelTransitScene;
   shell: TransitShellHandle;
+  game: DinoBarGame;
+  sfx: RetroSfx;
   startDate: string;
   endDate: string;
   category: string;
@@ -63,9 +68,9 @@ function updateHudIfDayChanged(s: CoordinatorState, force = false): void {
   s.shell.playheadReadout.textContent = `${mPrefix}${formatNiceDate(tMs)}`;
 
   const counts: Record<StageKey, number> = {
-    origin_trial: 0,
     incubating: 0,
     prototype: 0,
+    origin_trial: 0,
     shipping: 0,
     approved: 0,
     shipped: 0,
@@ -75,12 +80,37 @@ function updateHudIfDayChanged(s: CoordinatorState, force = false): void {
     if (st) counts[st]++;
   }
   s.shell.setStageCounts(counts);
-  s.shell.setScoreboard(counts.shipped, counts.approved, s.slice.features.length, mLabel);
+  if (!s.game.active) {
+    s.shell.setScoreboard(counts.shipped, counts.approved, s.slice.features.length, mLabel);
+  }
 }
 
 function refreshSpotlight(s: CoordinatorState): void {
   const spot = s.hoveredFeature ?? s.previewFeature ?? s.selectedFeature;
   s.scene.setSpotlight(spot ? spot.id : null);
+}
+
+function startDinoMiniGame(s: CoordinatorState): void {
+  s.selectedFeature = null;
+  s.hoveredFeature = null;
+  s.previewFeature = null;
+  s.shell.hideTooltip(true);
+  s.shell.closeDrawer();
+  refreshSpotlight(s);
+
+  s.playheadDay = s.game.start(s.playheadDay, s.slice.startDay);
+  s.scene.setDinoGameMode(true);
+  s.sfx.play("start");
+  s.shell.updateDinoGameHud(s.game.snapshot(s.playheadDay, s.slice.startDay, s.slice.endDay, null));
+  s.scene.updatePlayhead(s.playheadDay, s.elapsedSec, true, { y: 0, ducking: false, bonked: false });
+}
+
+function exitDinoMiniGame(s: CoordinatorState): void {
+  if (!s.game.active) return;
+  s.game.exit();
+  s.scene.setDinoGameMode(false);
+  s.shell.updateDinoGameHud(s.game.snapshot(s.playheadDay, s.slice.startDay, s.slice.endDay, null));
+  updateHudIfDayChanged(s, true);
 }
 
 function bindPointerInteractions(s: CoordinatorState): void {
@@ -93,16 +123,30 @@ function bindPointerInteractions(s: CoordinatorState): void {
     downX = ev.clientX;
     downY = ev.clientY;
     moved = false;
+    if (s.game.active) {
+      if (s.game.gameOver) startDinoMiniGame(s);
+      else s.game.requestJump();
+    }
   });
 
   dom.addEventListener("pointermove", (ev) => {
+    if (s.game.active) return;
     if (ev.buttons > 0) {
       if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 5) moved = true;
       return;
     }
 
     const picked = s.scene.pickAtClientCoords(ev.clientX, ev.clientY);
-    dom.classList.toggle("pointer", Boolean(picked.feature || picked.station));
+    dom.classList.toggle("pointer", Boolean(picked.dino || picked.feature || picked.station));
+
+    if (picked.dino) {
+      if (s.hoveredFeature) {
+        s.hoveredFeature = null;
+        refreshSpotlight(s);
+      }
+      s.shell.showDinoHintTooltip(ev.clientX, ev.clientY);
+      return;
+    }
 
     if (picked.feature?.id !== s.hoveredFeature?.id) {
       s.hoveredFeature = picked.feature;
@@ -117,9 +161,11 @@ function bindPointerInteractions(s: CoordinatorState): void {
   });
 
   dom.addEventListener("pointerup", (ev) => {
-    if (moved || ev.button !== 0) return;
+    if (s.game.active || moved || ev.button !== 0) return;
     const picked = s.scene.pickAtClientCoords(ev.clientX, ev.clientY);
-    if (picked.feature) {
+    if (picked.dino) {
+      startDinoMiniGame(s);
+    } else if (picked.feature) {
       s.selectedFeature = picked.feature;
       s.previewFeature = null;
       s.shell.hideTooltip(true);
@@ -143,8 +189,30 @@ function bindPointerInteractions(s: CoordinatorState): void {
   });
 }
 
+function handleGameKeyDown(s: CoordinatorState, ev: KeyboardEvent): boolean {
+  if (!s.game.active) return false;
+  if (ev.code === "Space" || ev.code === "ArrowUp" || ev.code === "KeyW") {
+    ev.preventDefault();
+    if (s.game.gameOver) startDinoMiniGame(s);
+    else s.game.requestJump();
+    return true;
+  }
+  if (ev.code === "ArrowDown" || ev.code === "KeyS") {
+    ev.preventDefault();
+    s.game.setDucking(true);
+    return true;
+  }
+  if (ev.key === "Escape") {
+    ev.preventDefault();
+    exitDinoMiniGame(s);
+    return true;
+  }
+  return false;
+}
+
 function bindPlaybackAndKeyboard(s: CoordinatorState): void {
   const togglePlay = () => {
+    if (s.game.active) exitDinoMiniGame(s);
     if (!s.playing && s.playheadDay >= s.slice.endDay) {
       s.playheadDay = s.slice.startDay;
     }
@@ -158,12 +226,14 @@ function bindPlaybackAndKeyboard(s: CoordinatorState): void {
     s.shell.speedBtn.textContent = `${SPEEDS[s.speedIdx]}×`;
   });
   s.shell.restartBtn.addEventListener("click", () => {
+    if (s.game.active) exitDinoMiniGame(s);
     s.playheadDay = s.slice.startDay;
     s.playing = true;
     s.scene.updatePlayhead(s.playheadDay, s.elapsedSec, true);
     updateHudIfDayChanged(s, true);
   });
   s.shell.scrubber.addEventListener("input", () => {
+    if (s.game.active) exitDinoMiniGame(s);
     const frac = Number(s.shell.scrubber.value) / 1000;
     s.playheadDay = s.slice.startDay + frac * (s.slice.endDay - s.slice.startDay);
     s.scene.updatePlayhead(s.playheadDay, s.elapsedSec, s.playing);
@@ -173,7 +243,13 @@ function bindPlaybackAndKeyboard(s: CoordinatorState): void {
   window.addEventListener("keydown", (ev) => {
     const tag = document.activeElement?.tagName ?? "";
     if (["INPUT", "SELECT", "TEXTAREA"].includes(tag)) return;
-    if (ev.code === "Space") {
+    if (handleGameKeyDown(s, ev)) return;
+
+    if (ev.code === "ArrowUp" || ev.code === "KeyW") {
+      ev.preventDefault();
+      startDinoMiniGame(s);
+      s.game.requestJump();
+    } else if (ev.code === "Space") {
       ev.preventDefault();
       togglePlay();
     } else if (ev.key === "Escape") {
@@ -184,6 +260,45 @@ function bindPlaybackAndKeyboard(s: CoordinatorState): void {
       writeUrlState({ start: s.startDate, end: s.endDate, featureId: null, category: s.category });
     }
   });
+
+  window.addEventListener("keyup", (ev) => {
+    if (ev.code === "ArrowDown" || ev.code === "KeyS") {
+      s.game.setDucking(false);
+    }
+  });
+}
+
+function stepFrame(state: CoordinatorState, dt: number): void {
+  if (state.game.active) {
+    const res = state.game.step(dt, state.playheadDay, state.slice.startDay, state.slice.endDay, state.layout.stations);
+    state.playheadDay = res.nextDay;
+    if (res.didJump) state.sfx.play("jump");
+    if (res.clearedMstone) state.sfx.play("clear");
+    if (res.didBonk) state.sfx.play("bonk");
+    state.scene.updatePlayhead(state.playheadDay, state.elapsedSec, !state.game.gameOver, {
+      y: state.game.dinoY,
+      ducking: state.game.ducking,
+      bonked: state.game.gameOver,
+    });
+    state.shell.updateDinoGameHud(
+      state.game.snapshot(state.playheadDay, state.slice.startDay, state.slice.endDay, res.clearedMstone),
+    );
+    updateHudIfDayChanged(state, false);
+    return;
+  }
+
+  if (state.playing && dt > 0) {
+    const daysPerSec = (state.slice.endDay - state.slice.startDay) / DURATION_SEC;
+    state.playheadDay += dt * daysPerSec * SPEEDS[state.speedIdx];
+    if (state.playheadDay >= state.slice.endDay) {
+      state.playheadDay = state.slice.endDay;
+      state.playing = false;
+      updateHudIfDayChanged(state, true);
+    } else {
+      updateHudIfDayChanged(state, false);
+    }
+    state.scene.updatePlayhead(state.playheadDay, state.elapsedSec, state.playing);
+  }
 }
 
 export function initChromiumTransit(): void {
@@ -220,6 +335,8 @@ export function initChromiumTransit(): void {
         data,
         scene,
         shell: null as unknown as TransitShellHandle,
+        game: new DinoBarGame(),
+        sfx: new RetroSfx(),
         startDate: initial.start,
         endDate: initial.end,
         category: initial.category,
@@ -237,6 +354,7 @@ export function initChromiumTransit(): void {
       };
 
       const applySlice = (newStart: string, newEnd: string, newCat: string) => {
+        if (state.game.active) exitDinoMiniGame(state);
         state.startDate = newStart;
         state.endDate = newEnd;
         state.category = newCat;
@@ -263,12 +381,7 @@ export function initChromiumTransit(): void {
           state.previewFeature = null;
           state.shell.openFeatureSheet(f, state.isNight);
           refreshSpotlight(state);
-          writeUrlState({
-            start: state.startDate,
-            end: state.endDate,
-            featureId: f.id,
-            category: state.category,
-          });
+          writeUrlState({ start: state.startDate, end: state.endDate, featureId: f.id, category: state.category });
         },
         onHoverFeaturePreview: (f) => {
           state.previewFeature = f;
@@ -288,6 +401,11 @@ export function initChromiumTransit(): void {
         onViewModeToggle: (flat) => state.scene.setViewMode(flat),
         onZoomFactor: (factor) => state.scene.zoomBy(factor),
         onCameraReset: () => state.scene.resetCamera(),
+        onDinoRetry: () => startDinoMiniGame(state),
+        onDinoExit: () => exitDinoMiniGame(state),
+        onDinoMuteToggle: (muted) => {
+          state.sfx.muted = muted;
+        },
       });
 
       if (state.isNight) state.scene.setNightMode(true);
@@ -306,6 +424,8 @@ export function initChromiumTransit(): void {
           state.shell.openFeatureSheet(pre, state.isNight);
           refreshSpotlight(state);
         }
+      } else if (initial.dinoGame) {
+        startDinoMiniGame(state);
       }
 
       const ro = new ResizeObserver((entries) => {
@@ -328,19 +448,7 @@ export function initChromiumTransit(): void {
         lastTs = ts;
         state.elapsedSec += dt;
 
-        if (state.playing && dt > 0) {
-          const daysPerSec = (state.slice.endDay - state.slice.startDay) / DURATION_SEC;
-          state.playheadDay += dt * daysPerSec * SPEEDS[state.speedIdx];
-          if (state.playheadDay >= state.slice.endDay) {
-            state.playheadDay = state.slice.endDay;
-            state.playing = false;
-            updateHudIfDayChanged(state, true);
-          } else {
-            updateHudIfDayChanged(state, false);
-          }
-          state.scene.updatePlayhead(state.playheadDay, state.elapsedSec, state.playing);
-        }
-
+        stepFrame(state, dt);
         state.scene.render();
         rafId = requestAnimationFrame(tick);
       };
