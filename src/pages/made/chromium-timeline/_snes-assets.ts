@@ -1,27 +1,16 @@
 /**
- * High-res Micro Machines + Super Mario procedural textures, winding circuit canvas,
+ * Authentic 16-bit SNES / Mega Drive pixel-art sprite sheets, stepped pixel sky & clouds,
  * official Chromium offline Dino sprite loader, and WebAudio retro SFX.
  *
+ * Every sprite is rasterized on an integer pixel grid with `THREE.NearestFilter` (zero blurry vector anti-aliasing).
  * Official T-Rex sprite (`public/data/chromium-timeline/dino-trex.png`) is extracted from
  * the open-source Chromium project (BSD-3-Clause license, The Chromium Authors).
  */
 
 import * as THREE from "three";
 import { STAGE_LINES } from "./_data";
-import {
-  HALF_SPAN_X,
-  STAGE_Z,
-  TRUNK_DISPLAY_ORDER,
-  dinoTrackZ,
-  laneWorldZ,
-  type TransitWorldLayout,
-} from "./_transit-layout";
+import { TRUNK_DISPLAY_ORDER } from "./_transit-layout";
 import type { StageKey } from "./_types";
-
-export const MODE7_PLANE_W = 224;
-export const MODE7_PLANE_D = 118;
-export const MODE7_ORIGIN_X = -10;
-export const MODE7_ORIGIN_Z = 2;
 
 export const OFFICIAL_DINO_SPRITE_URL = "/data/chromium-timeline/dino-trex.png";
 
@@ -39,598 +28,914 @@ export function loadOfficialDinoTexture(onLoaded?: () => void): THREE.Texture {
   return tex;
 }
 
-/* ==================== CRISP 64x64 MICRO MACHINES MINIATURE VEHICLES (6 stages x 2 frames) ==================== */
-
-interface VehicleColors {
-  body: string;
-  light: string;
-  dark: string;
-  outline: string;
-  glass: string;
+/** Stamps an ASCII pixel-art grid cleanly onto a 2D canvas at integer pixel coordinates. */
+function stampPixelGrid(
+  ctx: CanvasRenderingContext2D,
+  grid: string,
+  palette: Readonly<Record<string, string>>,
+  ox: number,
+  oy: number,
+  pxScale = 1,
+): void {
+  const rows = grid.trim().split("\n");
+  for (let y = 0; y < rows.length; y++) {
+    const row = rows[y].trim();
+    for (let x = 0; x < row.length; x++) {
+      const ch = row[x];
+      if (ch === ".") continue;
+      const col = palette[ch];
+      if (!col) continue;
+      ctx.fillStyle = col;
+      ctx.fillRect(ox + x * pxScale, oy + y * pxScale, pxScale, pxScale);
+    }
+  }
 }
 
-function getVehicleColors(stage: StageKey, isNight: boolean): VehicleColors {
+/* ==================== 24x24 16-BIT PIXEL-ART MICRO MACHINES VEHICLES (6 stages x 2 frames) ==================== */
+
+function getVehiclePalette(stage: StageKey, isNight: boolean, frame: number): Record<string, string> {
   const base = new THREE.Color(isNight ? STAGE_LINES[stage].hexNight : STAGE_LINES[stage].hexDay);
-  const light = base.clone().lerp(new THREE.Color(0xffffff), 0.42);
-  const dark = base.clone().multiplyScalar(0.58);
+  const light = base.clone().lerp(new THREE.Color(0xffffff), 0.45);
+  const dark = base.clone().multiplyScalar(0.56);
   return {
-    body: `#${base.getHexString()}`,
-    light: `#${light.getHexString()}`,
-    dark: `#${dark.getHexString()}`,
-    outline: isNight ? "#0f172a" : "#1e293b",
-    glass: isNight ? "#e0f2fe" : "#f8fafc",
+    K: isNight ? "#0b0f1a" : "#161d2e",
+    B: `#${base.getHexString()}`,
+    H: `#${light.getHexString()}`,
+    D: `#${dark.getHexString()}`,
+    W: isNight ? "#d8f3ff" : "#f8fcff",
+    S: "#94b8d8",
+    Y: "#facc15",
+    O: "#f97316",
+    G: "#22c55e",
+    L: "#86efac",
+    F: "#ffffff",
+    E: frame === 0 ? "#e2e8f0" : "#cbd5e1",
+    T: "#1e293b",
+    R: frame === 0 ? "#f8fafc" : "#94a3b8",
+    A: frame === 0 ? "#94a3b8" : "#f8fafc",
   };
 }
 
-function fillRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-  fill: string,
-  stroke?: string,
-  lineW = 2.5,
-): void {
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
-  ctx.fillStyle = fill;
-  ctx.fill();
-  if (stroke) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = lineW;
-    ctx.stroke();
-  }
-}
+// 0: Incubating — compact 16-bit blueprint micro-buggy with glowing spark lamp
+const VEHICLE_BUGGY_F0 = `
+........................
+........................
+.........KKK............
+........KYYYK...........
+.........KKK............
+.......KKKKKKK..........
+......KHHHHHHHK.........
+.....KHBBWWWWWBK........
+....KBBBBWSSWWBBKK......
+...KBBBBBBBBBBBBBBK.....
+..KHHBBBBBBBBBBBBBYK....
+..KBBBBBBBBBBBBBBBYK....
+..KDDDDDDDDDDDDDDDDK....
+...KKKTTKDDDDKTTKKK.....
+....KTTRTK..KTTRTK......
+....KTRATK..KTRATK......
+.....KTTK....KTTK.......
+......KK......KK........
+`;
 
-function drawMicroWheels(ctx: CanvasRenderingContext2D, ox: number, oy: number, frame: number, xs: number[]): void {
-  for (const wx of xs) {
-    ctx.beginPath();
-    ctx.arc(ox + wx, oy + 50, 7.2, 0, Math.PI * 2);
-    ctx.fillStyle = "#1e293b";
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(ox + wx, oy + 50, 3.4, 0, Math.PI * 2);
-    ctx.fillStyle = frame === 0 ? "#f8fafc" : "#cbd5e1";
-    ctx.fill();
-    // Subtle spoke tick
-    ctx.strokeStyle = "#475569";
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    if (frame === 0) {
-      ctx.moveTo(ox + wx - 2.6, oy + 50);
-      ctx.lineTo(ox + wx + 2.6, oy + 50);
-    } else {
-      ctx.moveTo(ox + wx, oy + 47.4);
-      ctx.lineTo(ox + wx, oy + 52.6);
-    }
-    ctx.stroke();
-  }
-}
+const VEHICLE_BUGGY_F1 = `
+........................
+.........KKK............
+........KFYFK...........
+.........KKK............
+.......KKKKKKK..........
+......KHHHHHHHK.........
+.....KHBBWWWWWBK........
+....KBBBBWSSWWBBKK......
+...KBBBBBBBBBBBBBBK.....
+..KHHBBBBBBBBBBBBBYK....
+..KBBBBBBBBBBBBBBBYK....
+..KDDDDDDDDDDDDDDDDK....
+...KKKTTKDDDDKTTKKK.....
+....KTTATK..KTTATK......
+....KTRRTK..KTRRTK......
+.....KTTK....KTTK.......
+......KK......KK........
+........................
+`;
 
-function drawMicroVehicle(
-  ctx: CanvasRenderingContext2D,
-  stageIdx: number,
-  ox: number,
-  oy: number,
-  frame: number,
-  c: VehicleColors,
-): void {
-  const bob = frame === 1 ? -1.2 : 0;
-  const by = oy + bob;
+// 1: Prototyping — 16-bit Micro Machines workshop pickup/van
+const VEHICLE_VAN_F0 = `
+........................
+........................
+.....KKKKKKKKKKK........
+....KHHHHHHHHHHHK.......
+...KHBBWWWKWWWWWBBK.....
+...KBBBWSSKWSSWWBBKK....
+..KBBBBBBBBBBBBBBBBBK...
+..KHHBBBBBBBBBBBBBBBYK..
+..KBBBBBBBBBBBBBBBBBYK..
+..KBBDDDDDDDDDDDDDDDBK..
+..KDDDDDDDDDDDDDDDDDDK..
+...KKKTTKDDDDDDKTTKKK...
+....KTTRTK....KTTRTK....
+....KTRATK....KTRATK....
+.....KTTK......KTTK.....
+......KK........KK......
+........................
+........................
+`;
 
-  if (stageIdx === 0) {
-    // Incubating: compact micro blueprint buggy with glowing idea lamp
-    fillRoundedRect(ctx, ox + 12, by + 26, 40, 20, 8, c.body, c.outline, 2.5);
-    fillRoundedRect(ctx, ox + 18, by + 16, 24, 13, 5, c.light, c.outline, 2.2);
-    fillRoundedRect(ctx, ox + 28, by + 19, 11, 8, 2, c.glass);
-    // Pulsing roof spark lamp
-    ctx.beginPath();
-    ctx.arc(ox + 26, by + 11, frame === 0 ? 4.5 : 3.2, 0, Math.PI * 2);
-    ctx.fillStyle = "#facc15";
-    ctx.fill();
-    ctx.strokeStyle = c.outline;
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-    drawMicroWheels(ctx, ox, oy, frame, [21, 43]);
-    return;
-  }
+const VEHICLE_VAN_F1 = `
+........................
+.....KKKKKKKKKKK........
+....KHHHHHHHHHHHK.......
+...KHBBWWWKWWWWWBBK.....
+...KBBBWSSKWSSWWBBKK....
+..KBBBBBBBBBBBBBBBBBK...
+..KHHBBBBBBBBBBBBBBBYK..
+..KBBBBBBBBBBBBBBBBBYK..
+..KBBDDDDDDDDDDDDDDDBK..
+..KDDDDDDDDDDDDDDDDDDK..
+...KKKTTKDDDDDDKTTKKK...
+....KTTATK....KTTATK....
+....KTRRTK....KTRRTK....
+.....KTTK......KTTK.....
+......KK........KK......
+........................
+........................
+........................
+`;
 
-  if (stageIdx === 1) {
-    // Prototyping: Micro Machines blue workshop van / pickup
-    fillRoundedRect(ctx, ox + 7, by + 25, 50, 21, 5, c.body, c.outline, 2.5);
-    fillRoundedRect(ctx, ox + 14, by + 13, 28, 15, 4, c.light, c.outline, 2.2);
-    fillRoundedRect(ctx, ox + 27, by + 16, 12, 9, 2, c.glass, c.outline, 1.4);
-    fillRoundedRect(ctx, ox + 17, by + 16, 7, 9, 2, c.glass, c.outline, 1.4);
-    // Headlight + dark bumper stripe
-    fillRoundedRect(ctx, ox + 10, by + 38, 44, 5, 2, c.dark);
-    fillRoundedRect(ctx, ox + 52, by + 29, 5, 5, 1.5, "#fef08a");
-    drawMicroWheels(ctx, ox, oy, frame, [19, 45]);
-    return;
-  }
+// 2: Origin Trial — 16-bit open-wheel test kart with checkered pixel pennant!
+const VEHICLE_KART_F0 = `
+....KKKKKK..............
+....KFKFKF..............
+....KKFKFK..............
+....KKKKKK..............
+....K...................
+....K.....KKKKKK........
+....K....KHHHHHHK.......
+....K...KBBWWWWBBK......
+...KKKKKBBBBBBBBBBKK....
+..KHHHHBBBBBBBBBBBBBK...
+..KBBBBYYYYYYYYYYYYBYK..
+..KDDDDDDDDDDDDDDDDDDK..
+...KKKTTKDDDDDDKTTKKK...
+....KTTRTK....KTTRTK....
+....KTRATK....KTRATK....
+.....KTTK......KTTK.....
+......KK........KK......
+........................
+`;
 
-  if (stageIdx === 2) {
-    // Origin Trial: sleek Micro Machines open-wheel test kart + fluttering checkered pennant
-    ctx.strokeStyle = c.outline;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(ox + 13, by + 26);
-    ctx.lineTo(ox + 13, by + 6);
-    ctx.stroke();
-    fillRoundedRect(ctx, ox + 13, by + 6 + (frame === 1 ? 1 : 0), 14, 9, 1.5, "#ffffff", c.outline, 1.6);
-    ctx.fillStyle = c.outline;
-    ctx.fillRect(ox + 14, by + 7 + (frame === 1 ? 1 : 0), 5, 4);
-    ctx.fillRect(ox + 20, by + 11 + (frame === 1 ? 1 : 0), 5, 3);
+const VEHICLE_KART_F1 = `
+.....KKKKKK.............
+....KKFKFKK.............
+....KFKFKFK.............
+....KKKKKK..............
+....K.....KKKKKK........
+....K....KHHHHHHK.......
+....K...KBBWWWWBBK......
+...KKKKKBBBBBBBBBBKK....
+..KHHHHBBBBBBBBBBBBBK...
+..KBBBBYYYYYYYYYYYYBYK..
+..KDDDDDDDDDDDDDDDDDDK..
+...KKKTTKDDDDDDKTTKKK...
+....KTTATK....KTTATK....
+....KTRRTK....KTRRTK....
+.....KTTK......KTTK.....
+......KK........KK......
+........................
+........................
+`;
 
-    fillRoundedRect(ctx, ox + 8, by + 28, 48, 18, 6, c.body, c.outline, 2.5);
-    fillRoundedRect(ctx, ox + 22, by + 19, 20, 12, 5, c.light, c.outline, 2.2);
-    fillRoundedRect(ctx, ox + 30, by + 21, 9, 7, 2, c.glass);
-    fillRoundedRect(ctx, ox + 11, by + 35, 42, 4, 2, "#fef08a");
-    drawMicroWheels(ctx, ox, oy, frame, [18, 46]);
-    return;
-  }
+// 3: Intent to Ship — 16-bit crimson turbo-racer with exhaust puff & white racing stripe!
+const VEHICLE_RACER_F0 = `
+........................
+........................
+........KKKKKKKK........
+.......KHHHHHHHHK.......
+......KHHBBWWWWBBKK.....
+.....KBBBBBWSSWWBBBKK...
+..EE.KBBBBBBBBBBBBBBBK..
+.EEEKHHBBBBBBBBBBBBBBYK.
+..EE.KBBFFFFFFFFFFFFBYK.
+.....KDDDDDDDDDDDDDDDK..
+.....KKTTKDDDDDDKTTKK...
+.....KTTRTK....KTTRTK...
+.....KTRATK....KTRATK...
+......KTTK......KTTK....
+.......KK........KK.....
+........................
+........................
+........................
+`;
 
-  if (stageIdx === 3) {
-    // Intent to Ship: sleek crimson express turbo-racer with animated exhaust puff
-    ctx.beginPath();
-    ctx.arc(ox + (frame === 0 ? 7 : 4), by + 34, frame === 0 ? 4.2 : 3.2, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(255,255,255,0.85)";
-    ctx.fill();
-    fillRoundedRect(ctx, ox + 9, by + 24, 48, 22, 6, c.body, c.outline, 2.5);
-    fillRoundedRect(ctx, ox + 19, by + 14, 26, 13, 5, c.light, c.outline, 2.2);
-    fillRoundedRect(ctx, ox + 31, by + 16, 11, 8, 2, c.glass);
-    // Bold racing stripe & nose badge
-    fillRoundedRect(ctx, ox + 12, by + 33, 42, 4.5, 2, "#ffffff");
-    fillRoundedRect(ctx, ox + 52, by + 28, 5, 5, 2, "#fef08a");
-    drawMicroWheels(ctx, ox, oy, frame, [19, 45]);
-    return;
-  }
+const VEHICLE_RACER_F1 = `
+........................
+........KKKKKKKK........
+.......KHHHHHHHHK.......
+......KHHBBWWWWBBKK.....
+.....KBBBBBWSSWWBBBKK...
+.EE..KBBBBBBBBBBBBBBBK..
+EE..KHHBBBBBBBBBBBBBBYK.
+.EE..KBBFFFFFFFFFFFFBYK.
+.....KDDDDDDDDDDDDDDDK..
+.....KKTTKDDDDDDKTTKK...
+.....KTTATK....KTTATK...
+.....KTRRTK....KTRRTK...
+......KTTK......KTTK....
+.......KK........KK.....
+........................
+........................
+........................
+........................
+`;
 
-  if (stageIdx === 4) {
-    // Approved (3x LGTM): teal-and-gold express launch truck with 3 bright green LGTM roof lamps!
-    fillRoundedRect(ctx, ox + 7, by + 24, 50, 22, 5, c.body, c.outline, 2.5);
-    fillRoundedRect(ctx, ox + 12, by + 15, 38, 12, 4, c.light, c.outline, 2.2);
-    fillRoundedRect(ctx, ox + 36, by + 17, 11, 8, 2, c.glass);
-    fillRoundedRect(ctx, ox + 10, by + 34, 44, 4.5, 2, "#facc15");
-    // Three unmistakable emerald LGTM pips on the roof!
-    for (let i = 0; i < 3; i++) {
-      ctx.beginPath();
-      ctx.arc(ox + 18 + i * 9, by + 10, frame === 0 ? 3.8 : 4.2, 0, Math.PI * 2);
-      ctx.fillStyle = "#22c55e";
-      ctx.fill();
-      ctx.strokeStyle = c.outline;
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-    }
-    drawMicroWheels(ctx, ox, oy, frame, [18, 46]);
-    return;
-  }
+// 4: Approved (3x LGTM) — 16-bit teal-and-gold launch express with 3 glowing emerald LGTM roof pips!
+const VEHICLE_APPROVED_F0 = `
+........................
+.....KK..KK..KK.........
+....KGLKKGLKKGLK........
+....KKKKKKKKKKKK........
+...KHHHHHHHHHHHHHK......
+..KHHBBBBBBBWWWWBBK.....
+..KBBBBBBBBBWSSWWBBKK...
+..KBBBBBBBBBBBBBBBBBYK..
+..KBBYYYYYYYYYYYYYYBYK..
+..KDDDDDDDDDDDDDDDDDDK..
+...KKKTTKDDDDDDKTTKKK...
+....KTTRTK....KTTRTK....
+....KTRATK....KTRATK....
+.....KTTK......KTTK.....
+......KK........KK......
+........................
+........................
+........................
+`;
 
-  // Shipped: emerald victory cargo crate
-  fillRoundedRect(ctx, ox + 12, by + 16, 40, 32, 5, c.body, c.outline, 2.6);
-  fillRoundedRect(ctx, ox + 16, by + 20, 32, 10, 3, c.light);
-  fillRoundedRect(ctx, ox + 26, by + 26, 12, 12, 3, "#facc15", c.outline, 1.8);
-}
+const VEHICLE_APPROVED_F1 = `
+.....KK..KK..KK.........
+....KLLKKLLKKLLK........
+....KKKKKKKKKKKK........
+...KHHHHHHHHHHHHHK......
+..KHHBBBBBBBWWWWBBK.....
+..KBBBBBBBBBWSSWWBBKK...
+..KBBBBBBBBBBBBBBBBBYK..
+..KBBYYYYYYYYYYYYYYBYK..
+..KDDDDDDDDDDDDDDDDDDK..
+...KKKTTKDDDDDDKTTKKK...
+....KTTATK....KTTATK....
+....KTRRTK....KTRRTK....
+.....KTTK......KTTK.....
+......KK........KK......
+........................
+........................
+........................
+........................
+`;
 
-/** Builds a high-res 6x2 (384x128) crisp Micro Machines vehicle sprite atlas. */
+// 5: Shipped — 16-bit emerald treasure/victory cargo crate
+const VEHICLE_SHIPPED_F0 = `
+........................
+........................
+....KKKKKKKKKKKKKKKK....
+...KHHHHHHHHHHHHHHHHK...
+...KHBBBBBBBBBBBBBBBK...
+...KHBBKKKKKKKKKKBBBK...
+...KHBBKYYYYYYYYKBBBK...
+...KHBBKYFFFFFFYKBBBK...
+...KHBBKYYYYYYYYKBBBK...
+...KHBBKKKKKKKKKKBBBK...
+...KBBBBBBBBBBBBBBBBK...
+...KDDDDDDDDDDDDDDDDK...
+....KKKKKKKKKKKKKKKK....
+........................
+........................
+........................
+........................
+........................
+`;
+
+const VEHICLE_GRIDS: readonly [string, string][] = [
+  [VEHICLE_BUGGY_F0, VEHICLE_BUGGY_F1],
+  [VEHICLE_VAN_F0, VEHICLE_VAN_F1],
+  [VEHICLE_KART_F0, VEHICLE_KART_F1],
+  [VEHICLE_RACER_F0, VEHICLE_RACER_F1],
+  [VEHICLE_APPROVED_F0, VEHICLE_APPROVED_F1],
+  [VEHICLE_SHIPPED_F0, VEHICLE_SHIPPED_F0],
+];
+
+/** Builds a crisp 6x2 (144x48) 16-bit SNES/Mega Drive pixel-art vehicle sprite atlas (NearestFilter). */
 export function createFeatureAtlasTexture(isNight: boolean): THREE.CanvasTexture {
-  const cell = 64;
+  const cell = 24;
   const canvas = document.createElement("canvas");
   canvas.width = cell * 6;
   canvas.height = cell * 2;
   const ctx = canvas.getContext("2d");
 
   if (ctx) {
+    ctx.imageSmoothingEnabled = false;
     for (let s = 0; s < TRUNK_DISPLAY_ORDER.length; s++) {
-      const c = getVehicleColors(TRUNK_DISPLAY_ORDER[s], isNight);
-      drawMicroVehicle(ctx, s, s * cell, 0, 0, c);
-      drawMicroVehicle(ctx, s, s * cell, cell, 1, c);
+      const stage = TRUNK_DISPLAY_ORDER[s];
+      const [g0, g1] = VEHICLE_GRIDS[s];
+      stampPixelGrid(ctx, g0, getVehiclePalette(stage, isNight, 0), s * cell, 3);
+      stampPixelGrid(ctx, g1, getVehiclePalette(stage, isNight, 1), s * cell, cell + 3);
     }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-/* ==================== CRISP 32x32 ACTIVITY POPUP ICONS (LGTM / blink-dev / GitHub / Gate) ==================== */
+/* ==================== 16x16 16-BIT PIXEL-ART ACTIVITY POPUPS (LGTM / blink-dev / GitHub / Gate) ==================== */
+
+const POPUP_LGTM = `
+....KKKKKKKK....
+..KKHHHHHHHHKK..
+.KHHBBBBBBBBBBK.
+.KHBBBBBBBBBBBK.
+KHHBBBBBBBWWBBBK
+KHBBBBBBBWWBBBBK
+KBBBBWBBWWBBBBBK
+KBBBWWBWWBBBBBBK
+KBBBBWWWBBBBBBBK
+KBBBBBWBBBBBBBBK
+KBBBBBBBBBBDDDDK
+.KBBBBBBBBDDDDK.
+.KDDDDDDDDDDDDK.
+..KKDDDDDDDDKK..
+....KKKKKKKK....
+................
+`;
+
+const POPUP_BLINK = `
+..KKKKKKKKKKKK..
+.KHHHHHHHHHHHHK.
+KHHBBBBBBBBBBBBK
+KHBBBBBBBBBBBBBK
+KHBBWBBWBBWBBBBK
+KHBBWBBWBBWBBBBK
+KBBBBBBBBBBBBBBK
+KBBBBBBBBBBDDDDK
+.KBBBBBBBBDDDDK.
+..KKKKKBBKKKKK..
+....KBBBK.......
+...KBBKK........
+...KKK..........
+................
+................
+................
+`;
+
+const POPUP_GITHUB = `
+......KKKK......
+....KKHHHHKK....
+..KKHHBBBBHHKK..
+..KHBBBBBBBBHK..
+.KHHBBKKKKBBHHK.
+.KHBBKWWWWKBBHK.
+KHBBKWSSSSWKBBHK
+KHBBKWSWWWSKBBHK
+KHBBKWSSSSWKBBHK
+.KHBBKWWWWKBBDK.
+.KBBBBKKKKBBDDK.
+..KBBBBBBBBDDK..
+..KKDDDDDDDDKK..
+....KKDDDDKK....
+......KKKK......
+................
+`;
+
+const POPUP_GATE = `
+......KKKK......
+...KKKHHHHKKK...
+..KHHBBBBBBHHK..
+..KHBBBBBBBBHK..
+..KHBBWWWWBBHK..
+..KHBBWBBWBBHK..
+..KBBBWWWWBBBK..
+..KBBBBBBBBBBK..
+...KBBBBBBBDDK..
+...KBBBBBBDDK...
+....KBBBBDDK....
+.....KBBDDK.....
+......KDDK......
+.......KK.......
+................
+................
+`;
 
 export function createEventAtlasTexture(isNight: boolean): THREE.CanvasTexture {
-  const cell = 32;
+  const cell = 16;
   const canvas = document.createElement("canvas");
   canvas.width = cell * 4;
   canvas.height = cell;
   const ctx = canvas.getContext("2d");
 
   if (ctx) {
+    ctx.imageSmoothingEnabled = false;
     const outline = "#0f172a";
-    const cols = isNight ? ["#4ade80", "#60a5fa", "#fbbf24", "#c084fc"] : ["#16a34a", "#2563eb", "#d97706", "#64748b"];
+    const entries: readonly [string, string, string, string][] = isNight
+      ? [
+          [POPUP_LGTM, "#4ade80", "#bbf7d0", "#15803d"],
+          [POPUP_BLINK, "#60a5fa", "#bfdbfe", "#1d4ed8"],
+          [POPUP_GITHUB, "#fbbf24", "#fef08a", "#b45309"],
+          [POPUP_GATE, "#c084fc", "#e9d5ff", "#7e22ce"],
+        ]
+      : [
+          [POPUP_LGTM, "#16a34a", "#86efac", "#14532d"],
+          [POPUP_BLINK, "#2563eb", "#93c5fd", "#1e3a8a"],
+          [POPUP_GITHUB, "#d97706", "#fde047", "#92400e"],
+          [POPUP_GATE, "#64748b", "#cbd5e1", "#334155"],
+        ];
 
-    // 0: LGTM Check-Circle
-    ctx.beginPath();
-    ctx.arc(16, 16, 11.5, 0, Math.PI * 2);
-    ctx.fillStyle = cols[0];
-    ctx.fill();
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 2.4;
-    ctx.stroke();
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(10.5, 16.5);
-    ctx.lineTo(14.5, 20.5);
-    ctx.lineTo(22, 12);
-    ctx.stroke();
-
-    // 1: blink-dev Speech Bubble
-    fillRoundedRect(ctx, 32 + 5, 6, 22, 16, 5, cols[1], outline, 2.2);
-    ctx.beginPath();
-    ctx.moveTo(32 + 11, 22);
-    ctx.lineTo(32 + 9, 27);
-    ctx.lineTo(32 + 16, 22);
-    ctx.closePath();
-    ctx.fillStyle = cols[1];
-    ctx.fill();
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 1.8;
-    ctx.stroke();
-    ctx.fillStyle = "#ffffff";
-    for (let i = 0; i < 3; i++) {
-      ctx.beginPath();
-      ctx.arc(32 + 11 + i * 5, 14, 1.8, 0, Math.PI * 2);
-      ctx.fill();
+    for (let i = 0; i < entries.length; i++) {
+      const [grid, body, hi, dark] = entries[i];
+      stampPixelGrid(ctx, grid, { K: outline, B: body, H: hi, D: dark, W: "#ffffff", S: "#cbd5e1" }, i * cell, 0);
     }
-
-    // 2: GitHub Amber Gear / PR Dot
-    ctx.beginPath();
-    ctx.arc(64 + 16, 16, 10.5, 0, Math.PI * 2);
-    ctx.fillStyle = cols[2];
-    ctx.fill();
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(64 + 16, 16, 4.2, 0, Math.PI * 2);
-    ctx.fillStyle = "#ffffff";
-    ctx.fill();
-
-    // 3: ChromeStatus Gate Shield
-    ctx.beginPath();
-    ctx.moveTo(96 + 16, 5);
-    ctx.lineTo(96 + 26, 9);
-    ctx.lineTo(96 + 24, 21);
-    ctx.lineTo(96 + 16, 27);
-    ctx.lineTo(96 + 8, 21);
-    ctx.lineTo(96 + 6, 9);
-    ctx.closePath();
-    ctx.fillStyle = cols[3];
-    ctx.fill();
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
   }
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-/* ==================== HIGH-RES WINDING MICRO MACHINES CIRCUIT FLOOR (3072 x 1536) ==================== */
+/* ==================== 24x24 16-BIT SEASONAL OVERWORLD PROPS ATLAS (6x1, NearestFilter) ==================== */
 
-function worldToTexX(wx: number, texW: number): number {
-  return ((wx - (MODE7_ORIGIN_X - MODE7_PLANE_W * 0.5)) / MODE7_PLANE_W) * texW;
-}
+// 0: Snowy Winter Alpine Pine
+const PROP_WINTER_PINE = `
+...........KK...........
+..........KWWK..........
+.........KWWWWK.........
+........KWWSSWWK........
+.......KWWGGGGWWK.......
+......KKGGDDDDGGKK......
+.......KWWGGGGWWK.......
+......KWWSSGGSSWWK......
+.....KWWGGGGGGGGWWK.....
+....KKGGGGDDDDGGGGKK....
+.....KWWGGGGGGGGWWK.....
+....KWWSSGGGGGGSSWWK....
+...KWWGGGGGGGGGGGGWWK...
+..KGGGGGGDDDDDDGGGGGGK..
+..KDDDDDDDDDDDDDDDDDDK..
+...KKKKKKKKKKKKKKKKKK...
+.........KTTBK..........
+.........KTTBK..........
+.........KTTBK..........
+........KKTTBKK.........
+........KKKKKKK.........
+........................
+........................
+........................
+`;
 
-function worldToTexY(wz: number, texH: number): number {
-  return ((wz - (MODE7_ORIGIN_Z - MODE7_PLANE_D * 0.5)) / MODE7_PLANE_D) * texH;
-}
+// 1: Spring Zelda Blossom Oak (Link to the Past round layered canopy + pink sakura specks)
+const PROP_SPRING_OAK = `
+.......KKKKKKKKKK.......
+.....KKHHHHHHHHHHKK.....
+....KHHHPPPGGGGHHHHK....
+...KHHGGGGGGGGGGPPGHK...
+..KHHGGHHHHHHHHGGGGGHK..
+..KHGGGGGGGGGGGGGGGGGK..
+.KHHGPPGGGGGGGGGGHGGGHK.
+.KHGGGGGGDDDDGGGGGGGGDK.
+.KGGGGGGDDDDDDGGGGGGDDK.
+.KGGGGGGGGGGGGGGPPPDDDK.
+..KGGGDDDDGGGGGGDDDDDK..
+..KDDDDDDDDDDDDDDDDDDK..
+...KKDDDDDDDDDDDDDDKK...
+.....KKKKKTTTTKKKKK.....
+........KTTTTBBK........
+........KTTTTBBK........
+........KTTTTBBK........
+.......KTTTTTBBBK.......
+......KKKTTTTBBBKK......
+......KKKKKKKKKKKK......
+........................
+........................
+........................
+........................
+`;
 
-interface CircuitPalette {
-  bg: string;
-  grid: string;
-  subtleTick: string;
-  expressTick: string;
-  dash: string;
-  curbLight: string;
-  dinoLine: string;
-  tarmacByStage: Record<StageKey, string>;
-}
+// 2: Summer Desert Saguaro Cactus (with tiny yellow desert flower!)
+const PROP_SUMMER_CACTUS = `
+..........KKKK..........
+.........KYYYYK.........
+..........KKKK..........
+.........KHHGGK.........
+...KKK..KHHGGGDK........
+..KHHGK.KHGGGGDK..KKK...
+..KHGGK.KHGGGGDK.KHHGK..
+..KHGGK.KHGGGGDK.KHGGK..
+..KHGGKKKHGGGGDK.KHGGK..
+..KGGGGGKHGGGGDKKHGGDK..
+...KGGGGGGGGGDDGGGGDK...
+....KKKKKHGGGGDKKKKK....
+........KHGGGGDK........
+........KHGGGGDK........
+........KHGGGGDK........
+........KHGGGGDK........
+........KHGGGGDK........
+........KGGGGDDK........
+.......KKGGGGDDKK.......
+.......KKKKKKKKKK.......
+........................
+........................
+........................
+........................
+`;
 
-function getCircuitPalette(isNight: boolean): CircuitPalette {
-  if (isNight) {
-    return {
-      bg: "#1b1e27",
-      grid: "#222633",
-      subtleTick: "rgba(148, 163, 184, 0.22)",
-      expressTick: "rgba(248, 113, 113, 0.42)",
-      dash: "rgba(226, 232, 240, 0.32)",
-      curbLight: "#334155",
-      dinoLine: "#64748b",
-      tarmacByStage: {
-        incubating: "#242834",
-        prototype: "#1c2a38",
-        origin_trial: "#30281b",
-        shipping: "#331e24",
-        approved: "#1a2f2f",
-        shipped: "#1a2d22",
-      },
-    };
-  }
-  return {
-    bg: "#f4f0e6",
-    grid: "#eae4d6",
-    subtleTick: "rgba(100, 116, 139, 0.22)",
-    expressTick: "rgba(220, 38, 38, 0.32)",
-    dash: "rgba(255, 255, 255, 0.85)",
-    curbLight: "#ffffff",
-    dinoLine: "#64748b",
-    tarmacByStage: {
-      incubating: "#e6ebf1",
-      prototype: "#dceffb",
-      origin_trial: "#fcf0d3",
-      shipping: "#fbe0de",
-      approved: "#d4f3ee",
-      shipped: "#d8f2e0",
-    },
-  };
-}
+// 3: Autumn Fiery Maple Tree (gold, amber, & crimson canopy)
+const PROP_AUTUMN_MAPLE = `
+.......KKKKKKKKKK.......
+.....KKHHHHHHHHHHKK.....
+....KHHHGGGGGGGGHHHHK...
+...KHHGGPPPPGGGGGGGHK...
+..KHHGGHHHHHHHHGGGGGHK..
+..KHGGGGGGGGPPGGGGGGGK..
+.KHHGPPGGGGGGGGGGHGGGHK.
+.KHGGGGGGDDDDGGGGGGGGDK.
+.KGGGGGGDDDDDDGGGGGGDDK.
+.KGGGGGGGGGGGGGGPPPDDDK.
+..KGGGDDDDGGGGGGDDDDDK..
+..KDDDDDDDDDDDDDDDDDDK..
+...KKDDDDDDDDDDDDDDKK...
+.....KKKKKTTTTKKKKK.....
+........KTTTTBBK........
+........KTTTTBBK........
+........KTTTTBBK........
+.......KTTTTTBBBK.......
+......KKKTTTTBBBKK......
+......KKKKKKKKKKKK......
+........................
+........................
+........................
+........................
+`;
 
-function traceCurvePath(
-  ctx: CanvasRenderingContext2D,
-  zBase: number,
-  xStart: number,
-  xEnd: number,
-  texW: number,
-  texH: number,
-): void {
-  ctx.beginPath();
-  const steps = 160;
-  for (let i = 0; i <= steps; i++) {
-    const wx = xStart + ((xEnd - xStart) * i) / steps;
-    const wz = laneWorldZ(zBase, wx);
-    const tx = worldToTexX(wx, texW);
-    const ty = worldToTexY(wz, texH);
-    if (i === 0) ctx.moveTo(tx, ty);
-    else ctx.lineTo(tx, ty);
-  }
-}
+// 4: Cozy Red-Roofed Hyrule Start Cottage
+const PROP_COTTAGE = `
+...............KKK......
+..............KSSK......
+..........KKKKKSSK......
+........KKRRRRRSSK......
+......KKRRRRRRRRRK......
+....KKRRRRRRHRRRRRKK....
+..KKRRRRRRRRHRRRRRRRKK..
+.KRRRRRRRRRRRRRRRRRRRRK.
+KDDDDDDDDDDDDDDDDDDDDDDK
+.KKKKKKKKKKKKKKKKKKKKKK.
+..KWWWWWWWWWWWWWWWWWWK..
+..KWKKKKWWTTTTWWKKKKWK..
+..KWKYYKWWTTTTWWKYYKWK..
+..KWKYYKWWTTBTWWKYYKWK..
+..KWKKKKWWTTTTWWKKKKWK..
+..KWWWWWWWTTTTWWWWWWWK..
+..KWWWWWWWTTTTWWWWWWWK..
+..KSSSSSSSTTTTSSSSSSSK..
+..KKKKKKKKKKKKKKKKKKKK..
+........................
+........................
+........................
+........................
+........................
+`;
 
-function paintWindingLanes(
-  ctx: CanvasRenderingContext2D,
-  texW: number,
-  texH: number,
-  pal: CircuitPalette,
-  isNight: boolean,
-): void {
-  const pxPerUnit = texH / MODE7_PLANE_D;
-  const xStart = -HALF_SPAN_X - 4;
-  const xEnd = HALF_SPAN_X + 4;
+// 5: Year-End Stone Castle Turret (with crimson flag!)
+const PROP_CASTLE_TURRET = `
+...........KRRRRKK......
+...........KRRRRRK......
+...........KRRRRKK......
+...........K............
+....KKK..KKKKK..KKK.....
+....KHK..KHHHK..KHK.....
+....KHK..KHHHK..KHK.....
+....KHHKKKHHHKKKHHK.....
+....KHHHHHHHHHHHHHK.....
+....KSSSSSSSSSSSSSK.....
+.....KSSSDDDDDSSSK......
+.....KSSSKKKKKSSSK......
+.....KSSSKYYYKSSSK......
+.....KSSSKYYYKSSSK......
+.....KSSSKKKKKSSSK......
+.....KSSSDDDDDSSSK......
+....KSSSSSDDDSSSSSK.....
+....KSSSSSSSSSSSSSK.....
+....KDDDDDDDDDDDDDK.....
+...KKKKKKKKKKKKKKKKK....
+........................
+........................
+........................
+........................
+`;
 
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
+/** Builds a crisp 6x1 (144x24) 16-bit seasonal overworld prop sprite sheet (NearestFilter). */
+export function createOverworldPropsAtlasTexture(isNight: boolean): THREE.CanvasTexture {
+  const cell = 24;
+  const canvas = document.createElement("canvas");
+  canvas.width = cell * 6;
+  canvas.height = cell;
+  const ctx = canvas.getContext("2d");
 
-  for (const stage of TRUNK_DISPLAY_ORDER) {
-    const zBase = STAGE_Z[stage];
-    const lineCol = isNight ? STAGE_LINES[stage].colorNight : STAGE_LINES[stage].colorDay;
-    const roadHalfW = stage === "shipped" ? 2.45 : 1.7;
+  if (ctx) {
+    ctx.imageSmoothingEnabled = false;
+    const ink = isNight ? "#0a0e18" : "#1a2233";
 
-    // 1. Sleek slim road ribbon (nearly half as thick as before!)
-    traceCurvePath(ctx, zBase, xStart, xEnd, texW, texH);
-    ctx.strokeStyle = pal.tarmacByStage[stage];
-    ctx.lineWidth = roadHalfW * 2 * pxPerUnit;
-    ctx.stroke();
-
-    // 2. Refined thin Micro Machines rim edges (delicate dashed kerbs, not clunky blocks)
-    for (const side of [-1, 1]) {
-      traceCurvePath(ctx, zBase + side * roadHalfW, xStart, xEnd, texW, texH);
-      ctx.strokeStyle = pal.curbLight;
-      ctx.lineWidth = 3.2;
-      ctx.setLineDash([]);
-      ctx.stroke();
-
-      traceCurvePath(ctx, zBase + side * roadHalfW, xStart, xEnd, texW, texH);
-      ctx.strokeStyle = lineCol;
-      ctx.lineWidth = 3.2;
-      ctx.setLineDash([14, 14]);
-      ctx.stroke();
-    }
-
-    // 3. Whisper-thin centerline marking
-    traceCurvePath(ctx, zBase, xStart, xEnd, texW, texH);
-    ctx.strokeStyle = stage === "origin_trial" || stage === "approved" ? lineCol : pal.dash;
-    ctx.lineWidth = stage === "origin_trial" ? 2.2 : 1.8;
-    ctx.globalAlpha = stage === "origin_trial" || stage === "approved" ? 0.35 : 0.75;
-    ctx.setLineDash(stage === "origin_trial" ? [8, 18] : [14, 22]);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.setLineDash([]);
-  }
-
-  // Subtle dashed Chrome Dino running line along the foreground Shipped curve
-  ctx.beginPath();
-  for (let i = 0; i <= 160; i++) {
-    const wx = xStart + ((xEnd - xStart) * i) / 160;
-    const tx = worldToTexX(wx, texW);
-    const ty = worldToTexY(dinoTrackZ(wx) + 0.55, texH);
-    if (i === 0) ctx.moveTo(tx, ty);
-    else ctx.lineTo(tx, ty);
-  }
-  ctx.strokeStyle = pal.dinoLine;
-  ctx.lineWidth = 2.2;
-  ctx.setLineDash([10, 8]);
-  ctx.stroke();
-  ctx.setLineDash([]);
-}
-
-function paintWindingMilestones(
-  ctx: CanvasRenderingContext2D,
-  layout: TransitWorldLayout,
-  texW: number,
-  texH: number,
-  pal: CircuitPalette,
-  isNight: boolean,
-): void {
-  const pxPerUnit = texH / MODE7_PLANE_D;
-  let expressMarked = false;
-
-  for (let i = 0; i < layout.stations.length; i++) {
-    const st = layout.stations[i];
-    const isExpressStart = !expressMarked && st.milestone.cadenceDays <= 16 && i > 0;
-    if (isExpressStart) expressMarked = true;
-
-    // Understated subtle vertical milestone line across the winding lanes (NO giant checkered wall!)
-    const sx = worldToTexX(st.x, texW);
-    const yTop = worldToTexY(laneWorldZ(STAGE_Z.incubating - 3.6, st.x), texH);
-    const yBot = worldToTexY(dinoTrackZ(st.x) + 1.2, texH);
-
-    ctx.strokeStyle = isExpressStart ? pal.expressTick : pal.subtleTick;
-    ctx.lineWidth = isExpressStart ? 2.4 : 1.6;
-    ctx.setLineDash(isExpressStart ? [7, 5] : []);
-    ctx.beginPath();
-    ctx.moveTo(sx, yTop);
-    ctx.lineTo(sx, yBot);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Crisp 2x2 brick landing pad along the Shipped curve
-    const padW = 3.6 * pxPerUnit;
-    const padH = 3.4 * pxPerUnit;
-    const sy = worldToTexY(st.z, texH);
-    fillRoundedRect(
+    // 0: Winter pine
+    stampPixelGrid(
       ctx,
-      sx - padW * 0.5,
-      sy - padH * 0.5,
-      padW,
-      padH,
-      5,
-      isNight ? "#163524" : "#c7f2d4",
-      isNight ? "#34d399" : "#15803d",
-      2.2,
+      PROP_WINTER_PINE,
+      isNight
+        ? { K: ink, W: "#9cb8d9", S: "#6c8db5", G: "#2a5256", D: "#1a383e", T: "#5c4234", B: "#3c2a22" }
+        : { K: ink, W: "#f4f9ff", S: "#c4daee", G: "#2e7359", D: "#1d5240", T: "#7a5136", B: "#523420" },
+      0,
+      2,
+    );
+    // 1: Spring blossom oak
+    stampPixelGrid(
+      ctx,
+      PROP_SPRING_OAK,
+      isNight
+        ? { K: ink, H: "#458867", G: "#2e684f", D: "#1e4738", P: "#d88cb4", T: "#6b4a33", B: "#462f20" }
+        : { K: ink, H: "#80cc5e", G: "#4ea346", D: "#2f7833", P: "#f9a8d4", T: "#8c5b37", B: "#5c3920" },
+      cell,
+      2,
+    );
+    // 2: Summer desert cactus
+    stampPixelGrid(
+      ctx,
+      PROP_SUMMER_CACTUS,
+      isNight
+        ? { K: ink, H: "#4b9c6e", G: "#327551", D: "#205238", Y: "#fbbf24" }
+        : { K: ink, H: "#6cc268", G: "#3f9648", D: "#266b33", Y: "#facc15" },
+      cell * 2,
+      2,
+    );
+    // 3: Autumn fiery maple
+    stampPixelGrid(
+      ctx,
+      PROP_AUTUMN_MAPLE,
+      isNight
+        ? { K: ink, H: "#d98842", G: "#b55233", D: "#7c2d25", P: "#f2be54", T: "#5c3c2b", B: "#3a2419" }
+        : { K: ink, H: "#f59e0b", G: "#dc5a28", D: "#9f2a1d", P: "#fde047", T: "#7a4c2d", B: "#51301b" },
+      cell * 3,
+      2,
+    );
+    // 4: Hyrule cottage (windows glow warm gold at night!)
+    stampPixelGrid(
+      ctx,
+      PROP_COTTAGE,
+      isNight
+        ? {
+            K: ink,
+            R: "#8c3535",
+            H: "#b54a4a",
+            D: "#5c2020",
+            W: "#666b7d",
+            S: "#494d5c",
+            T: "#5c3c24",
+            B: "#3b2415",
+            Y: "#fde047",
+          }
+        : {
+            K: ink,
+            R: "#c94238",
+            H: "#ef6b5b",
+            D: "#8f2720",
+            W: "#f3ebd8",
+            S: "#c4bba6",
+            T: "#8a5632",
+            B: "#5c371e",
+            Y: "#93c5fd",
+          },
+      cell * 4,
+      3,
+    );
+    // 5: Castle turret
+    stampPixelGrid(
+      ctx,
+      PROP_CASTLE_TURRET,
+      isNight
+        ? { K: ink, H: "#68748f", S: "#4c566e", D: "#32394c", R: "#ef4444", Y: "#fde047" }
+        : { K: ink, H: "#e2e8f0", S: "#cbd5e1", D: "#94a3b8", R: "#dc2626", Y: "#334155" },
+      cell * 5,
+      2,
     );
   }
-}
-
-/** Generates a crisp 3072x1536 high-DPI winding Micro Machines circuit floor texture. */
-export function createMode7GroundTexture(
-  layout: TransitWorldLayout,
-  isNight: boolean,
-  maxAnisotropy = 8,
-): THREE.CanvasTexture {
-  const texW = 3072;
-  const texH = 1536;
-  const canvas = document.createElement("canvas");
-  canvas.width = texW;
-  canvas.height = texH;
-  const ctx = canvas.getContext("2d");
-
-  if (ctx) {
-    const pal = getCircuitPalette(isNight);
-    ctx.fillStyle = pal.bg;
-    ctx.fillRect(0, 0, texW, texH);
-
-    // Subtle fine drafting/tabletop grid (clean, non-clumsy)
-    ctx.strokeStyle = pal.grid;
-    ctx.lineWidth = 1.5;
-    const step = 48;
-    ctx.beginPath();
-    for (let x = 0; x <= texW; x += step) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, texH);
-    }
-    for (let y = 0; y <= texH; y += step) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(texW, y);
-    }
-    ctx.stroke();
-
-    paintWindingLanes(ctx, texW, texH, pal, isNight);
-    paintWindingMilestones(ctx, layout, texW, texH, pal, isNight);
-  }
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.anisotropy = Math.min(8, maxAnisotropy);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-/** Crisp Super Mario / Micro Machines horizon sky backdrop (soft daytime bands; pinpoint stars & moon at night). */
+/* ==================== 16x16 16-BIT GOLDEN SELECTION CURSOR ARROW (NearestFilter) ==================== */
+
+const CURSOR_ARROW_GRID = `
+.....KKKKKK.....
+....KYYYYYYK....
+....KYFFFFYK....
+....KYYYYYYK....
+....KYYYYYYK....
+.KKKKYYYYYYKKKK.
+KYYYYYYYYYYYYYYK
+.KYFFFFYYYYYYDK.
+..KYYYYYYYYYDK..
+...KYYYYYYYDK...
+....KYYYYYDK....
+.....KYYYDK.....
+......KYDK......
+.......KK.......
+................
+................
+`;
+
+export function createSpotlightCursorTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 16;
+  canvas.height = 16;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.imageSmoothingEnabled = false;
+    stampPixelGrid(ctx, CURSOR_ARROW_GRID, { K: "#0f172a", Y: "#facc15", F: "#fef9c3", D: "#ca8a04" }, 0, 1);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/* ==================== AUTHENTIC 16-BIT STEPPED SNES HORIZON SKY & PIXEL CLOUDS ==================== */
+
+interface HorizonPeak {
+  cx: number;
+  baseY: number;
+  halfW: number;
+  h: number;
+  light: string;
+  shade: string;
+  cap?: string;
+  capShade?: string;
+  mesa?: boolean;
+}
+
+function drawPixelMountain(ctx: CanvasRenderingContext2D, p: HorizonPeak, ink: string): void {
+  const topY = p.baseY - p.h;
+  const flatHalf = p.mesa ? Math.floor(p.halfW * 0.42) : 1;
+  const capRows = p.cap ? Math.floor(p.h * 0.34) : 0;
+
+  for (let row = 0; row <= p.h; row++) {
+    const frac = row / Math.max(1, p.h);
+    const hw = Math.max(flatHalf, Math.round(flatHalf + (p.halfW - flatHalf) * frac));
+    const y = topY + row;
+    const xL = p.cx - hw;
+    const xR = p.cx + hw;
+    // Slight ridge line splitting sunlit left face from shaded right face
+    const ridgeX = p.cx + Math.round(Math.sin(frac * 5.2) * 2 - hw * 0.12);
+
+    const isCap = Boolean(p.cap && row < capRows + ((xL + row * 3) & 3) - 1);
+    const colL = isCap && p.cap ? p.cap : p.light;
+    const colR = isCap && p.capShade ? p.capShade : p.shade;
+
+    if (row === 0) {
+      ctx.fillStyle = ink;
+      ctx.fillRect(xL, y, xR - xL + 1, 1);
+      continue;
+    }
+    ctx.fillStyle = colL;
+    ctx.fillRect(xL + 1, y, Math.max(0, ridgeX - xL), 1);
+    ctx.fillStyle = colR;
+    ctx.fillRect(Math.max(xL + 1, ridgeX), y, Math.max(0, xR - Math.max(xL + 1, ridgeX)), 1);
+    // 1-px crisp SNES pixel silhouette outline on left & right slopes
+    ctx.fillStyle = ink;
+    ctx.fillRect(xL, y, 1, 1);
+    ctx.fillRect(xR, y, 1, 1);
+  }
+}
+
+/** Stepped 16-bit SNES sky bands + authentic pixel-art seasonal Mode 7 horizon mountain range (NearestFilter). */
 export function createSnesSkyTexture(isNight: boolean): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 1024;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 128;
   const ctx = canvas.getContext("2d");
 
   if (ctx) {
-    const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-    if (isNight) {
-      grad.addColorStop(0, "#12151d");
-      grad.addColorStop(0.65, "#191d28");
-      grad.addColorStop(1, "#212634");
-    } else {
-      grad.addColorStop(0, "#d2e7f7");
-      grad.addColorStop(0.6, "#e8f2fa");
-      grad.addColorStop(1, "#f4f0e6");
+    ctx.imageSmoothingEnabled = false;
+    const bands = isNight
+      ? ["#0d111c", "#111626", "#161d31", "#1c253d", "#232e4a", "#2b3856"]
+      : ["#7fb8e8", "#94c6ee", "#abd4f4", "#c4e2f8", "#dceef9", "#eef5f2"];
+    const bandH = Math.ceil(canvas.height / bands.length);
+    for (let i = 0; i < bands.length; i++) {
+      ctx.fillStyle = bands[i];
+      ctx.fillRect(0, i * bandH, canvas.width, bandH);
+      if (i > 0) {
+        ctx.fillStyle = bands[i - 1];
+        for (let x = 0; x < canvas.width; x += 2) {
+          ctx.fillRect(x, i * bandH, 1, 1);
+          ctx.fillRect(x + 1, i * bandH + 1, 1, 1);
+        }
+      }
     }
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     if (isNight) {
-      ctx.fillStyle = "rgba(226, 232, 240, 0.85)";
-      for (let i = 0; i < 80; i++) {
-        const sx = (i * 137 + 29) % 1004;
-        const sy = (i * 53 + 18) % 150;
-        const r = i % 7 === 0 ? 1.8 : 1.1;
-        ctx.beginPath();
-        ctx.arc(sx, sy, r, 0, Math.PI * 2);
-        ctx.fill();
+      ctx.fillStyle = "#e2e8f0";
+      for (let i = 0; i < 65; i++) {
+        const sx = (i * 73 + 17) % 500;
+        const sy = (i * 29 + 7) % 68;
+        const sz = i % 9 === 0 ? 2 : 1;
+        ctx.fillRect(sx, sy, sz, sz);
       }
-      ctx.fillStyle = "#f8fafc";
-      ctx.beginPath();
-      ctx.arc(845, 52, 12, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#141822";
-      ctx.beginPath();
-      ctx.arc(851, 49, 10, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = "#fef08a";
+      ctx.fillRect(420, 14, 12, 12);
+      ctx.fillRect(422, 12, 8, 16);
+      ctx.fillRect(418, 16, 16, 8);
+      ctx.fillStyle = bands[0];
+      ctx.fillRect(425, 14, 10, 10);
+      ctx.fillRect(427, 12, 6, 12);
+    }
+
+    // Authentic 16-bit SNES seasonal Mode 7 horizon mountain panorama!
+    const ink = isNight ? "#0d1220" : "#3a4c63";
+    const baseY = 127;
+    const peaks: readonly HorizonPeak[] = isNight
+      ? [
+          { cx: 52, baseY, halfW: 54, h: 42, light: "#3b4c6e", shade: "#27344f", cap: "#7e9ac2", capShade: "#526a8f" },
+          { cx: 118, baseY, halfW: 48, h: 36, light: "#354961", shade: "#233347", cap: "#6f8db5", capShade: "#4a6180" },
+          { cx: 192, baseY, halfW: 60, h: 34, light: "#2c4c45", shade: "#1d3531" },
+          { cx: 266, baseY, halfW: 52, h: 30, light: "#4a3d4c", shade: "#332938", mesa: true },
+          { cx: 342, baseY, halfW: 58, h: 38, light: "#543642", shade: "#39232d" },
+          { cx: 416, baseY, halfW: 50, h: 34, light: "#453954", shade: "#2e263b" },
+          { cx: 472, baseY, halfW: 54, h: 44, light: "#3c4e70", shade: "#283552", cap: "#84a0c9", capShade: "#577096" },
+        ]
+      : [
+          { cx: 52, baseY, halfW: 54, h: 42, light: "#9eb8cf", shade: "#7590ab", cap: "#f8fbff", capShade: "#d4e3f2" },
+          { cx: 118, baseY, halfW: 48, h: 36, light: "#8eb0c7", shade: "#6889a3", cap: "#f0f7ff", capShade: "#c8dced" },
+          { cx: 192, baseY, halfW: 60, h: 34, light: "#7cb565", shade: "#589146" },
+          { cx: 266, baseY, halfW: 52, h: 30, light: "#deb972", shade: "#b88e4b", mesa: true },
+          { cx: 342, baseY, halfW: 58, h: 38, light: "#cf8b53", shade: "#a36336" },
+          { cx: 416, baseY, halfW: 50, h: 34, light: "#bf885a", shade: "#94643f" },
+          { cx: 472, baseY, halfW: 54, h: 44, light: "#9cb6ce", shade: "#728da8", cap: "#f8fbff", capShade: "#d4e3f2" },
+        ];
+
+    for (const pk of peaks) {
+      drawPixelMountain(ctx, pk, ink);
     }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-/** Crisp Super Mario-style puffy cloud sprite texture. */
+const PIXEL_CLOUD_GRID = `
+..........KKKKKK................
+........KKWWWWWWKK..............
+.......KWWWWWWWWWWK...KKKK......
+......KWWWWWWWWWWWWKKKWWWWKK....
+....KKWWWWWWWWWWWWWWWWWWWWWWK...
+..KKWWWWWWWWWWWWWWWWWWWWWWWWWK..
+.KWWWWWWWWWWWWWWWWWWWWWWWWWWWWK.
+KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWK
+KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWK
+KSSWWWWWWWWWWWWWWWWWWWWWWWWWWSSK
+.KSSSSWWWWWWWWWWWWWWWWWWWWSSSSK.
+..KKSSSSSSSSSSSSSSSSSSSSSSSSKK..
+....KKKKKKKKKKKKKKKKKKKKKKKK....
+`;
+
+/** Authentic 32x16 16-bit SNES pixel-art cloud sprite (NearestFilter). */
 export function createPixelCloudTexture(isNight: boolean): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 128;
-  canvas.height = 48;
+  canvas.width = 32;
+  canvas.height = 16;
   const ctx = canvas.getContext("2d");
   if (ctx) {
-    ctx.fillStyle = isNight ? "#2a2f3d" : "#ffffff";
-    ctx.strokeStyle = isNight ? "#3a4154" : "#cbd5e1";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(38, 30, 14, Math.PI * 0.5, Math.PI * 1.5);
-    ctx.arc(54, 20, 16, Math.PI, Math.PI * 1.9);
-    ctx.arc(78, 22, 14, Math.PI * 1.1, Math.PI * 1.95);
-    ctx.arc(92, 30, 13, Math.PI * 1.5, Math.PI * 0.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    ctx.imageSmoothingEnabled = false;
+    stampPixelGrid(
+      ctx,
+      PIXEL_CLOUD_GRID,
+      isNight ? { K: "#121724", W: "#333d54", S: "#242b3d" } : { K: "#5b7694", W: "#ffffff", S: "#dbeafe" },
+      0,
+      2,
+    );
   }
   const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }

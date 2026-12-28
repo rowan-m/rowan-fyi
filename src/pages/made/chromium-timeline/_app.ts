@@ -287,16 +287,18 @@ function stepFrame(state: CoordinatorState, dt: number): void {
     return;
   }
 
-  if (state.playing && dt > 0) {
-    const daysPerSec = (state.slice.endDay - state.slice.startDay) / DURATION_SEC;
-    state.playheadDay += dt * daysPerSec * SPEEDS[state.speedIdx];
-    const maxPlayDay = state.slice.endDay + DINO_LAG_DAYS;
-    if (state.playheadDay >= maxPlayDay) {
-      state.playheadDay = maxPlayDay;
-      state.playing = false;
-      updateHudIfDayChanged(state, true);
-    } else {
-      updateHudIfDayChanged(state, false);
+  if (state.playing) {
+    if (dt > 0) {
+      const daysPerSec = (state.slice.endDay - state.slice.startDay) / DURATION_SEC;
+      state.playheadDay += dt * daysPerSec * SPEEDS[state.speedIdx];
+      const maxPlayDay = state.slice.endDay + DINO_LAG_DAYS;
+      if (state.playheadDay >= maxPlayDay) {
+        state.playheadDay = maxPlayDay;
+        state.playing = false;
+        updateHudIfDayChanged(state, true);
+      } else {
+        updateHudIfDayChanged(state, false);
+      }
     }
     state.scene.updatePlayhead(state.playheadDay, state.elapsedSec, state.playing);
   }

@@ -16,8 +16,10 @@ import {
   buildTransitWorldLayout,
   computeLaneJitter,
   computePaceExp,
-  dayToWorldX,
+  coursePoint,
+  dayToU,
   evaluateTrainWorldPos,
+  getSeasonBlendAtMs,
 } from "./_transit-layout";
 import type { CompactCorePayload, CompactEventsPayload } from "./_types";
 import { validateFeatureId } from "./feature.json";
@@ -158,10 +160,18 @@ describe("chromium-timeline SNES Mode 7 lifecycle model", () => {
     expect(jumpingPos.airborne).toBe(true);
     expect(jumpingPos.y).toBeGreaterThan(2.0);
 
-    // Absorbed cleanly into the M153 bar-chart tower after ship surge finishes (day 1000)
+    // Absorbed cleanly into the curved M153 stacked brick pile after ship surge finishes (day 1000)
     const dockedPos = evaluateTrainWorldPos(packed101, 1000, slice.startDay, slice.endDay);
     expect(dockedPos.docked).toBe(true);
-    expect(Math.abs(dockedPos.x - dayToWorldX(981, slice.startDay, slice.endDay))).toBeLessThan(0.5);
+    const m153Pt = coursePoint(dayToU(981, slice.startDay, slice.endDay), STAGE_Z.shipped);
+    expect(Math.hypot(dockedPos.x - m153Pt.x, dockedPos.z - m153Pt.z)).toBeLessThan(0.5);
+
+    // Calendar seasonal biome mapping reflects actual release months
+    expect(getSeasonBlendAtMs(parseMs("2026-01-15")).primary).toBe("winter");
+    expect(getSeasonBlendAtMs(parseMs("2026-04-15")).primary).toBe("spring");
+    expect(getSeasonBlendAtMs(parseMs("2026-07-15")).primary).toBe("summer");
+    expect(getSeasonBlendAtMs(parseMs("2026-10-15")).primary).toBe("autumn");
+    expect(getSeasonBlendAtMs(parseMs("2026-12-15")).primary).toBe("winter");
 
     // Real 53-bit ChromeStatus IDs hash to distinct lanes and paces
     const sampleIds = [5162859838046208, 5149982495473664, 5172185950027776, 5113519903342592, 5094270291673088];

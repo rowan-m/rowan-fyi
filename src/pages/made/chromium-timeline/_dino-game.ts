@@ -1,11 +1,10 @@
 /**
  * Hidden Chrome Dino Bar-Chart Jumper Mini-Game!
  * Triggered unobtrusively by clicking the Dino sprite or pressing ArrowUp / W.
- * The player leaps the Chrome Dino over every real 2026 Chromium release bar (M144..M159),
- * feeling the actual release-height rhythm and the 2x speed-up when hitting M153's 2-week cadence!
+ * The player leaps the Chrome Dino over every real 2026 Chromium release stack along the winding Shipped curve!
  */
 
-import { dayToWorldX, type MilestoneStation } from "./_transit-layout";
+import { dayToU, dinoTrackPoint, type MilestoneStation } from "./_transit-layout";
 
 export interface DinoObstacle {
   mstone: number;
@@ -82,7 +81,6 @@ export class DinoBarGame {
     this.clearedSet.clear();
     this.coyoteTimer = 0.1;
     this.jumpBufferTimer = 0;
-    // Start cleanly from the beginning of the year if near the end, otherwise right before current day
     return currentDay > startDay + 300 ? startDay : Math.max(startDay, currentDay - 6);
   }
 
@@ -148,19 +146,21 @@ export class DinoBarGame {
       this.vy = 0;
     }
 
-    // Distance score ticks cleanly as you run
     this.score += dt * 18;
-    const dinoX = dayToWorldX(nextDay, startDay, endDay);
+    const dinoPt = dinoTrackPoint(dayToU(nextDay, startDay, endDay));
     let clearedMstone: number | null = null;
     let didBonk = false;
 
     for (const st of stations) {
       if (st.shippedFeatures.length === 0) continue;
-      // Forgiving SNES arcade hitbox (slightly narrower & shorter than visual column so near-misses feel awesome!)
+      // Tangent-projected along-track distance works identically around every 45-degree bend!
+      const dx = dinoPt.x - st.x;
+      const dz = dinoPt.z - st.z;
+      const along = dx * st.tx + dz * st.tz;
       const hitHalfW = Math.max(1.1, st.pileWidth * 0.36);
       const hitH = Math.max(1.4, st.pileHeight * 0.84);
 
-      if (Math.abs(dinoX - st.x) < hitHalfW + 1.0 && this.dinoY < hitH) {
+      if (Math.abs(along) < hitHalfW + 1.0 && this.dinoY < hitH) {
         this.gameOver = true;
         didBonk = true;
         this.hitStation = {
@@ -173,7 +173,7 @@ export class DinoBarGame {
         break;
       }
 
-      if (dinoX > st.x + hitHalfW + 1.4 && !this.clearedSet.has(st.milestone.mstone)) {
+      if (along > hitHalfW + 1.4 && !this.clearedSet.has(st.milestone.mstone)) {
         this.clearedSet.add(st.milestone.mstone);
         this.score += 100;
         clearedMstone = st.milestone.mstone;
@@ -190,10 +190,11 @@ export class DinoBarGame {
   }
 
   snapshot(playheadDay: number, startDay: number, endDay: number, clearedMstone: number | null): DinoGameSnapshot {
+    const dinoPt = dinoTrackPoint(dayToU(playheadDay, startDay, endDay));
     return {
       active: this.active,
       gameOver: this.gameOver,
-      dinoX: dayToWorldX(playheadDay, startDay, endDay),
+      dinoX: dinoPt.x,
       dinoY: this.dinoY,
       ducking: this.ducking,
       score: Math.floor(this.score),

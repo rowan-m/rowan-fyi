@@ -1,26 +1,36 @@
 /**
- * GPU-offloaded Micro Machines + Super Mario InstancedMesh shaders for Chromium Transit:
- *  1. Permanent curved past trails for active features (1 draw call, zero future trails)
- *  2. Crisp 64x64 Micro Machines billboard vehicles following the winding S-curve (1 draw call)
- *  3. Soft ground shadows along the winding S-curve (1 draw call)
- *  4. Parabolic dotted stage-jump arcs for live transitions (1 draw call)
- *  5. Individual 3D stacked feature bricks cascading onto each Milestone pile (1 draw call)
- *  6. Crisp 32x32 activity popups (LGTM, blink-dev, GitHub, Gates — 1 draw call)
- *  7. Exact official Chromium T-Rex billboard + shadow trailing along the winding Shipped track
+ * GPU-offloaded 16-bit SNES / Mega Drive InstancedMesh shaders for Chromium Timeline:
+ *  1. 16-bit pixel-stitched curved past trails for active features (1 draw call, zero future clutter)
+ *  2. Crisp 24x24 pixel-art Micro Machines billboard vehicles following the 2D overworld curve (1 draw call)
+ *  3. Soft ground shadows along the winding 2D curve (1 draw call)
+ *  4. Parabolic pixel-bead stage-jump arcs for live transitions (1 draw call)
+ *  5. 16-bit cel-shaded stacked individual feature bricks cascading onto each Milestone pile (1 draw call)
+ *  6. Crisp 16x16 pixel-art activity popups (LGTM, blink-dev, GitHub, Gates — 1 draw call)
+ *  7. 16-bit seasonal overworld props (trees, cacti, cottages, castle turrets — 1 draw call)
+ *  8. Sleek continuous 16-bit pixel-outlined single-feature spotlight ribbon (replaces clunky 3D boxes!)
+ *  9. Exact official Chromium T-Rex billboard + shadow trailing along the winding Shipped curve
  */
 
 import * as THREE from "three";
 import { STAGE_LINES, STAGE_ORDER } from "./_data";
+import type { OverworldPropSpec } from "./_overworld-map";
 import {
   BRICK_D,
   BRICK_H,
   BRICK_W,
+  CURVE_AMP1,
+  CURVE_AMP2,
+  CURVE_FREQ1,
+  CURVE_FREQ2,
+  CURVE_PHASE1,
+  CURVE_PHASE2,
+  CURVE_Z_BIAS,
   HALF_SPAN_X,
   LANE_SPREAD_Z,
   STAGE_Z_ARRAY,
   SWITCH_DAYS,
-  WORLD_SPAN_X,
   evaluateTrainWorldPos,
+  type SpotlightPathPoint,
   type TransitWorldLayout,
 } from "./_transit-layout";
 import type { EventType } from "./_types";
@@ -39,27 +49,48 @@ export function buildStageColorUniforms(isNight: boolean): THREE.Color[] {
 
 const SHARED_CURVE_AND_EVAL_GLSL = /* glsl */ `
   const float HALF_SPAN = ${HALF_SPAN_X.toFixed(1)};
-  const float FULL_SPAN = ${WORLD_SPAN_X.toFixed(1)};
   const float SWITCH_D = ${SWITCH_DAYS.toFixed(2)};
   const float LANE_Z = ${LANE_SPREAD_Z.toFixed(2)};
+  const float PI = 3.14159265;
 
-  float trackCurveZ(float wx) {
-    float u = wx / HALF_SPAN;
-    return sin(u * 3.14159265 * 1.1) * 7.8 + cos(u * 3.14159265 * 0.55) * 2.2 - 1.2;
-  }
-
-  float stageToZ(int idx) {
-    if (idx == 0) return ${STAGE_Z_ARRAY[0].toFixed(1)};
-    if (idx == 1) return ${STAGE_Z_ARRAY[1].toFixed(1)};
-    if (idx == 2) return ${STAGE_Z_ARRAY[2].toFixed(1)};
-    if (idx == 3) return ${STAGE_Z_ARRAY[3].toFixed(1)};
-    if (idx == 4) return ${STAGE_Z_ARRAY[4].toFixed(1)};
-    return ${STAGE_Z_ARRAY[5].toFixed(1)};
-  }
-
-  float dayToX(float d) {
+  float dayToU(float d) {
     float span = max(1.0, uEndDay - uStartDay);
-    return -HALF_SPAN + ((d - uStartDay) / span) * FULL_SPAN;
+    return -1.0 + ((d - uStartDay) / span) * 2.0;
+  }
+
+  // Exact analytical Frenet frame matching courseFrame(u) in _transit-layout.ts!
+  struct CourseFrame {
+    vec2 center;
+    vec2 tangent;
+    vec2 normal;
+  };
+
+  CourseFrame evalCourseFrame(float u) {
+    float a1 = u * PI * ${CURVE_FREQ1.toFixed(4)} + ${CURVE_PHASE1.toFixed(4)};
+    float a2 = u * PI * ${CURVE_FREQ2.toFixed(4)} + ${CURVE_PHASE2.toFixed(4)};
+    float cx = u * HALF_SPAN;
+    float cz = sin(a1) * ${CURVE_AMP1.toFixed(3)} + cos(a2) * ${CURVE_AMP2.toFixed(3)} + (${CURVE_Z_BIAS.toFixed(3)});
+
+    float dx = HALF_SPAN;
+    float dz = cos(a1) * ${(CURVE_AMP1 * Math.PI * CURVE_FREQ1).toFixed(5)}
+             - sin(a2) * ${(CURVE_AMP2 * Math.PI * CURVE_FREQ2).toFixed(5)};
+    vec2 t = normalize(vec2(dx, dz));
+    vec2 n = vec2(-t.y, t.x);
+
+    CourseFrame fr;
+    fr.center = vec2(cx, cz);
+    fr.tangent = t;
+    fr.normal = n;
+    return fr;
+  }
+
+  float stageToOff(int idx) {
+    if (idx == 0) return ${STAGE_Z_ARRAY[0].toFixed(2)};
+    if (idx == 1) return ${STAGE_Z_ARRAY[1].toFixed(2)};
+    if (idx == 2) return ${STAGE_Z_ARRAY[2].toFixed(2)};
+    if (idx == 3) return ${STAGE_Z_ARRAY[3].toFixed(2)};
+    if (idx == 4) return ${STAGE_Z_ARRAY[4].toFixed(2)};
+    return ${STAGE_Z_ARRAY[5].toFixed(2)};
   }
 
   struct FeatureEval {
@@ -99,7 +130,6 @@ const SHARED_CURVE_AND_EVAL_GLSL = /* glsl */ `
 
     float shipDay = aTime45ShipLane.z;
     if (shipDay > -1e8 && evalDay >= shipDay) {
-      // Handed off cleanly to the 3D Stacked Feature Bricks mesh!
       return res;
     }
 
@@ -115,29 +145,29 @@ const SHARED_CURVE_AND_EVAL_GLSL = /* glsl */ `
     float eased = 0.38 * segFrac + 0.62 * pow(segFrac, aFeatMeta.y);
     float xDay = mix(segStart, segEnd, eased);
 
-    float arcSwayX = stageChanged ? sin(switchFrac * 3.14159265) * laneJitter * 1.6 : 0.0;
-    float wx = dayToX(xDay) + arcSwayX;
-    float curveZ = trackCurveZ(wx);
+    CourseFrame fr = evalCourseFrame(dayToU(xDay));
+    float fromOff = stageToOff(prevStage) + laneJitter * LANE_Z;
+    float toOff = stageToOff(curStage) + laneJitter * LANE_Z;
+    float laneOff = mix(fromOff, toOff, switchFrac);
+    float arcSway = stageChanged ? sin(switchFrac * PI) * laneJitter * 1.4 : 0.0;
 
-    float fromZ = stageToZ(prevStage) + laneJitter * LANE_Z;
-    float toZ = stageToZ(curStage) + laneJitter * LANE_Z;
-    float wz = mix(fromZ, toZ, switchFrac) + curveZ;
-    float laneSpan = abs(toZ - fromZ);
-    float arcH = stageChanged ? min(9.5, 4.0 + laneSpan * 0.16) : 0.0;
-    float wy = 0.48 + sin(switchFrac * 3.14159265) * arcH;
+    vec2 xz = fr.center + fr.normal * laneOff + fr.tangent * arcSway;
+    float laneSpan = abs(toOff - fromOff);
+    float arcH = stageChanged ? min(9.0, 3.6 + laneSpan * 0.2) : 0.0;
+    float wy = 0.48 + sin(switchFrac * PI) * arcH;
 
     if (stageChanged && switchAge >= SWITCH_D && switchAge < SWITCH_D + 3.5) {
       float bFrac = (switchAge - SWITCH_D) / 3.5;
-      float b = sin(bFrac * 3.14159265) * (1.0 - bFrac);
-      res.squashX = 1.0 + b * 0.25;
-      res.squashY = 1.0 - b * 0.2;
+      float b = sin(bFrac * PI) * (1.0 - bFrac);
+      res.squashX = 1.0 + b * 0.22;
+      res.squashY = 1.0 - b * 0.18;
     }
 
     res.visible = true;
-    res.pos = vec3(wx, wy, wz);
+    res.pos = vec3(xz.x, wy, xz.y);
     res.stageIdx = switchFrac > 0.35 ? curStage : prevStage;
-    res.airborneFrac = stageChanged ? sin(switchFrac * 3.14159265) : 0.0;
-    res.tiltRad = stageChanged && switchFrac < 0.99 ? (0.5 - switchFrac) * 0.38 : 0.0;
+    res.airborneFrac = stageChanged ? sin(switchFrac * PI) : 0.0;
+    res.tiltRad = stageChanged && switchFrac < 0.99 ? (0.5 - switchFrac) * 0.34 : 0.0;
     return res;
   }
 `;
@@ -182,13 +212,14 @@ function attachFeatureAttributes(geom: THREE.BufferGeometry, layout: TransitWorl
   geom.setAttribute("aFeatMeta", new THREE.InstancedBufferAttribute(aFeatMeta, 2));
 }
 
-/* ==================== 1. PERMANENT CURVED PAST TRAILS FOR ACTIVE FEATURES (1 DRAW CALL) ==================== */
+/* ==================== 1. 16-BIT PIXEL-STITCHED ACTIVE FEATURE TRAILS (1 DRAW CALL) ==================== */
 
 export interface GpuActiveTrailsHandle {
   mesh: THREE.InstancedMesh;
   uniforms: {
     uPlayheadDay: { value: number };
     uStageColors: { value: THREE.Color[] };
+    uBorderColor: { value: THREE.Color };
     uSelectedIdx: { value: number };
     uDimOthers: { value: number };
   };
@@ -199,7 +230,7 @@ const ACTIVE_TRAILS_VERT = /* glsl */ `
   attribute vec3 aP1;
   attribute vec3 aP2;
   attribute vec4 aSegTiming; // x=day1, y=day2, z=shipDay, w=isTransition
-  attribute vec2 aSegMeta;   // x=stageIdx, y=featureIdx
+  attribute vec4 aSegMeta;   // x=stageIdx, y=featureIdx, z=dist1, w=dist2
 
   uniform float uPlayheadDay;
   uniform vec3 uStageColors[6];
@@ -208,6 +239,9 @@ const ACTIVE_TRAILS_VERT = /* glsl */ `
 
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vAcross;
+  varying float vDist;
+  varying float vIsTrans;
 
   vec3 stageColor(int idx) {
     if (idx == 0) return uStageColors[0];
@@ -224,26 +258,30 @@ const ACTIVE_TRAILS_VERT = /* glsl */ `
     float shipDay = aSegTiming.z;
     bool isSelected = abs(aSegMeta.y - uSelectedIdx) < 0.25;
 
-    // Never draw future trail segments
-    if (uPlayheadDay < day1) {
+    // Selected feature uses the dedicated sleek spotlight ribbon (never double-draw!)
+    if (isSelected || uPlayheadDay < day1) {
       vAlpha = 0.0;
       vColor = vec3(0.0);
+      vAcross = 0.0;
+      vDist = 0.0;
+      vIsTrans = 0.0;
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       return;
     }
 
-    // Active (unshipped) features keep their full past journey visible!
-    // Shipped features retire smoothly over 32 days so the board stays focused on active work.
     float shipFade = 1.0;
-    if (shipDay > -1e8 && !isSelected) {
+    if (shipDay > -1e8) {
       float postShip = uPlayheadDay - (shipDay + 8.0);
-      if (postShip > 32.0) {
+      if (postShip > 30.0) {
         vAlpha = 0.0;
         vColor = vec3(0.0);
+        vAcross = 0.0;
+        vDist = 0.0;
+        vIsTrans = 0.0;
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
       }
-      shipFade = 1.0 - smoothstep(0.0, 32.0, postShip);
+      shipFade = 1.0 - smoothstep(0.0, 30.0, postShip);
     }
 
     float growFrac = clamp((uPlayheadDay - day1) / max(0.01, day2 - day1), 0.0, 1.0);
@@ -253,27 +291,60 @@ const ACTIVE_TRAILS_VERT = /* glsl */ `
     if (len < 0.02) {
       vAlpha = 0.0;
       vColor = vec3(0.0);
+      vAcross = 0.0;
+      vDist = 0.0;
+      vIsTrans = 0.0;
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       return;
     }
 
     bool isTrans = aSegTiming.w > 0.5;
-    // Delicate refined Micro Machines thread: slightly crisper on stage-to-stage crossovers without overpowering vehicles
-    float width = (isTrans ? 0.26 : 0.14) * (isSelected ? 2.1 : 1.0);
+    float width = isTrans ? 0.36 : 0.22;
     vec2 perp = vec2(-diff.z, diff.x) / len;
 
-    // PlaneGeometry(1, 1) has position.x in [-0.5, 0.5] along segment and position.y in [-0.5, 0.5] across width
     float along = position.x + 0.5;
     vec3 center = mix(aP1, p2, along);
     vec3 worldPos = center + vec3(perp.x * position.y * width, 0.0, perp.y * position.y * width);
 
     int stIdx = int(aSegMeta.x + 0.5);
     vColor = stageColor(stIdx);
-    float baseAlpha = isSelected ? 0.96 : (isTrans ? 0.56 : 0.24);
-    if (uDimOthers > 0.5 && !isSelected) baseAlpha *= 0.2;
+    float baseAlpha = isTrans ? 0.72 : 0.36;
+    if (uDimOthers > 0.5) baseAlpha *= 0.16;
     vAlpha = baseAlpha * shipFade;
+    vAcross = position.y * 2.0; // [-1, 1] across ribbon width
+    vDist = mix(aSegMeta.z, mix(aSegMeta.z, aSegMeta.w, growFrac), along);
+    vIsTrans = isTrans ? 1.0 : 0.0;
 
     gl_Position = projectionMatrix * modelViewMatrix * vec4(worldPos, 1.0);
+  }
+`;
+
+const ACTIVE_TRAILS_FRAG = /* glsl */ `
+  uniform vec3 uBorderColor;
+
+  varying vec3 vColor;
+  varying float vAlpha;
+  varying float vAcross;
+  varying float vDist;
+  varying float vIsTrans;
+
+  void main() {
+    if (vAlpha <= 0.015) discard;
+
+    // Authentic 16-bit SNES / Mega Drive pixel-stitched trail:
+    // Crisp dark edge outline + stepped pixel dashes so lines feel retro 16-bit, never glossy vector!
+    float stitch = mod(floor(vDist * 1.45), 3.0);
+    if (vIsTrans < 0.5 && stitch > 1.5) discard;
+
+    float edge = abs(vAcross);
+    bool isBorder = edge > 0.58;
+    // Slight 16-bit two-tone pixel shimmer along crossovers
+    float boost = (vIsTrans > 0.5 && stitch < 0.5) ? 1.18 : 1.0;
+    vec3 col = isBorder ? uBorderColor : min(vec3(1.0), vColor * boost);
+    float a = isBorder ? vAlpha * 0.72 : vAlpha;
+
+    gl_FragColor = vec4(col, a);
+    #include <colorspace_fragment>
   }
 `;
 
@@ -296,7 +367,7 @@ export function createGpuActiveTrailsMesh(layout: TransitWorldLayout, isNight: b
   const aP1 = new Float32Array(count * 3);
   const aP2 = new Float32Array(count * 3);
   const aSegTiming = new Float32Array(count * 4);
-  const aSegMeta = new Float32Array(count * 2);
+  const aSegMeta = new Float32Array(count * 4);
 
   for (let i = 0; i < n; i++) {
     const s = layout.trailSegments[i];
@@ -315,26 +386,29 @@ export function createGpuActiveTrailsMesh(layout: TransitWorldLayout, isNight: b
     aSegTiming[i4 + 2] = s.shipDay;
     aSegTiming[i4 + 3] = s.isTransition ? 1 : 0;
 
-    aSegMeta[i * 2] = s.stageIdx;
-    aSegMeta[i * 2 + 1] = s.featureIndex;
+    aSegMeta[i4] = s.stageIdx;
+    aSegMeta[i4 + 1] = s.featureIndex;
+    aSegMeta[i4 + 2] = s.dist1;
+    aSegMeta[i4 + 3] = s.dist2;
   }
   if (!n) aSegTiming[0] = 1e9;
 
   geom.setAttribute("aP1", new THREE.InstancedBufferAttribute(aP1, 3));
   geom.setAttribute("aP2", new THREE.InstancedBufferAttribute(aP2, 3));
   geom.setAttribute("aSegTiming", new THREE.InstancedBufferAttribute(aSegTiming, 4));
-  geom.setAttribute("aSegMeta", new THREE.InstancedBufferAttribute(aSegMeta, 2));
+  geom.setAttribute("aSegMeta", new THREE.InstancedBufferAttribute(aSegMeta, 4));
 
   const uniforms = {
     uPlayheadDay: { value: layout.startDay },
     uStageColors: { value: buildStageColorUniforms(isNight) },
+    uBorderColor: { value: new THREE.Color(isNight ? 0x0b0f1a : 0x1e293b) },
     uSelectedIdx: { value: -1 },
     uDimOthers: { value: 0 },
   };
 
   const mat = new THREE.ShaderMaterial({
     vertexShader: ACTIVE_TRAILS_VERT,
-    fragmentShader: FLAT_COLOR_FRAG,
+    fragmentShader: ACTIVE_TRAILS_FRAG,
     uniforms,
     transparent: true,
     depthWrite: false,
@@ -354,7 +428,7 @@ export function createGpuActiveTrailsMesh(layout: TransitWorldLayout, isNight: b
   };
 }
 
-/* ==================== 2. MICRO MACHINES BILLBOARD VEHICLES (1 DRAW CALL) ==================== */
+/* ==================== 2. 24x24 PIXEL-ART MICRO MACHINES BILLBOARD VEHICLES (1 DRAW CALL) ==================== */
 
 export interface GpuFeaturesHandle {
   mesh: THREE.InstancedMesh;
@@ -403,13 +477,14 @@ const FEATURES_VERT_SHADER = /* glsl */ `
     float spawnScale = smoothstep(0.0, 2.0, uPlayheadDay - aTime0123.x);
     bool isSelected = abs(aFeatMeta.x - uSelectedIdx) < 0.25;
 
-    float baseSz = 2.3 * spawnScale * (1.0 + fe.airborneFrac * 0.24) * (isSelected ? 1.65 : 1.0);
+    // Refined highlight scale (1.26x instead of clumsy bloated 1.65x!)
+    float baseSz = 2.6 * spawnScale * (1.0 + fe.airborneFrac * 0.22) * (isSelected ? 1.26 : 1.0);
     float sx = baseSz * fe.squashX;
     float sy = baseSz * fe.squashY;
 
     float c = cos(fe.tiltRad);
     float s = sin(fe.tiltRad);
-    vec2 local = vec2(position.x * sx, (position.y + 0.45) * sy);
+    vec2 local = vec2(position.x * sx, (position.y + 0.44) * sy);
     vec2 rot = vec2(local.x * c - local.y * s, local.x * s + local.y * c);
 
     vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
@@ -421,8 +496,8 @@ const FEATURES_VERT_SHADER = /* glsl */ `
     float vOff = frame < 0.5 ? 0.5 : 0.0;
     vUv = vec2((col + uv.x) / 6.0, vOff + uv.y * 0.5);
 
-    vFlash = isSelected ? 0.14 : 0.0;
-    vAlpha = (uDimOthers > 0.5 && !isSelected) ? 0.22 : 1.0;
+    vFlash = isSelected ? 0.1 : 0.0;
+    vAlpha = (uDimOthers > 0.5 && !isSelected) ? 0.16 : 1.0;
 
     gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
   }
@@ -437,7 +512,7 @@ const SPRITE_FRAG_SHADER = /* glsl */ `
   void main() {
     if (vAlpha <= 0.01) discard;
     vec4 tex = texture2D(uAtlas, vUv);
-    if (tex.a < 0.35) discard;
+    if (tex.a < 0.45) discard;
     vec3 rgb = mix(tex.rgb, vec3(1.0), vFlash);
     gl_FragColor = vec4(rgb, tex.a * vAlpha);
     #include <colorspace_fragment>
@@ -481,7 +556,7 @@ export function createGpuFeatureSpritesMesh(layout: TransitWorldLayout, atlas: T
   };
 }
 
-/* ==================== 3. WINDING TRACK GROUND SHADOWS (1 DRAW CALL) ==================== */
+/* ==================== 3. WINDING OVERWORLD GROUND SHADOWS (1 DRAW CALL) ==================== */
 
 export interface GpuShadowsHandle {
   mesh: THREE.InstancedMesh;
@@ -524,12 +599,12 @@ const SHADOWS_VERT_SHADER = /* glsl */ `
 
     bool isSelected = abs(aFeatMeta.x - uSelectedIdx) < 0.25;
     float heightFactor = clamp(1.0 - fe.pos.y * 0.045, 0.45, 1.0);
-    float rx = 1.9 * heightFactor * (isSelected ? 1.5 : 1.0);
-    float rz = 1.15 * heightFactor * (isSelected ? 1.5 : 1.0);
+    float rx = 2.0 * heightFactor * (isSelected ? 1.25 : 1.0);
+    float rz = 1.2 * heightFactor * (isSelected ? 1.25 : 1.0);
 
     vec3 worldPos = vec3(fe.pos.x + position.x * rx, 0.08, fe.pos.z + position.y * rz);
     vUv = uv;
-    vAlpha = (uDimOthers > 0.5 && !isSelected) ? 0.07 : (0.3 * heightFactor);
+    vAlpha = (uDimOthers > 0.5 && !isSelected) ? 0.05 : (0.3 * heightFactor);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(worldPos, 1.0);
   }
 `;
@@ -543,8 +618,7 @@ const SHADOW_FRAG_SHADER = /* glsl */ `
     vec2 p = vUv - 0.5;
     float r = dot(p, p);
     if (r > 0.23) discard;
-    float soft = 1.0 - smoothstep(0.14, 0.23, r);
-    gl_FragColor = vec4(0.05, 0.08, 0.14, vAlpha * soft);
+    gl_FragColor = vec4(0.05, 0.08, 0.14, vAlpha);
   }
 `;
 
@@ -599,6 +673,7 @@ const JUMP_ARC_VERT_SHADER = /* glsl */ `
   attribute vec4 aArcFromTo;
   attribute vec4 aArcTiming;
   attribute vec4 aArcMeta;
+  attribute vec2 aArcSway;
 
   uniform float uPlayheadDay;
   uniform vec3 uStageColors[6];
@@ -620,7 +695,7 @@ const JUMP_ARC_VERT_SHADER = /* glsl */ `
   void main() {
     float age = uPlayheadDay - aArcTiming.x;
     float dur = max(1.0, aArcTiming.y);
-    float fadeTail = 10.0;
+    float fadeTail = 9.0;
 
     if (age < 0.0 || age > dur + fadeTail) {
       vAlpha = 0.0;
@@ -647,22 +722,22 @@ const JUMP_ARC_VERT_SHADER = /* glsl */ `
     }
 
     float smoothT = t * t * (3.0 - 2.0 * t);
-    float sway = sin(smoothT * 3.14159265) * aArcMeta.w;
-    float wx = mix(aArcFromTo.x, aArcFromTo.z, t) + sway;
-    float wz = mix(aArcFromTo.y, aArcFromTo.w, smoothT);
-    float wy = 0.55 + sin(smoothT * 3.14159265) * aArcTiming.z;
+    float swaySin = sin(smoothT * 3.14159265);
+    float wx = mix(aArcFromTo.x, aArcFromTo.z, smoothT) + swaySin * aArcSway.x;
+    float wz = mix(aArcFromTo.y, aArcFromTo.w, smoothT) + swaySin * aArcSway.y;
+    float wy = 0.55 + swaySin * aArcTiming.z;
 
     float postAge = max(0.0, age - dur);
     float fadeOut = 1.0 - smoothstep(t * 4.0, fadeTail, postAge);
     float headBoost = smoothstep(max(0.0, flightFrac - 0.35), flightFrac, t);
 
-    float sz = (0.58 + headBoost * 0.36) * (isSelected ? 1.4 : 1.0) * fadeOut;
+    float sz = (0.54 + headBoost * 0.34) * (isSelected ? 1.25 : 1.0) * fadeOut;
     vec3 worldPos = position * sz + vec3(wx, wy, wz);
 
     int fromS = int(aArcMeta.x + 0.5);
     int toS = int(aArcMeta.y + 0.5);
     vColor = mix(stageColor(fromS), stageColor(toS), smoothstep(0.15, 0.85, t));
-    vAlpha = (0.55 + headBoost * 0.38) * fadeOut;
+    vAlpha = (0.58 + headBoost * 0.36) * fadeOut;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(worldPos, 1.0);
   }
 `;
@@ -677,6 +752,7 @@ export function createGpuJumpArcsMesh(layout: TransitWorldLayout, isNight: boole
   const aArcFromTo = new Float32Array(count * 4);
   const aArcTiming = new Float32Array(count * 4);
   const aArcMeta = new Float32Array(count * 4);
+  const aArcSway = new Float32Array(count * 2);
 
   let idx = 0;
   for (const tr of layout.transitions) {
@@ -695,7 +771,10 @@ export function createGpuJumpArcsMesh(layout: TransitWorldLayout, isNight: boole
       aArcMeta[i4] = tr.fromStageIdx;
       aArcMeta[i4 + 1] = tr.toStageIdx;
       aArcMeta[i4 + 2] = tr.featureIndex;
-      aArcMeta[i4 + 3] = tr.swayX;
+      aArcMeta[i4 + 3] = 0;
+
+      aArcSway[idx * 2] = tr.swayX;
+      aArcSway[idx * 2 + 1] = tr.swayZ;
       idx++;
     }
   }
@@ -704,6 +783,7 @@ export function createGpuJumpArcsMesh(layout: TransitWorldLayout, isNight: boole
   geom.setAttribute("aArcFromTo", new THREE.InstancedBufferAttribute(aArcFromTo, 4));
   geom.setAttribute("aArcTiming", new THREE.InstancedBufferAttribute(aArcTiming, 4));
   geom.setAttribute("aArcMeta", new THREE.InstancedBufferAttribute(aArcMeta, 4));
+  geom.setAttribute("aArcSway", new THREE.InstancedBufferAttribute(aArcSway, 2));
 
   const uniforms = {
     uPlayheadDay: { value: layout.startDay },
@@ -733,7 +813,7 @@ export function createGpuJumpArcsMesh(layout: TransitWorldLayout, isNight: boole
   };
 }
 
-/* ==================== 5. STACKED INDIVIDUAL FEATURE BRICKS FORMING MILESTONE PILES (1 DRAW CALL) ==================== */
+/* ==================== 5. 16-BIT CEL-SHADED STACKED INDIVIDUAL FEATURE BRICKS (1 DRAW CALL) ==================== */
 
 export interface GpuFeatureStacksHandle {
   mesh: THREE.InstancedMesh;
@@ -752,7 +832,7 @@ export interface GpuFeatureStacksHandle {
 
 const BRICKS_VERT_SHADER = /* glsl */ `
   attribute vec4 aTargetPosYaw; // x=targetX, y=targetY, z=targetZ, w=yawRad
-  attribute vec4 aFlightSpec;   // x=launchDay, y=landDay, z=stationX, w=fromZ
+  attribute vec4 aFlightSpec;   // x=launchDay, y=landDay, z=fromX, w=fromZ
   attribute vec2 aBrickMeta;    // x=featureIdx, y=tintMix (0..1)
 
   uniform float uPlayheadDay;
@@ -786,14 +866,12 @@ const BRICKS_VERT_SHADER = /* glsl */ `
     float rawT = forced ? 1.0 : clamp((uPlayheadDay - launchDay) / dur, 0.0, 1.0);
     float t = rawT * rawT * (3.0 - 2.0 * rawT);
 
-    // Arc gracefully from Approved track onto its exact layer slot on top of the growing Milestone pile!
     vec3 startPos = vec3(aFlightSpec.z, 0.9, aFlightSpec.w);
     vec3 endPos = aTargetPosYaw.xyz;
     vec3 pos = mix(startPos, endPos, t);
-    float arcPeak = max(4.8, endPos.y + 3.2);
+    float arcPeak = max(4.6, endPos.y + 3.0);
     pos.y += sin(t * 3.14159265) * arcPeak;
 
-    // Tactile brick-landing squash bounce right on touchdown!
     float postLand = forced ? 99.0 : (uPlayheadDay - landDay);
     float sx = ${BRICK_W.toFixed(2)};
     float sy = ${BRICK_H.toFixed(2)};
@@ -807,12 +885,11 @@ const BRICKS_VERT_SHADER = /* glsl */ `
 
     bool isSelected = abs(aBrickMeta.x - uSelectedIdx) < 0.25;
     if (isSelected) {
-      sx *= 1.18;
-      sy *= 1.18;
-      sz *= 1.18;
+      sx *= 1.12;
+      sy *= 1.12;
+      sz *= 1.12;
     }
 
-    // Subtle organic stacked-pile yaw + slight spin while airborne
     float yaw = aTargetPosYaw.w + (1.0 - t) * 0.85;
     float cy = cos(yaw);
     float sya = sin(yaw);
@@ -830,7 +907,7 @@ const BRICKS_VERT_SHADER = /* glsl */ `
       vAlpha = 1.0;
     } else if (uDimOthers > 0.5) {
       vColor = baseCol;
-      vAlpha = 0.28;
+      vAlpha = 0.24;
     } else {
       vColor = baseCol;
       vAlpha = 1.0;
@@ -852,14 +929,15 @@ const BRICKS_FRAG_SHADER = /* glsl */ `
     vec3 n = normalize(vNormal);
     vec3 lightDir = normalize(vec3(-0.35, 0.88, 0.48));
     float diff = dot(n, lightDir) * 0.5 + 0.5;
-    float shade = mix(0.72, 1.14, smoothstep(0.15, 0.9, diff));
+    // Quantized 3-step 16-bit SNES cel shading + crisp top-left pixel bevel highlight!
+    float shade = diff > 0.72 ? 1.15 : (diff > 0.42 ? 0.94 : 0.72);
 
-    // Crisp individual brick bevel seam so every landed feature block reads clearly inside the pile!
-    float bx = step(0.08, vUv.x) * step(vUv.x, 0.92);
-    float by = step(0.11, vUv.y) * step(vUv.y, 0.89);
+    float bx = step(0.09, vUv.x) * step(vUv.x, 0.91);
+    float by = step(0.12, vUv.y) * step(vUv.y, 0.88);
     float inner = bx * by;
+    float hiRim = (step(0.09, vUv.x) * step(vUv.x, 0.22) + step(0.76, vUv.y) * step(vUv.y, 0.88)) * inner;
 
-    vec3 face = vColor * shade;
+    vec3 face = vColor * shade + vec3(0.08) * clamp(hiRim, 0.0, 1.0);
     vec3 finalCol = mix(uBorderColor, face, inner);
     gl_FragColor = vec4(finalCol, vAlpha);
     #include <colorspace_fragment>
@@ -885,7 +963,7 @@ export function createGpuFeatureStacksMesh(layout: TransitWorldLayout, isNight: 
 
     aFlightSpec[i4] = b.launchDay;
     aFlightSpec[i4 + 1] = b.landDay;
-    aFlightSpec[i4 + 2] = b.stationX;
+    aFlightSpec[i4 + 2] = b.fromX;
     aFlightSpec[i4 + 3] = b.fromZ;
 
     aBrickMeta[i * 2] = b.featureIndex;
@@ -903,7 +981,7 @@ export function createGpuFeatureStacksMesh(layout: TransitWorldLayout, isNight: 
     uBrickColorA: { value: new THREE.Color(isNight ? 0x22c55e : 0x15803d) },
     uBrickColorB: { value: new THREE.Color(isNight ? 0x34d399 : 0x22c55e) },
     uHighlightColor: { value: new THREE.Color(0xfacc15) },
-    uBorderColor: { value: new THREE.Color(isNight ? 0x0f172a : 0x14532d) },
+    uBorderColor: { value: new THREE.Color(isNight ? 0x0b0f1a : 0x14532d) },
     uSelectedIdx: { value: -1 },
     uDimOthers: { value: 0 },
   };
@@ -928,7 +1006,7 @@ export function createGpuFeatureStacksMesh(layout: TransitWorldLayout, isNight: 
   };
 }
 
-/* ==================== 6. CRISP 32x32 ACTIVITY POPUPS (1 DRAW CALL) ==================== */
+/* ==================== 6. 16x16 PIXEL-ART ACTIVITY POPUPS (1 DRAW CALL) ==================== */
 
 export interface GpuPopupsHandle {
   mesh: THREE.InstancedMesh;
@@ -981,7 +1059,7 @@ const POPUPS_VERT_SHADER = /* glsl */ `
     float driftX = sin(seed * 19.7) * frac * 1.2;
     float driftZ = cos(seed * 13.3) * frac * 1.0;
 
-    float sz = (isLgtm ? 1.85 : 1.35) * (1.0 - frac * 0.35) * (isSelected ? 1.45 : 1.0);
+    float sz = (isLgtm ? 1.9 : 1.4) * (1.0 - frac * 0.35) * (isSelected ? 1.3 : 1.0);
     vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
     vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
     vec3 center = aOrigin + vec3(driftX, hopY, driftZ);
@@ -1051,7 +1129,273 @@ export function createGpuPopupsMesh(layout: TransitWorldLayout, atlas: THREE.Tex
   };
 }
 
-/* ==================== 7. EXACT OFFICIAL CHROMIUM DINO BILLBOARD + SHADOW ==================== */
+/* ==================== 7. 16-BIT SEASONAL OVERWORLD PROPS BILLBOARD INSTANCED MESH (1 DRAW CALL) ==================== */
+
+export interface GpuOverworldPropsHandle {
+  group: THREE.Group;
+  uniforms: {
+    uAtlas: { value: THREE.Texture };
+  };
+  dispose: () => void;
+}
+
+const PROPS_VERT_SHADER = /* glsl */ `
+  attribute vec4 aPropSpec; // x=wx, y=wz, z=kind (0..5), w=scale
+
+  varying vec2 vUv;
+  varying float vAlpha;
+  varying float vFlash;
+
+  void main() {
+    float sz = aPropSpec.w;
+    vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+    vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+    vec3 anchor = vec3(aPropSpec.x, 0.06, aPropSpec.y);
+    vec3 worldPos = anchor + camRight * (position.x * sz) + camUp * ((position.y + 0.45) * sz);
+
+    vUv = vec2((aPropSpec.z + uv.x) / 6.0, uv.y);
+    vAlpha = 1.0;
+    vFlash = 0.0;
+    gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+  }
+`;
+
+const PROPS_SHADOW_VERT_SHADER = /* glsl */ `
+  attribute vec4 aPropSpec; // x=wx, y=wz, z=kind, w=scale
+
+  varying vec2 vUv;
+  varying float vAlpha;
+
+  void main() {
+    float rx = aPropSpec.w * 0.65;
+    float rz = aPropSpec.w * 0.36;
+    vec3 worldPos = vec3(aPropSpec.x + position.x * rx, 0.05, aPropSpec.y + 0.3 + position.y * rz);
+    vUv = uv;
+    vAlpha = 0.24;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(worldPos, 1.0);
+  }
+`;
+
+export function createGpuOverworldPropsMesh(
+  props: readonly OverworldPropSpec[],
+  atlas: THREE.Texture,
+): GpuOverworldPropsHandle {
+  const count = Math.max(1, props.length);
+  const specData = new Float32Array(count * 4);
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    const i4 = i * 4;
+    specData[i4] = p.x;
+    specData[i4 + 1] = p.z;
+    specData[i4 + 2] = p.kind;
+    specData[i4 + 3] = p.scale;
+  }
+
+  const propAttr = new THREE.InstancedBufferAttribute(specData, 4);
+
+  const geom = new THREE.PlaneGeometry(1, 1);
+  geom.setAttribute("aPropSpec", propAttr);
+  const uniforms = { uAtlas: { value: atlas } };
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: PROPS_VERT_SHADER,
+    fragmentShader: SPRITE_FRAG_SHADER,
+    uniforms,
+    transparent: true,
+    depthTest: true,
+    depthWrite: true,
+  });
+  const propMesh = new THREE.InstancedMesh(geom, mat, count);
+  propMesh.frustumCulled = false;
+  propMesh.renderOrder = 3;
+
+  const shGeom = new THREE.PlaneGeometry(1, 1);
+  shGeom.setAttribute("aPropSpec", propAttr);
+  const shMat = new THREE.ShaderMaterial({
+    vertexShader: PROPS_SHADOW_VERT_SHADER,
+    fragmentShader: SHADOW_FRAG_SHADER,
+    transparent: true,
+    depthWrite: false,
+  });
+  const shMesh = new THREE.InstancedMesh(shGeom, shMat, count);
+  shMesh.frustumCulled = false;
+  shMesh.renderOrder = 1;
+
+  const group = new THREE.Group();
+  group.add(shMesh, propMesh);
+  return {
+    group,
+    uniforms,
+    dispose() {
+      geom.dispose();
+      mat.dispose();
+      shGeom.dispose();
+      shMat.dispose();
+    },
+  };
+}
+
+/* ==================== 8. SLEEK CONTINUOUS 16-BIT SINGLE-FEATURE SPOTLIGHT RIBBON ==================== */
+
+export interface GpuSpotlightRibbonHandle {
+  mesh: THREE.Mesh;
+  uniforms: {
+    uPlayheadDay: { value: number };
+    uTime: { value: number };
+    uBorderColor: { value: THREE.Color };
+  };
+  dispose: () => void;
+}
+
+const SPOTLIGHT_RIBBON_VERT = /* glsl */ `
+  attribute vec3 aColor;
+  attribute vec3 aRibbonMeta; // x=across (-1..1), y=dist, z=day
+
+  varying vec3 vColor;
+  varying float vAcross;
+  varying float vDist;
+  varying float vDay;
+
+  void main() {
+    vColor = aColor;
+    vAcross = aRibbonMeta.x;
+    vDist = aRibbonMeta.y;
+    vDay = aRibbonMeta.z;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const SPOTLIGHT_RIBBON_FRAG = /* glsl */ `
+  uniform float uPlayheadDay;
+  uniform float uTime;
+  uniform vec3 uBorderColor;
+
+  varying vec3 vColor;
+  varying float vAcross;
+  varying float vDist;
+  varying float vDay;
+
+  void main() {
+    bool isFuture = vDay > uPlayheadDay + 0.5;
+    float edge = abs(vAcross);
+
+    if (isFuture) {
+      // Delicate 16-bit dotted preview for the upcoming portion of the selected feature!
+      float dotPat = mod(floor(vDist * 1.15), 2.0);
+      if (dotPat > 0.5 || edge > 0.72) discard;
+      vec3 col = edge > 0.45 ? uBorderColor : vColor;
+      gl_FragColor = vec4(col, 0.52);
+      #include <colorspace_fragment>
+      return;
+    }
+
+    // Crisp 16-bit SNES glowing journey ribbon:
+    // 1-px dark pixel outline + vivid stage color + gentle marching bright center pulse!
+    if (edge > 0.7) {
+      gl_FragColor = vec4(uBorderColor, 0.96);
+      #include <colorspace_fragment>
+      return;
+    }
+
+    float pulse = mod(floor(vDist * 1.2 - uTime * 3.4), 4.0);
+    bool isCoreGlint = edge < 0.28 && pulse < 1.0;
+    vec3 col = isCoreGlint ? mix(vColor, vec3(1.0, 0.98, 0.85), 0.78) : vColor;
+    gl_FragColor = vec4(col, 0.98);
+    #include <colorspace_fragment>
+  }
+`;
+
+/** Builds a sleek, continuous flat pixel-outlined ribbon following the feature's EXACT curved journey. */
+export function createGpuSpotlightRibbon(
+  points: readonly SpotlightPathPoint[],
+  isNight: boolean,
+  playheadDay: number,
+): GpuSpotlightRibbonHandle | null {
+  if (points.length < 2) return null;
+
+  const halfW = 0.34;
+  const n = points.length;
+  const positions = new Float32Array(n * 2 * 3);
+  const colors = new Float32Array(n * 2 * 3);
+  const metas = new Float32Array(n * 2 * 3);
+  const indices: number[] = [];
+  const tmpCol = new THREE.Color();
+
+  for (let i = 0; i < n; i++) {
+    const prev = points[Math.max(0, i - 1)];
+    const cur = points[i];
+    const next = points[Math.min(n - 1, i + 1)];
+
+    let dx = next.x - prev.x;
+    let dz = next.z - prev.z;
+    const len = Math.hypot(dx, dz) || 1;
+    dx /= len;
+    dz /= len;
+    const px = -dz * halfW;
+    const pz = dx * halfW;
+
+    tmpCol.setHex(isNight ? STAGE_LINES[cur.stage].hexNight : STAGE_LINES[cur.stage].hexDay);
+
+    for (let side = 0; side < 2; side++) {
+      const sign = side === 0 ? -1 : 1;
+      const vIdx = (i * 2 + side) * 3;
+      positions[vIdx] = cur.x + px * sign;
+      positions[vIdx + 1] = cur.y;
+      positions[vIdx + 2] = cur.z + pz * sign;
+
+      colors[vIdx] = tmpCol.r;
+      colors[vIdx + 1] = tmpCol.g;
+      colors[vIdx + 2] = tmpCol.b;
+
+      metas[vIdx] = sign;
+      metas[vIdx + 1] = cur.dist;
+      metas[vIdx + 2] = cur.day;
+    }
+
+    if (i < n - 1) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geom.setAttribute("aColor", new THREE.BufferAttribute(colors, 3));
+  geom.setAttribute("aRibbonMeta", new THREE.BufferAttribute(metas, 3));
+  geom.setIndex(indices);
+
+  const uniforms = {
+    uPlayheadDay: { value: playheadDay },
+    uTime: { value: 0 },
+    uBorderColor: { value: new THREE.Color(isNight ? 0x0b0f1a : 0x161d2e) },
+  };
+
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: SPOTLIGHT_RIBBON_VERT,
+    fragmentShader: SPOTLIGHT_RIBBON_FRAG,
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 7;
+
+  return {
+    mesh,
+    uniforms,
+    dispose() {
+      geom.dispose();
+      mat.dispose();
+    },
+  };
+}
+
+/* ==================== 9. EXACT OFFICIAL CHROMIUM DINO BILLBOARD + SHADOW ==================== */
 
 export interface GpuDinoBillboardHandle {
   group: THREE.Group;
@@ -1075,7 +1419,6 @@ const DINO_BILLBOARD_VERT = /* glsl */ `
   varying vec2 vUv;
 
   void main() {
-    // Exact 120:96 (1.25:1) cell aspect ratio matching official Chromium 200-offline-sprite.png T-Rex!
     float w = 6.25;
     float h = 5.0;
     vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
@@ -1099,7 +1442,6 @@ const DINO_BILLBOARD_FRAG = /* glsl */ `
     if (tex.a < 0.4) discard;
     vec3 rgb = tex.rgb;
     if (uNightMode > 0.5) {
-      // Official chrome://dino night-cycle inversion: #535353 body -> crisp light silver, white eye -> dark cutout
       rgb = tex.r < 0.5 ? vec3(0.84, 0.86, 0.90) : vec3(0.03, 0.04, 0.06);
     }
     gl_FragColor = vec4(rgb, tex.a);
