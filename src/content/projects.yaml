@@ -47,6 +47,14 @@
   pubDate: 2022-08-20
   image: ../pages/made/bouncy-dvd-logo/preview.png
 
+- slug: chromium-timeline
+  title: Chromium Timeline (Prototypes)
+  description: >-
+    Interactive prototypes visualising Chromium feature development across 2026
+    from ChromeStatus, ChromiumDash, WebStatus.dev, GitHub, and blink-dev.
+  pubDate: 2026-12-28
+  listed: false
+
 - slug: color-date-picker
   title: Color date picker
   description: >-
