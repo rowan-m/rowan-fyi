@@ -575,8 +575,9 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
       expect(shareSpy).toHaveBeenCalledTimes(1);
       const sharedArg = shareSpy.mock.calls[0][0] as { title: string; text: string; url?: string };
       expect(sharedArg.url).toBeUndefined();
-      expect(sharedArg.text).toContain("open");
+      expect(sharedArg.text).toContain("retro racer");
       expect(sharedArg.text).toContain("https://rowan.fyi/made/chromium-timeline/");
+      expect(sharedArg.text.endsWith("\n")).toBe(true);
       expect(sharedArg.text).not.toContain("view=flat");
 
       // Without navigator.share, clipboard fallback copies BOTH share text and clean URL
@@ -584,7 +585,7 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
       await triggerShareLink(fakeBtn);
       expect(writeTextSpy).toHaveBeenCalledTimes(1);
       const copied = writeTextSpy.mock.calls[0][0] as string;
-      expect(copied).toContain("open");
+      expect(copied).toContain("retro racer");
       expect(copied).toContain("https://rowan.fyi/made/chromium-timeline/");
       expect(copied).not.toContain("view=flat");
     } finally {

@@ -1045,26 +1045,152 @@ function playNoteSequence(
   osc.stop(now + endOffset + 0.02);
 }
 
+interface EngineVoiceNodes {
+  oscMain: OscillatorNode;
+  oscSub: OscillatorNode;
+  filter: BiquadFilterNode;
+  gain: GainNode;
+  subGain: GainNode;
+}
+
+const GEAR_BASE_HZ = [72, 94, 122] as const;
+const GEAR_FILTER_HZ = [300, 420, 580] as const;
+
 export class RetroSfx {
   private ctx: AudioContext | null = null;
+  private engine: EngineVoiceNodes | null = null;
+  private engineRunning = false;
+  private engineShiftDip = 0;
   private lastLaneMs = 0;
   muted = false;
 
   suspend(): void {
+    this.stopEngine();
     if (this.ctx && this.ctx.state === "running") {
       void this.ctx.suspend().catch(() => {});
     }
   }
 
   close(): void {
+    this.disposeEngine();
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;
     }
   }
 
+  private ensureEngine(ctx: AudioContext): EngineVoiceNodes {
+    if (this.engine) return this.engine;
+    const oscMain = ctx.createOscillator();
+    const oscSub = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const subGain = ctx.createGain();
+    const gain = ctx.createGain();
+
+    oscMain.type = "sawtooth";
+    oscSub.type = "triangle";
+    oscMain.frequency.value = GEAR_BASE_HZ[1];
+    oscSub.frequency.value = GEAR_BASE_HZ[1] * 0.5;
+
+    filter.type = "lowpass";
+    filter.frequency.value = GEAR_FILTER_HZ[1];
+    filter.Q.value = 2.2;
+
+    subGain.gain.value = 0.55;
+    gain.gain.value = 0.0001;
+
+    oscMain.connect(filter);
+    oscSub.connect(subGain);
+    subGain.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+
+    oscMain.start();
+    oscSub.start();
+
+    this.engine = { oscMain, oscSub, filter, gain, subGain };
+    return this.engine;
+  }
+
+  private disposeEngine(): void {
+    if (!this.engine) return;
+    try {
+      this.engine.oscMain.stop();
+      this.engine.oscSub.stop();
+      this.engine.oscMain.disconnect();
+      this.engine.oscSub.disconnect();
+      this.engine.filter.disconnect();
+      this.engine.gain.disconnect();
+    } catch {
+      // Ignore already-stopped nodes
+    }
+    this.engine = null;
+    this.engineRunning = false;
+  }
+
+  /** Smoothly modulates the retro multi-car engine hum while the race is playing. */
+  updateEngine(
+    active: boolean,
+    dt: number,
+    elapsedSec: number,
+    gearIdx: number,
+    packIntensity: number,
+    isExpressEra: boolean,
+  ): void {
+    if (!active || this.muted || typeof window === "undefined") {
+      this.stopEngine();
+      return;
+    }
+    try {
+      this.ctx ??= new AudioContext();
+      const ctx = this.ctx;
+      if (ctx.state === "suspended") {
+        void ctx.resume().catch(() => {});
+        return;
+      }
+      const eng = this.ensureEngine(ctx);
+      this.engineRunning = true;
+      this.engineShiftDip = Math.max(0, this.engineShiftDip - dt * 3.8);
+
+      const g = Math.max(0, Math.min(2, gearIdx));
+      const baseHz = GEAR_BASE_HZ[g];
+      const baseCut = GEAR_FILTER_HZ[g];
+      const expressBoost = isExpressEra ? 1.12 : 1.0;
+
+      // Multi-sine rev variation (corner lift-off, straightaway acceleration, subtle pack flutter)
+      const revCycle = Math.sin(elapsedSec * 1.15) * 0.11 + Math.sin(elapsedSec * 2.7 + 0.8) * 0.055;
+      const flutter = Math.sin(elapsedSec * 13.5) * 0.018;
+      const activityLift = Math.max(0, Math.min(1, packIntensity)) * 0.14;
+      const shiftFactor = 1 - this.engineShiftDip * 0.24;
+
+      const mainHz = baseHz * expressBoost * (1 + revCycle + activityLift + flutter) * shiftFactor;
+      const subHz = mainHz * (0.495 + Math.sin(elapsedSec * 1.9) * 0.012);
+      const cutHz = baseCut * expressBoost * (1 + revCycle * 1.2 + activityLift * 1.1) * shiftFactor;
+      const targetVol = (0.022 + Math.max(0, Math.min(1, packIntensity)) * 0.011) * (1 - this.engineShiftDip * 0.35);
+
+      const now = ctx.currentTime;
+      eng.oscMain.frequency.setTargetAtTime(Math.max(42, mainHz), now, 0.06);
+      eng.oscSub.frequency.setTargetAtTime(Math.max(24, subHz), now, 0.06);
+      eng.filter.frequency.setTargetAtTime(Math.max(160, cutHz), now, 0.07);
+      eng.gain.gain.setTargetAtTime(targetVol, now, 0.08);
+    } catch {
+      // Ignore WebAudio restrictions in headless/muted environments
+    }
+  }
+
+  stopEngine(): void {
+    if (!this.engineRunning || !this.engine || !this.ctx) return;
+    this.engineRunning = false;
+    try {
+      this.engine.gain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
+    } catch {
+      // Ignore closed context
+    }
+  }
+
   play(kind: RetroSfxKind): void {
     if (this.muted || typeof window === "undefined") return;
+    if (kind === "gear") this.engineShiftDip = 1.0;
     if (kind === "lane") {
       const nowMs = performance.now();
       if (nowMs - this.lastLaneMs < 900) return;

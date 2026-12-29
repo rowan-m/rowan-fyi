@@ -68,7 +68,7 @@ describe("Chromium 2026 social sharing card, favicons, and metadata", () => {
     expect(ogAlt).toContain("Chromium 2026");
 
     expect(extractMetaContent(html, "name", "twitter:card")).toBe("summary_large_image");
-    expect(extractMetaContent(html, "name", "twitter:title")).toBe("Chromium 2026 — A Year of Open Development");
+    expect(extractMetaContent(html, "name", "twitter:title")).toBe("Chromium 2026 — Year in Review");
     expect(twitterImage).toBe(ogImage);
     expect(twitterAlt).toBe(ogAlt);
     expect(extractMetaContent(html, "name", "color-scheme")).toBe("light");

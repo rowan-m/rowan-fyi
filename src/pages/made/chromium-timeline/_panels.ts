@@ -134,7 +134,7 @@ function copyTextWithFlash(
 }
 
 const DEFAULT_SHARE_TEXT =
-  "Chromium is built in the open. Watch a year of Chrome's public development process race from prototype to launch.";
+  "Chromium development happens in the open, so I turned a year of ChromeStatus, blink-dev, and GitHub data into a little retro racer. Every vehicle is a feature heading for its shipping milestone.";
 
 /** Builds a clean share URL (`/made/chromium-timeline/`), preserving date params only when customised. */
 export function buildCleanShareUrl(
@@ -166,8 +166,9 @@ export async function triggerShareLink(
   const url = custom?.url ?? `${window.location.origin}${window.location.pathname}`;
   const text = custom?.text ?? DEFAULT_SHARE_TEXT;
   const combined = `${text}\n${url}`;
-  // Pass text + URL together inside `text` so native share sheets (including Android/macOS Copy) keep the text!
-  const payload = { title: custom?.title ?? "Chromium 2026", text: combined };
+  // Trailing newline prevents OS share-sheet copy actions that split off a
+  // trailing URL from discarding the rest of the share text!
+  const payload = { title: custom?.title ?? "Chromium 2026", text: `${combined}\n` };
   if (
     typeof navigator.share === "function" &&
     (typeof navigator.canShare !== "function" || navigator.canShare(payload))
@@ -330,16 +331,16 @@ function createAboutDialog(
         ]),
         el("div", { className: "ct-about-body" }, [
           el("p", {}, [
-            "Chromium development all happens in the open, with features working their way through ",
+            "Chromium development all happens in the open and you can track that progress on ",
             safeLink("ChromeStatus", "https://chromestatus.com/"),
             ", ",
             safeLink("blink-dev", "https://groups.google.com/a/chromium.org/g/blink-dev"),
             ", and ",
             safeLink("GitHub", "https://github.com/w3c"),
-            ".",
+            ". Or, you can take all that data and turn it into a little retro racer.",
           ]),
           el("p", {}, [
-            "This turns a year of that public data into a circuit race. Watch features pull onto the grid, shift lanes through trials and approvals, and sprint for their shipping milestone.",
+            "Every vehicle is a feature traveling through its dev milestones to eventually hit its shipping milestone. Watch the whole pack or highlight an individual feature to watch its journey.",
           ]),
           el("ul", { className: "ct-about-list" }, [
             el("li", {}, [
@@ -485,7 +486,7 @@ function createFinishDialog(
     const rangeClause = isDefault
       ? "in 2026"
       : `(${formatNiceDate(parseMs(lastStartIso))} to ${formatNiceDate(parseMs(lastEndIso))})`;
-    const shareText = `${lastShippedCount} features across ${lastReleaseCount} Chrome releases ${rangeClause}. Watch Chromium's open development process race from prototype to launch.`;
+    const shareText = `${lastShippedCount} features across ${lastReleaseCount} Chrome releases ${rangeClause}, turned from open ChromeStatus, blink-dev, and GitHub data into a little retro racer.`;
     void triggerShareLink(shareBtn, announce, { text: shareText, url: getShareUrl() });
   });
   dialog.addEventListener("close", () => {
@@ -1500,7 +1501,7 @@ export function createTransitShell(
       const feat = st.headlineFeature ? `: ${st.headlineFeature.name}` : "";
       crashedText = `crashing into ${st.component} (Chrome M${st.mstone}${feat})`;
     }
-    const text = `🦖 Scored ${lastSnap.score} over ${lapsLabel} in the Chromium 2026 Dino game before ${crashedText}. Built from Chromium's open development data.`;
+    const text = `🦖 Scored ${lastSnap.score} over ${lapsLabel} in the Chromium 2026 Dino bonus game before ${crashedText}.`;
     void triggerShareLink(shareScoreBtn, announce, {
       title: "Chromium 2026 Dino Score",
       text,
@@ -1665,7 +1666,7 @@ export function createTransitShell(
     const copyLinkBtn = el("button", { type: "button", className: CLS_BTN_XS }, ["↗ Share"]);
     copyLinkBtn.addEventListener("click", () => {
       void triggerShareLink(copyLinkBtn, announce, {
-        text: `Follow ${feature.name} through Chromium's open development process in 2026.`,
+        text: `Watch ${feature.name} race through its Chromium dev milestones in this little 2026 retro racer.`,
         url: getCleanShareUrl(feature.id),
       });
     });

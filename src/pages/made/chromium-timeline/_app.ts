@@ -614,6 +614,7 @@ function bindPlaybackAndKeyboard(s: CoordinatorState, signal: AbortSignal): void
         s.shell.announce(`Playback speed set to gear ${s.gearIdx + 1}`);
       } else if (ev.key === "m" || ev.key === "M") {
         s.sfx.muted = !s.sfx.muted;
+        if (s.sfx.muted) s.sfx.stopEngine();
         saveStoredMuted(s.sfx.muted);
         s.shell.setMutedUi(s.sfx.muted);
         s.shell.announce(s.sfx.muted ? "Sound effects muted" : "Sound effects enabled");
@@ -717,6 +718,7 @@ function stepFrame(state: CoordinatorState, dt: number): void {
   }
 
   if (state.game.active) {
+    state.sfx.stopEngine();
     const res = state.game.step(dt, state.playheadDay, state.slice.startDay, state.slice.endDay, state.layout.stations);
     state.playheadDay = res.nextDay;
     if (res.didJump) state.sfx.play("jump");
@@ -773,6 +775,7 @@ function stepFrame(state: CoordinatorState, dt: number): void {
       state.playing = false;
       state.actionCam = false;
       state.viewMode = "flat";
+      state.sfx.stopEngine();
       state.sfx.play("finish");
       state.shell.setActionCamActive(false);
       state.shell.setViewModeUi(true);
@@ -785,7 +788,12 @@ function stepFrame(state: CoordinatorState, dt: number): void {
       return;
     }
     updateHudIfDayChanged(state, false);
+    const activeIntensity = Math.min(1, state.lastLaneWaveCount / Math.max(1, state.slice.features.length * 0.25));
+    const isExpressEra = state.expressStartDay !== null && state.playheadDay >= state.expressStartDay;
+    state.sfx.updateEngine(true, dt, state.elapsedSec, state.gearIdx, activeIntensity, isExpressEra);
     state.scene.updatePlayhead(state.playheadDay, state.elapsedSec, state.playing);
+  } else {
+    state.sfx.stopEngine();
   }
 }
 
@@ -974,6 +982,7 @@ export function initChromiumTransit(): void {
         onRestartTimeline: () => beginRaceStartSequence(state),
         onModalOpenChange: (open) => {
           state.modalOpen = open;
+          if (open) state.sfx.stopEngine();
           syncWakeLock(state);
           if (open) stopLoop();
           else startLoop();
@@ -983,6 +992,7 @@ export function initChromiumTransit(): void {
         onDinoExit: () => exitDinoMiniGame(state),
         onMuteToggle: (muted) => {
           state.sfx.muted = muted;
+          if (muted) state.sfx.stopEngine();
           saveStoredMuted(muted);
         },
       });
