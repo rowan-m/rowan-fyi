@@ -1619,7 +1619,11 @@ export function createTransitShell(
       lastCueRef = cue;
       subtitleBadge.textContent = cue.badge;
       subtitleBadge.className = cue.accent ? `ct-sub-badge ${cue.accent}` : "ct-sub-badge";
-      subtitleText.textContent = cue.text;
+      subtitleText.replaceChildren(
+        ...cue.segments.map((seg) =>
+          seg.isFeature ? el("span", { className: "ct-sub-feat" }, [seg.text]) : document.createTextNode(seg.text),
+        ),
+      );
     }
     syncSubtitleVisibility();
   };

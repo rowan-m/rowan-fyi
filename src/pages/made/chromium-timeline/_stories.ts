@@ -295,12 +295,72 @@ export function resolveActiveBroadcast(
 
 /* ==================== COMPOSABLE F1 RACE COMMENTARY ENGINE ==================== */
 
+export interface CommentarySegment {
+  text: string;
+  isFeature: boolean;
+}
+
 export interface CommentaryCue {
   id: string;
   triggerDay: number;
   badge: string;
   text: string;
+  segments: readonly CommentarySegment[];
   accent?: "express" | "finish" | "start";
+}
+
+const FEAT_OPEN = "\uE000";
+const FEAT_CLOSE = "\uE001";
+
+function parseMarkedCommentary(marked: string): { text: string; segments: CommentarySegment[] } {
+  const segments: CommentarySegment[] = [];
+  let plain = "";
+  let pos = 0;
+  while (pos < marked.length) {
+    const openIdx = marked.indexOf(FEAT_OPEN, pos);
+    if (openIdx < 0) {
+      const tail = marked.slice(pos).replaceAll("..", ".");
+      if (tail) {
+        segments.push({ text: tail, isFeature: false });
+        plain += tail;
+      }
+      break;
+    }
+    if (openIdx > pos) {
+      const before = marked.slice(pos, openIdx).replaceAll("..", ".");
+      if (before) {
+        segments.push({ text: before, isFeature: false });
+        plain += before;
+      }
+    }
+    const closeIdx = marked.indexOf(FEAT_CLOSE, openIdx + 1);
+    if (closeIdx < 0) {
+      const rest = marked.slice(openIdx + 1);
+      if (rest) {
+        segments.push({ text: rest, isFeature: true });
+        plain += rest;
+      }
+      break;
+    }
+    const featText = marked.slice(openIdx + 1, closeIdx);
+    if (featText) {
+      segments.push({ text: featText, isFeature: true });
+      plain += featText;
+    }
+    pos = closeIdx + 1;
+  }
+  return { text: plain, segments };
+}
+
+function makeCue(
+  id: string,
+  triggerDay: number,
+  badge: string,
+  markedText: string,
+  accent?: CommentaryCue["accent"],
+): CommentaryCue {
+  const { text, segments } = parseMarkedCommentary(markedText);
+  return { id, triggerDay, badge, text, segments, accent };
 }
 
 function pickOne<T>(items: readonly T[], rng: () => number): T {
@@ -352,21 +412,14 @@ function capitalizeFirst(s: string): string {
   return s ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
-const DANGLING_TAIL_WORDS = new Set(["and", "or", "for", "of", "to", "in", "on", "with", "the", "a", "an"]);
-
-function shortFeatureName(name: string, maxLen = 44, stripRemovalPrefix = false): string {
+function cleanFeatureName(name: string, stripRemovalPrefix = false): string {
   let clean = name.replace(/\s+/g, " ").trim();
   if (stripRemovalPrefix) clean = stripRemovalLead(clean);
-  clean = stripTrailingPunct(clean);
-  if (clean.length <= maxLen) return clean;
-  const cut = clean.slice(0, maxLen - 1);
-  const lastSpace = cut.lastIndexOf(" ");
-  let truncated = stripTrailingPunct(lastSpace > 20 ? cut.slice(0, lastSpace) : cut);
-  const tailSpace = truncated.lastIndexOf(" ");
-  if (tailSpace > 12 && DANGLING_TAIL_WORDS.has(truncated.slice(tailSpace + 1).toLowerCase())) {
-    truncated = stripTrailingPunct(truncated.slice(0, tailSpace));
-  }
-  return `${truncated}…`;
+  return stripTrailingPunct(clean);
+}
+
+function markFeature(name: string, stripRemovalPrefix = false): string {
+  return `${FEAT_OPEN}${cleanFeatureName(name, stripRemovalPrefix)}${FEAT_CLOSE}`;
 }
 
 function featureJourneyDays(f: Feature): number | null {
@@ -523,7 +576,7 @@ function buildMilestoneCloser(f1: Feature, mstone: number, count: number, rng: (
 
 function buildSingleSpotlightLine(f1: Feature, mstone: number, count: number, rng: () => number): string {
   const isRemoval = f1.featureType === "deprecation";
-  const name = shortFeatureName(f1.name, 44, isRemoval);
+  const name = markFeature(f1.name, isRemoval);
   const days = featureJourneyDays(f1);
   if (isRemoval) {
     return pickOne(
@@ -568,19 +621,22 @@ function composeStationCommentary(station: MilestoneStation, isExpress: boolean,
   const [f1, f2] = pickDistinctFeatures(station.shippedFeatures, rng);
   const rem1 = f1.featureType === "deprecation";
   const rem2 = f2?.featureType === "deprecation";
-  const n1 = shortFeatureName(f1.name, 44, rem1);
-  const n2 = f2 ? shortFeatureName(f2.name, 44, rem2) : null;
+  const raw1 = cleanFeatureName(f1.name, rem1);
+  const raw2 = f2 ? cleanFeatureName(f2.name, rem2) : null;
+  const n1 = `${FEAT_OPEN}${raw1}${FEAT_CLOSE}`;
+  const n2 = raw2 ? `${FEAT_OPEN}${raw2}${FEAT_CLOSE}` : null;
 
   if (isExpress) {
     const opener = pickOne(EXPRESS_OPENERS, rng)(m);
+    const keepSecond = Boolean(n2 && raw2 && raw1.length + raw2.length <= 92);
     let tail: string;
-    if (n2 && rem1 && rem2) {
+    if (keepSecond && n2 && rem1 && rem2) {
       tail = pickOne(EXPRESS_REMOVAL_TAILS, rng)(n1, n2);
-    } else if (n2 && rem1) {
+    } else if (keepSecond && n2 && rem1) {
       tail = `with ${n2} pushing into stable while ${n1} bows out.`;
-    } else if (n2 && rem2) {
+    } else if (keepSecond && n2 && rem2) {
       tail = `with ${n1} pushing into stable while ${n2} bows out.`;
-    } else if (n2) {
+    } else if (keepSecond && n2) {
       tail = pickOne(EXPRESS_DUO_TAILS, rng)(n1, n2);
     } else if (rem1) {
       tail = `as the hearse rolls in to retire ${n1}.`;
@@ -590,8 +646,9 @@ function composeStationCommentary(station: MilestoneStation, isExpress: boolean,
     return `${opener} ${tail}`;
   }
 
-  // Mix ~30% single-feature spotlight with ~70% two-feature battles when >= 2 features shipped
-  if (!f2 || !n2 || rng() < 0.3) {
+  // Show a single-feature spotlight when a title is long (no truncation!) or on ~30% of milestones
+  const tooLongForDuo = raw1.length > 52 || Boolean(raw2 && raw1.length + raw2.length > 88);
+  if (!f2 || !n2 || tooLongForDuo || rng() < 0.3) {
     return buildSingleSpotlightLine(f1, m, count, rng);
   }
 
@@ -612,13 +669,30 @@ function composeStationCommentary(station: MilestoneStation, isExpress: boolean,
 }
 
 export function pickPreStartGridLine(rng: () => number = Math.random): CommentaryCue {
-  return {
-    id: "grid-ready",
-    triggerDay: -1e9,
-    badge: "GRID",
-    text: pickOne(GRID_OPENERS, rng),
-    accent: "start",
-  };
+  return makeCue("grid-ready", -1e9, "GRID", pickOne(GRID_OPENERS, rng), "start");
+}
+
+function buildMidSectorCue(prevDay: number, st: MilestoneStation, rng: () => number): CommentaryCue | null {
+  if (st.shippedFeatures.length === 0) return null;
+  if (st.milestone.stableDay - prevDay < 24 || rng() >= 0.7) return null;
+  const nonRemovals = st.shippedFeatures.filter((f) => f.featureType !== "deprecation");
+  const midPool = nonRemovals.length > 0 ? nonRemovals : st.shippedFeatures;
+  const [nf1, nf2] = pickDistinctFeatures(midPool, rng);
+  const rawMid1 = cleanFeatureName(nf1.name, nf1.featureType === "deprecation");
+  const rawMid2 = nf2 ? cleanFeatureName(nf2.name, nf2.featureType === "deprecation") : null;
+  const includeSecond = Boolean(
+    rawMid2 && rawMid1.length <= 46 && rawMid1.length + rawMid2.length <= 82 && rng() < 0.65,
+  );
+  return makeCue(
+    `sector-m${st.milestone.mstone}`,
+    prevDay + (st.milestone.stableDay - prevDay) * 0.48,
+    `→ M${st.milestone.mstone}`,
+    pickOne(MID_SECTOR_LINES, rng)(
+      st.milestone.mstone,
+      `${FEAT_OPEN}${rawMid1}${FEAT_CLOSE}`,
+      includeSecond && rawMid2 ? `${FEAT_OPEN}${rawMid2}${FEAT_CLOSE}` : null,
+    ),
+  );
 }
 
 /** Builds a fresh, randomised F1-style commentary script for a race run from real milestone & feature data. */
@@ -634,13 +708,7 @@ export function buildRunCommentaryScript(
     firstM !== null
       ? pickOne(LIGHTS_OUT_FOLLOWUPS, rng)(stations.length, firstM)
       : "Tracking active Chrome and Blink features through this slice.";
-  cues.push({
-    id: "lights-out",
-    triggerDay: startDay,
-    badge: "LIVE",
-    text: `${pickOne(LIGHTS_OUT_OPENERS, rng)} ${startFollowup}`,
-    accent: "start",
-  });
+  cues.push(makeCue("lights-out", startDay, "LIVE", `${pickOne(LIGHTS_OUT_OPENERS, rng)} ${startFollowup}`, "start"));
 
   let totalShipped = 0;
   for (let i = 0; i < stations.length; i++) {
@@ -650,49 +718,35 @@ export function buildRunCommentaryScript(
     const triggerDay = Math.max(startDay + 1.5, st.milestone.stableDay - 2.2);
 
     // Add a mid-sector build-up call on wider 4-week gaps so commentary flows naturally between releases
-    if (i > 0 && st.shippedFeatures.length > 0) {
-      const prevDay = stations[i - 1].milestone.stableDay;
-      if (st.milestone.stableDay - prevDay >= 24 && rng() < 0.7) {
-        const nonRemovals = st.shippedFeatures.filter((f) => f.featureType !== "deprecation");
-        const midPool = nonRemovals.length > 0 ? nonRemovals : st.shippedFeatures;
-        const [nf1, nf2] = pickDistinctFeatures(midPool, rng);
-        cues.push({
-          id: `sector-m${st.milestone.mstone}`,
-          triggerDay: prevDay + (st.milestone.stableDay - prevDay) * 0.48,
-          badge: `→ M${st.milestone.mstone}`,
-          text: pickOne(MID_SECTOR_LINES, rng)(
-            st.milestone.mstone,
-            shortFeatureName(nf1.name, 38, nf1.featureType === "deprecation"),
-            nf2 && rng() < 0.65 ? shortFeatureName(nf2.name, 38, nf2.featureType === "deprecation") : null,
-          ),
-        });
-      }
+    if (i > 0) {
+      const midCue = buildMidSectorCue(stations[i - 1].milestone.stableDay, st, rng);
+      if (midCue) cues.push(midCue);
     }
 
-    cues.push({
-      id: `m${st.milestone.mstone}`,
-      triggerDay,
-      badge: isExp ? `M${st.milestone.mstone} · 2W` : `M${st.milestone.mstone}`,
-      text: composeStationCommentary(st, isExp, rng),
-      accent: isExp ? "express" : undefined,
-    });
+    cues.push(
+      makeCue(
+        `m${st.milestone.mstone}`,
+        triggerDay,
+        isExp ? `M${st.milestone.mstone} · 2W` : `M${st.milestone.mstone}`,
+        composeStationCommentary(st, isExp, rng),
+        isExp ? "express" : undefined,
+      ),
+    );
   }
 
-  cues.push({
-    id: "finish",
-    triggerDay: endDay + 0.5,
-    badge: "FINISH",
-    text:
+  cues.push(
+    makeCue(
+      "finish",
+      endDay + 0.5,
+      "FINISH",
       stations.length > 0
         ? pickOne(FINISH_LINES, rng)(totalShipped, stations.length)
         : "Chequered flag! No Chrome stable releases fell inside this date window.",
-    accent: "finish",
-  });
+      "finish",
+    ),
+  );
 
   cues.sort((a, b) => a.triggerDay - b.triggerDay);
-  for (const cue of cues) {
-    cue.text = cue.text.replaceAll("….", "…").replaceAll("..", ".");
-  }
   return cues;
 }
 

@@ -167,6 +167,9 @@ interface CoordinatorState {
   lastHudDay: number;
   lastAudioDay: number;
   lastLaneWaveCount: number;
+  lastOtCount: number;
+  lastShippingCount: number;
+  lastApprovedCount: number;
   elapsedSec: number;
   replay: FeatureReplayState | null;
   startLightsTimer: number | null;
@@ -306,11 +309,16 @@ function updateHudIfDayChanged(s: CoordinatorState, force = false): void {
   s.shell.setScrubberState(frac, dateText, `${dateText}, Chrome ${mLabel}, ${counts.shipped} shipped`);
   s.shell.setStageCounts(counts, s.layout.stagePeaks);
 
-  const laneWaveCount = counts.shipping + counts.approved;
-  if (s.playing && !s.game.active && !s.modalOpen && !force && laneWaveCount > s.lastLaneWaveCount) {
-    s.sfx.play("lane");
+  const liveAudioActive = (s.playing || (s.game.active && !s.game.gameOver)) && !s.modalOpen && !force;
+  if (liveAudioActive) {
+    if (counts.approved > s.lastApprovedCount) s.sfx.play("overtake");
+    else if (counts.origin_trial > s.lastOtCount) s.sfx.play("ot");
+    else if (counts.shipping > s.lastShippingCount) s.sfx.play("lane");
   }
-  s.lastLaneWaveCount = laneWaveCount;
+  s.lastOtCount = counts.origin_trial;
+  s.lastShippingCount = counts.shipping;
+  s.lastApprovedCount = counts.approved;
+  s.lastLaneWaveCount = counts.shipping + counts.approved;
 
   if (!s.game.active) {
     s.shell.setHudStats(counts.shipped, s.totalShippedInRange, mLabel, formatMonthYearUpper(tMs));
@@ -341,6 +349,7 @@ function startFeatureReplay(s: CoordinatorState, feature: Feature): void {
   s.replay = { startDay: fStart, endDay: fEnd, elapsed: 0 };
   s.playheadDay = fStart;
   s.lastAudioDay = fStart;
+  s.sfx.play("start", true);
   refreshSpotlight(s);
   s.scene.updatePlayhead(s.playheadDay, s.elapsedSec, true);
   updateHudIfDayChanged(s, true);
@@ -389,6 +398,7 @@ function beginRaceStartSequence(s: CoordinatorState): void {
   s.startLightsStage = 1;
   s.shell.setStartLights("red1");
   s.sfx.play("light");
+  s.sfx.play("rev");
   updateHudIfDayChanged(s, true);
   syncWakeLock(s);
   s.wakeLoop();
@@ -408,6 +418,7 @@ function startDinoMiniGame(s: CoordinatorState, fromUserGesture = true): void {
   refreshSpotlight(s);
 
   s.playheadDay = s.game.start(s.playheadDay, s.slice.startDay, s.layout.stations, s.slice.endDay);
+  s.lastAudioDay = s.playheadDay;
   s.scene.setDinoGameMode(true);
   if (fromUserGesture) s.sfx.play("start", true);
   s.shell.updateDinoGameHud(s.game.snapshot(null), false);
@@ -481,6 +492,7 @@ function bindPointerInteractions(s: CoordinatorState, signal: AbortSignal): void
         s.replay = null;
         s.selectedFeature = picked.feature;
         s.previewFeature = null;
+        s.sfx.play("select", true);
         s.shell.hideTooltip(true);
         s.shell.openFeatureSheet(picked.feature, false);
         s.scene.setDrawerOpen(true);
@@ -491,6 +503,7 @@ function bindPointerInteractions(s: CoordinatorState, signal: AbortSignal): void
         releaseActionCamInPlace(s);
         s.replay = null;
         s.selectedFeature = null;
+        s.sfx.play("select", true);
         s.shell.hideTooltip(true);
         s.shell.openStationBoard(picked.station, false);
         s.scene.setDrawerOpen(true);
@@ -597,6 +610,7 @@ function handleGameKeyDown(s: CoordinatorState, ev: KeyboardEvent): boolean {
   }
   if (ev.code === "ArrowDown" || ev.code === "KeyS") {
     ev.preventDefault();
+    if (!ev.repeat) s.sfx.play("duck", true);
     s.game.setDucking(true);
     return true;
   }
@@ -705,6 +719,7 @@ function bindPlaybackAndKeyboard(s: CoordinatorState, signal: AbortSignal): void
       } else if (ev.key === "c" || ev.key === "C") {
         cancelRaceTransitions(s);
         s.actionCam = !s.actionCam;
+        s.sfx.play("cam", true);
         if (s.actionCam) {
           s.viewMode = "3d";
           s.shell.setViewModeUi(false);
@@ -740,18 +755,37 @@ function bindPlaybackAndKeyboard(s: CoordinatorState, signal: AbortSignal): void
   );
 }
 
+function triggerStationAudioCrossings(state: CoordinatorState, prevDay: number, curDay: number): void {
+  const stations = state.layout.stations;
+  for (let i = 0; i < stations.length; i++) {
+    const mDay = stations[i].milestone.stableDay;
+    if (mDay > prevDay && mDay <= curDay) {
+      state.sfx.play(isExpressStartStation(stations, i) ? "express" : "milestone");
+      if (stations[i].shippedFeatures.some((f) => f.featureType === "deprecation")) {
+        state.sfx.play("removal");
+      }
+      break;
+    }
+  }
+}
+
 function stepStartLights(state: CoordinatorState, dt: number): void {
   if (state.startLightsTimer === null) return;
   state.startLightsTimer += dt;
   const t = state.startLightsTimer;
+  if (state.startLightsStage < 4) {
+    state.sfx.updateEngine(true, dt, state.elapsedSec, state.gearIdx, 0.35, false, "grid");
+  }
   if (t >= 0.9 && state.startLightsStage < 2) {
     state.startLightsStage = 2;
     state.shell.setStartLights("red2");
     state.sfx.play("light");
+    state.sfx.play("rev");
   } else if (t >= 1.8 && state.startLightsStage < 3) {
     state.startLightsStage = 3;
     state.shell.setStartLights("red3");
     state.sfx.play("light");
+    state.sfx.play("rev");
   } else if (t >= 2.7 && state.startLightsStage < 4) {
     state.startLightsStage = 4;
     state.shell.setStartLights("go");
@@ -786,16 +820,44 @@ function stepFinishDelay(state: CoordinatorState, dt: number): void {
 }
 
 function stepDinoGameFrame(state: CoordinatorState, dt: number): void {
-  state.sfx.stopEngine();
+  const prevDay = state.lastAudioDay;
   const res = state.game.step(dt, state.playheadDay, state.slice.startDay, state.slice.endDay, state.layout.stations);
   state.playheadDay = res.nextDay;
+  if (res.justCompletedLap) state.lastAudioDay = state.playheadDay;
+  else {
+    triggerStationAudioCrossings(state, prevDay, state.playheadDay);
+    state.lastAudioDay = state.playheadDay;
+  }
+
   if (res.didJump) state.sfx.play("jump");
-  if (res.clearedMstone || res.justHitTurbo || res.justCompletedLap) state.sfx.play("clear");
+  if (res.justCompletedLap) state.sfx.play("lap");
+  else if (res.justHitTurbo) state.sfx.play("turbo");
+  else if (res.clearedMstone) state.sfx.play("clear");
+
   if (res.didBonk) {
+    state.sfx.stopEngine();
     state.sfx.play("bonk");
     state.scene.triggerBonkShake();
     syncWakeLock(state);
   }
+
+  const snap = state.game.snapshot(res.clearedMstone);
+  if (state.game.gameOver) {
+    state.sfx.stopEngine();
+  } else {
+    const activeIntensity = Math.min(1, state.lastLaneWaveCount / Math.max(1, state.slice.features.length * 0.25));
+    state.sfx.updateEngine(
+      true,
+      dt,
+      state.elapsedSec,
+      state.game.turboActive ? 2 : 1,
+      Math.max(0.55, activeIntensity),
+      state.game.turboActive,
+      "dino",
+      snap.speedMult,
+    );
+  }
+
   state.scene.updatePlayhead(state.playheadDay, state.elapsedSec, !state.game.gameOver, {
     y: state.game.dinoY,
     ducking: state.game.ducking,
@@ -803,7 +865,7 @@ function stepDinoGameFrame(state: CoordinatorState, dt: number): void {
     squashX: state.game.squashX,
     squashY: state.game.squashY,
   });
-  state.shell.updateDinoGameHud(state.game.snapshot(res.clearedMstone), res.justHitTurbo, res.justCompletedLap);
+  state.shell.updateDinoGameHud(snap, res.justHitTurbo, res.justCompletedLap);
   updateHudIfDayChanged(state, false);
 }
 
@@ -813,15 +875,8 @@ function stepPlayingRaceFrame(state: CoordinatorState, dt: number): void {
   state.playheadDay += dt * daysPerSec * GEAR_MULTS[state.gearIdx];
   const maxPlayDay = state.slice.endDay + 3.0;
 
-  // Subtle milestone audio cues as the race crosses Chrome releases (M153 gets the 2-week fanfare!)
-  const stations = state.layout.stations;
-  for (let i = 0; i < stations.length; i++) {
-    const mDay = stations[i].milestone.stableDay;
-    if (mDay > prevDay && mDay <= state.playheadDay) {
-      state.sfx.play(isExpressStartStation(stations, i) ? "express" : "milestone");
-      break;
-    }
-  }
+  // Milestone, 2-week cadence shift, and deprecation/removal audio cues
+  triggerStationAudioCrossings(state, prevDay, state.playheadDay);
   state.lastAudioDay = state.playheadDay;
 
   if (state.playheadDay >= maxPlayDay) {
@@ -880,7 +935,7 @@ function stepFrame(state: CoordinatorState, dt: number): void {
 
   if (state.playing && dt > 0) {
     stepPlayingRaceFrame(state, dt);
-  } else {
+  } else if (state.startLightsTimer === null) {
     state.sfx.stopEngine();
   }
 }
@@ -1029,6 +1084,7 @@ export function initChromiumTransit(): void {
             state.replay = null;
             state.selectedFeature = f;
             state.previewFeature = null;
+            state.sfx.play("select", true);
             state.shell.openFeatureSheet(f, fromKeyboard);
             state.scene.setDrawerOpen(true);
             refreshSpotlight(state);
@@ -1041,6 +1097,7 @@ export function initChromiumTransit(): void {
             releaseActionCamInPlace(state);
             state.replay = null;
             state.selectedFeature = null;
+            state.sfx.play("select", true);
             state.shell.openStationBoard(st, fromKeyboard);
             state.scene.setDrawerOpen(true);
             refreshSpotlight(state);
@@ -1062,6 +1119,7 @@ export function initChromiumTransit(): void {
           onViewModeToggle: (flat) => {
             if (state.game.active) exitDinoMiniGame(state);
             cancelRaceTransitions(state);
+            state.sfx.play("cam", true);
             state.viewMode = flat ? "flat" : "3d";
             state.scene.setViewMode(flat);
             syncUrl(state);
@@ -1070,6 +1128,7 @@ export function initChromiumTransit(): void {
           onActionCamToggle: (active) => {
             if (state.game.active) exitDinoMiniGame(state);
             cancelRaceTransitions(state);
+            state.sfx.play("cam", true);
             state.actionCam = active;
             if (active) {
               state.viewMode = "3d";
@@ -1158,6 +1217,9 @@ export function initChromiumTransit(): void {
         lastHudDay: -99999,
         lastAudioDay: startPlayhead,
         lastLaneWaveCount: 0,
+        lastOtCount: 0,
+        lastShippingCount: 0,
+        lastApprovedCount: 0,
         elapsedSec: 0,
         replay: null,
         startLightsTimer: null,

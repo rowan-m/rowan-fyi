@@ -1018,7 +1018,28 @@ export function createPixelCloudRingTexture(isNight: boolean): THREE.CanvasTextu
 /* ==================== LIFECYCLE-MANAGED WEBAUDIO RETRO SFX ==================== */
 
 export type RetroSfxKind =
-  "jump" | "clear" | "bonk" | "start" | "light" | "go" | "milestone" | "express" | "lane" | "gear" | "finish";
+  | "jump"
+  | "clear"
+  | "bonk"
+  | "start"
+  | "light"
+  | "go"
+  | "milestone"
+  | "express"
+  | "lane"
+  | "gear"
+  | "finish"
+  | "rev"
+  | "ot"
+  | "overtake"
+  | "removal"
+  | "select"
+  | "cam"
+  | "turbo"
+  | "lap"
+  | "duck";
+
+export type EngineMode = "race" | "grid" | "dino";
 
 function playNoteSequence(
   ctx: AudioContext,
@@ -1028,6 +1049,7 @@ function playNoteSequence(
   tailSec: number,
 ): void {
   const now = ctx.currentTime;
+  const startOffset = notes[0]?.[0] ?? 0;
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.type = wave;
@@ -1037,34 +1059,225 @@ function playNoteSequence(
     osc.frequency.setValueAtTime(freq, now + offsetSec);
   }
   const endOffset = notes[notes.length - 1][0] + tailSec;
-  gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.linearRampToValueAtTime(peakGain, now + 0.01);
+  gain.gain.setValueAtTime(0.0001, now + startOffset);
+  gain.gain.linearRampToValueAtTime(peakGain, now + startOffset + 0.008);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + endOffset);
   osc.onended = () => {
     osc.disconnect();
     gain.disconnect();
   };
-  osc.start(now);
+  osc.start(now + startOffset);
   osc.stop(now + endOffset + 0.02);
+}
+
+interface SequenceSpec {
+  wave: OscillatorType;
+  notes: readonly [number, number][];
+  gain: number;
+  tail: number;
+}
+
+const SEQUENCE_SFX: Partial<Record<RetroSfxKind, SequenceSpec>> = {
+  milestone: {
+    wave: "triangle",
+    notes: [
+      [0, 523.25],
+      [0.065, 659.25],
+      [0.13, 783.99],
+    ],
+    gain: 0.052,
+    tail: 0.14,
+  },
+  express: {
+    wave: "triangle",
+    notes: [
+      [0, 523.25],
+      [0.055, 659.25],
+      [0.11, 783.99],
+      [0.165, 1046.5],
+    ],
+    gain: 0.062,
+    tail: 0.2,
+  },
+  finish: {
+    wave: "triangle",
+    notes: [
+      [0, 523.25],
+      [0.08, 659.25],
+      [0.16, 783.99],
+      [0.25, 1046.5],
+    ],
+    gain: 0.064,
+    tail: 0.3,
+  },
+  lane: {
+    wave: "sine",
+    notes: [
+      [0, 349.23],
+      [0.032, 440],
+    ],
+    gain: 0.024,
+    tail: 0.06,
+  },
+  ot: {
+    wave: "sine",
+    notes: [
+      [0, 587.33],
+      [0.04, 783.99],
+      [0.08, 987.77],
+    ],
+    gain: 0.026,
+    tail: 0.09,
+  },
+  removal: {
+    wave: "triangle",
+    notes: [
+      [0.14, 293.66],
+      [0.25, 220],
+    ],
+    gain: 0.046,
+    tail: 0.2,
+  },
+  gear: {
+    wave: "triangle",
+    notes: [
+      [0, 240],
+      [0.025, 340],
+    ],
+    gain: 0.038,
+    tail: 0.05,
+  },
+  select: {
+    wave: "square",
+    notes: [
+      [0, 620],
+      [0.025, 880],
+    ],
+    gain: 0.03,
+    tail: 0.05,
+  },
+  cam: {
+    wave: "triangle",
+    notes: [
+      [0, 480],
+      [0.022, 360],
+    ],
+    gain: 0.028,
+    tail: 0.045,
+  },
+  start: {
+    wave: "square",
+    notes: [
+      [0, 440],
+      [0.06, 554.37],
+      [0.12, 659.25],
+    ],
+    gain: 0.062,
+    tail: 0.14,
+  },
+  clear: {
+    wave: "square",
+    notes: [
+      [0, 587.33],
+      [0.055, 880],
+    ],
+    gain: 0.06,
+    tail: 0.12,
+  },
+  turbo: {
+    wave: "square",
+    notes: [
+      [0, 523.25],
+      [0.045, 659.25],
+      [0.09, 783.99],
+      [0.135, 1046.5],
+      [0.18, 1318.5],
+    ],
+    gain: 0.064,
+    tail: 0.16,
+  },
+  lap: {
+    wave: "square",
+    notes: [
+      [0, 587.33],
+      [0.06, 739.99],
+      [0.12, 880],
+      [0.19, 1174.66],
+    ],
+    gain: 0.066,
+    tail: 0.22,
+  },
+  light: {
+    wave: "square",
+    notes: [[0, 392]],
+    gain: 0.052,
+    tail: 0.14,
+  },
+  go: {
+    wave: "square",
+    notes: [
+      [0, 784],
+      [0.075, 1046.5],
+    ],
+    gain: 0.068,
+    tail: 0.22,
+  },
+};
+
+function playSweepTone(
+  ctx: AudioContext,
+  wave: OscillatorType,
+  f0: number,
+  f1: number,
+  peakGain: number,
+  rampSec: number,
+  durSec: number,
+): void {
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = wave;
+  osc.frequency.setValueAtTime(f0, now);
+  osc.frequency.exponentialRampToValueAtTime(f1, now + rampSec);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(peakGain, now + 0.005);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.onended = () => {
+    osc.disconnect();
+    gain.disconnect();
+  };
+  osc.start(now);
+  osc.stop(now + durSec + 0.02);
 }
 
 interface EngineVoiceNodes {
   oscMain: OscillatorNode;
   oscSub: OscillatorNode;
+  oscPack: OscillatorNode;
   filter: BiquadFilterNode;
   gain: GainNode;
   subGain: GainNode;
+  packGain: GainNode;
 }
 
-const GEAR_BASE_HZ = [72, 94, 122] as const;
-const GEAR_FILTER_HZ = [300, 420, 580] as const;
+const GEAR_BASE_HZ = [76, 98, 128] as const;
+const GEAR_FILTER_HZ = [360, 500, 680] as const;
+const THROTTLE_MS: Partial<Record<RetroSfxKind, number>> = {
+  lane: 850,
+  ot: 1600,
+  overtake: 1300,
+  duck: 240,
+};
 
 export class RetroSfx {
   private ctx: AudioContext | null = null;
   private engine: EngineVoiceNodes | null = null;
   private engineRunning = false;
   private engineShiftDip = 0;
-  private lastLaneMs = 0;
+  private engineRevKick = 0;
+  private readonly lastPlayedMs = new Map<RetroSfxKind, number>();
   private unlocked = false;
   muted = false;
 
@@ -1102,32 +1315,40 @@ export class RetroSfx {
     if (this.engine) return this.engine;
     const oscMain = ctx.createOscillator();
     const oscSub = ctx.createOscillator();
+    const oscPack = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
     const subGain = ctx.createGain();
+    const packGain = ctx.createGain();
     const gain = ctx.createGain();
 
     oscMain.type = "sawtooth";
     oscSub.type = "triangle";
+    oscPack.type = "square";
     oscMain.frequency.value = GEAR_BASE_HZ[1];
     oscSub.frequency.value = GEAR_BASE_HZ[1] * 0.5;
+    oscPack.frequency.value = GEAR_BASE_HZ[1] * 1.25;
 
     filter.type = "lowpass";
     filter.frequency.value = GEAR_FILTER_HZ[1];
-    filter.Q.value = 2.2;
+    filter.Q.value = 2.6;
 
-    subGain.gain.value = 0.55;
+    subGain.gain.value = 0.62;
+    packGain.gain.value = 0.24;
     gain.gain.value = 0.0001;
 
     oscMain.connect(filter);
     oscSub.connect(subGain);
     subGain.connect(filter);
+    oscPack.connect(packGain);
+    packGain.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
 
     oscMain.start();
     oscSub.start();
+    oscPack.start();
 
-    this.engine = { oscMain, oscSub, filter, gain, subGain };
+    this.engine = { oscMain, oscSub, oscPack, filter, gain, subGain, packGain };
     return this.engine;
   }
 
@@ -1136,9 +1357,12 @@ export class RetroSfx {
     try {
       this.engine.oscMain.stop();
       this.engine.oscSub.stop();
+      this.engine.oscPack.stop();
       this.engine.oscMain.disconnect();
       this.engine.oscSub.disconnect();
+      this.engine.oscPack.disconnect();
       this.engine.subGain.disconnect();
+      this.engine.packGain.disconnect();
       this.engine.filter.disconnect();
       this.engine.gain.disconnect();
     } catch {
@@ -1148,7 +1372,7 @@ export class RetroSfx {
     this.engineRunning = false;
   }
 
-  /** Smoothly modulates the retro multi-car engine hum while the race is playing. */
+  /** Smoothly modulates the 3-voice retro racing engine across grid idle, race pack, and Dino runs. */
   updateEngine(
     active: boolean,
     dt: number,
@@ -1156,6 +1380,8 @@ export class RetroSfx {
     gearIdx: number,
     packIntensity: number,
     isExpressEra: boolean,
+    mode: EngineMode = "race",
+    lapSpeedMult = 1,
   ): void {
     if (!active || this.muted || !this.unlocked || !this.ctx || typeof window === "undefined") {
       this.stopEngine();
@@ -1166,29 +1392,60 @@ export class RetroSfx {
       if ((ctx.state as string) !== "running") return;
       const eng = this.ensureEngine(ctx);
       this.engineRunning = true;
-      this.engineShiftDip = Math.max(0, this.engineShiftDip - dt * 3.8);
+      this.engineShiftDip = Math.max(0, this.engineShiftDip - dt * 3.6);
+      this.engineRevKick = Math.max(0, this.engineRevKick - dt * 2.8);
 
       const g = Math.max(0, Math.min(2, gearIdx));
       const baseHz = GEAR_BASE_HZ[g];
       const baseCut = GEAR_FILTER_HZ[g];
-      const expressBoost = isExpressEra ? 1.12 : 1.0;
+      const clampedIntensity = Math.max(0, Math.min(1, packIntensity));
+      const expressBoost = isExpressEra ? 1.14 : 1.0;
+      const dinoBoost = mode === "dino" ? 0.96 + Math.min(0.45, (lapSpeedMult - 1) * 0.65) : 1.0;
 
-      // Multi-sine rev variation (corner lift-off, straightaway acceleration, subtle pack flutter)
-      const revCycle = Math.sin(elapsedSec * 1.15) * 0.11 + Math.sin(elapsedSec * 2.7 + 0.8) * 0.055;
-      const flutter = Math.sin(elapsedSec * 13.5) * 0.018;
-      const activityLift = Math.max(0, Math.min(1, packIntensity)) * 0.14;
-      const shiftFactor = 1 - this.engineShiftDip * 0.24;
+      let mainHz: number;
+      let packRatio: number;
+      let packLevel: number;
+      let cutHz: number;
+      let targetVol: number;
 
-      const mainHz = baseHz * expressBoost * (1 + revCycle + activityLift + flutter) * shiftFactor;
-      const subHz = mainHz * (0.495 + Math.sin(elapsedSec * 1.9) * 0.012);
-      const cutHz = baseCut * expressBoost * (1 + revCycle * 1.2 + activityLift * 1.1) * shiftFactor;
-      const targetVol = (0.022 + Math.max(0, Math.min(1, packIntensity)) * 0.011) * (1 - this.engineShiftDip * 0.35);
+      if (mode === "grid") {
+        // Throaty starting-grid idle with periodic throttle blips
+        const idlePulse = Math.sin(elapsedSec * 9.5) * 0.035 + Math.sin(elapsedSec * 2.4) * 0.06;
+        mainHz = baseHz * (0.64 + idlePulse + this.engineRevKick * 0.42);
+        packRatio = 1.19 + Math.sin(elapsedSec * 1.7) * 0.04;
+        packLevel = 0.16 + this.engineRevKick * 0.14;
+        cutHz = baseCut * (0.6 + this.engineRevKick * 0.65);
+        targetVol = 0.038 + this.engineRevKick * 0.026;
+      } else {
+        // Virtual gear-climb ramps + corner lift-offs + peloton passing swells
+        const climbRate = 0.24 + g * 0.08 + (isExpressEra ? 0.05 : 0);
+        const gearCycle = (elapsedSec * climbRate) % 1;
+        // Smooth upshift drop at the end of each climb cycle
+        const upshiftDrop = gearCycle > 0.9 ? (gearCycle - 0.9) * 1.9 : 0;
+        const revRamp = (gearCycle * 0.26 - upshiftDrop) * (mode === "dino" ? 0.72 : 1.0);
+        const cornerMod = Math.sin(elapsedSec * 0.68) * 0.12 + Math.sin(elapsedSec * 1.85 + 1.1) * 0.06;
+        const flutter = Math.sin(elapsedSec * 15.2) * 0.022;
+        const activityLift = clampedIntensity * 0.16;
+        const shiftFactor = 1 - this.engineShiftDip * 0.22 + this.engineRevKick * 0.24;
 
+        mainHz = baseHz * expressBoost * dinoBoost * (1 + revRamp + cornerMod + activityLift + flutter) * shiftFactor;
+        // Secondary pack car sweeps through passing Doppler intervals
+        const passWave = 0.5 + 0.5 * Math.sin(elapsedSec * 0.92 + 0.4);
+        packRatio = 1.16 + passWave * 0.24 + Math.sin(elapsedSec * 3.1) * 0.03;
+        packLevel = 0.14 + passWave * (0.16 + clampedIntensity * 0.12);
+        cutHz =
+          baseCut * expressBoost * dinoBoost * (1 + revRamp * 1.4 + cornerMod * 1.1 + activityLift * 1.2) * shiftFactor;
+        targetVol = (0.048 + clampedIntensity * 0.022 + passWave * 0.008) * (1 - this.engineShiftDip * 0.28);
+      }
+
+      const subHz = mainHz * (0.495 + Math.sin(elapsedSec * 2.1) * 0.014);
       const now = ctx.currentTime;
-      eng.oscMain.frequency.setTargetAtTime(Math.max(42, mainHz), now, 0.06);
-      eng.oscSub.frequency.setTargetAtTime(Math.max(24, subHz), now, 0.06);
-      eng.filter.frequency.setTargetAtTime(Math.max(160, cutHz), now, 0.07);
-      eng.gain.gain.setTargetAtTime(targetVol, now, 0.08);
+      eng.oscMain.frequency.setTargetAtTime(Math.max(42, mainHz), now, 0.05);
+      eng.oscSub.frequency.setTargetAtTime(Math.max(24, subHz), now, 0.05);
+      eng.oscPack.frequency.setTargetAtTime(Math.max(54, mainHz * packRatio), now, 0.065);
+      eng.packGain.gain.setTargetAtTime(packLevel, now, 0.07);
+      eng.filter.frequency.setTargetAtTime(Math.max(170, cutHz), now, 0.06);
+      eng.gain.gain.setTargetAtTime(targetVol, now, 0.07);
     } catch {
       // Ignore WebAudio restrictions in headless/muted environments
     }
@@ -1209,11 +1466,16 @@ export class RetroSfx {
   play(kind: RetroSfxKind, fromUserGesture = false): void {
     if (this.muted || typeof window === "undefined") return;
     if (kind === "gear") this.engineShiftDip = 1.0;
-    if (kind === "lane") {
+    if (kind === "rev" || kind === "go" || kind === "overtake") this.engineRevKick = 1.0;
+
+    const minGap = THROTTLE_MS[kind];
+    if (minGap !== undefined) {
       const nowMs = performance.now();
-      if (nowMs - this.lastLaneMs < 900) return;
-      this.lastLaneMs = nowMs;
+      const prev = this.lastPlayedMs.get(kind) ?? -1e9;
+      if (nowMs - prev < minGap) return;
+      this.lastPlayedMs.set(kind, nowMs);
     }
+
     if (fromUserGesture) this.unlock();
     if (!this.ctx) return;
     try {
@@ -1238,128 +1500,21 @@ export class RetroSfx {
   }
 
   private triggerTone(ctx: AudioContext, kind: RetroSfxKind): void {
-    if (kind === "milestone") {
-      playNoteSequence(
-        ctx,
-        "triangle",
-        [
-          [0, 523.25],
-          [0.065, 659.25],
-        ],
-        0.036,
-        0.13,
-      );
+    const seq = SEQUENCE_SFX[kind];
+    if (seq) {
+      playNoteSequence(ctx, seq.wave, seq.notes, seq.gain, seq.tail);
       return;
     }
-    if (kind === "express") {
-      playNoteSequence(
-        ctx,
-        "triangle",
-        [
-          [0, 523.25],
-          [0.06, 659.25],
-          [0.12, 783.99],
-          [0.18, 1046.5],
-        ],
-        0.044,
-        0.18,
-      );
-      return;
-    }
-    if (kind === "finish") {
-      playNoteSequence(
-        ctx,
-        "triangle",
-        [
-          [0, 523.25],
-          [0.08, 659.25],
-          [0.16, 783.99],
-          [0.25, 1046.5],
-        ],
-        0.046,
-        0.28,
-      );
-      return;
-    }
-    if (kind === "lane") {
-      playNoteSequence(
-        ctx,
-        "sine",
-        [
-          [0, 349.23],
-          [0.03, 440],
-        ],
-        0.015,
-        0.055,
-      );
-      return;
-    }
-    if (kind === "gear") {
-      playNoteSequence(
-        ctx,
-        "triangle",
-        [
-          [0, 240],
-          [0.025, 330],
-        ],
-        0.024,
-        0.045,
-      );
-      return;
-    }
-
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = kind === "bonk" ? "sawtooth" : "square";
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.onended = () => {
-      osc.disconnect();
-      gain.disconnect();
-    };
-    const ramp = (peak: number, dur: number) => {
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(peak, now + 0.004);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-    };
-
     if (kind === "jump") {
-      osc.frequency.setValueAtTime(320, now);
-      osc.frequency.exponentialRampToValueAtTime(640, now + 0.09);
-      ramp(0.06, 0.11);
-      osc.start(now);
-      osc.stop(now + 0.12);
-    } else if (kind === "clear") {
-      osc.frequency.setValueAtTime(587, now);
-      osc.frequency.setValueAtTime(880, now + 0.06);
-      ramp(0.055, 0.16);
-      osc.start(now);
-      osc.stop(now + 0.17);
-    } else if (kind === "start") {
-      osc.frequency.setValueAtTime(440, now);
-      osc.frequency.setValueAtTime(554, now + 0.06);
-      osc.frequency.setValueAtTime(659, now + 0.12);
-      ramp(0.06, 0.22);
-      osc.start(now);
-      osc.stop(now + 0.23);
-    } else if (kind === "light") {
-      osc.frequency.setValueAtTime(392, now);
-      ramp(0.045, 0.14);
-      osc.start(now);
-      osc.stop(now + 0.15);
-    } else if (kind === "go") {
-      osc.frequency.setValueAtTime(784, now);
-      osc.frequency.setValueAtTime(1046, now + 0.08);
-      ramp(0.058, 0.28);
-      osc.start(now);
-      osc.stop(now + 0.29);
+      playSweepTone(ctx, "square", 320, 680, 0.068, 0.09, 0.11);
+    } else if (kind === "duck") {
+      playSweepTone(ctx, "triangle", 420, 170, 0.044, 0.07, 0.085);
+    } else if (kind === "overtake") {
+      playSweepTone(ctx, "sawtooth", 210, 520, 0.028, 0.13, 0.16);
+    } else if (kind === "rev") {
+      playSweepTone(ctx, "sawtooth", 92, 215, 0.048, 0.12, 0.18);
     } else {
-      osc.frequency.setValueAtTime(190, now);
-      osc.frequency.exponentialRampToValueAtTime(70, now + 0.22);
-      ramp(0.08, 0.24);
-      osc.start(now);
-      osc.stop(now + 0.25);
+      playSweepTone(ctx, "sawtooth", 190, 68, 0.084, 0.22, 0.24);
     }
   }
 }

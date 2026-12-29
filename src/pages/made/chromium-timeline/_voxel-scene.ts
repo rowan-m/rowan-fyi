@@ -1240,25 +1240,21 @@ export class VoxelTransitScene {
   }
 
   private applyTrafficOpacity(): void {
-    const op = this.dinoGameActive ? 0.14 : 1.0;
-    const dimmed = this.dinoGameActive || this.spotlightFeatureId !== null;
-    if (this.trailsHandle) this.trailsHandle.uniforms.uTrafficOpacity.value = op;
+    const dimmed = this.spotlightFeatureId !== null;
+    if (this.trailsHandle) this.trailsHandle.uniforms.uTrafficOpacity.value = 1.0;
     if (this.featuresHandle) {
-      this.featuresHandle.uniforms.uTrafficOpacity.value = op;
+      this.featuresHandle.uniforms.uTrafficOpacity.value = 1.0;
       if (this.featuresHandle.material.transparent !== dimmed) {
         this.featuresHandle.material.transparent = dimmed;
         this.featuresHandle.material.depthWrite = !dimmed;
       }
     }
-    if (this.stacksHandle) {
-      const stackDim = this.spotlightFeatureId !== null;
-      if (this.stacksHandle.material.transparent !== stackDim) {
-        this.stacksHandle.material.transparent = stackDim;
-        this.stacksHandle.material.depthWrite = !stackDim;
-      }
+    if (this.stacksHandle && this.stacksHandle.material.transparent !== dimmed) {
+      this.stacksHandle.material.transparent = dimmed;
+      this.stacksHandle.material.depthWrite = !dimmed;
     }
-    if (this.shadowsHandle) this.shadowsHandle.uniforms.uTrafficOpacity.value = op;
-    if (this.popupsHandle) this.popupsHandle.uniforms.uTrafficOpacity.value = op;
+    if (this.shadowsHandle) this.shadowsHandle.uniforms.uTrafficOpacity.value = 1.0;
+    if (this.popupsHandle) this.popupsHandle.uniforms.uTrafficOpacity.value = 1.0;
   }
 
   setSpotlight(featureId: number | null): void {

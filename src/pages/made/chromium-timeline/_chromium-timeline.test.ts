@@ -616,7 +616,11 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
       for (const cue of cues) {
         expect(cue.text).not.toContain("—");
         expect(cue.text).not.toContain("..");
-        expect(cue.text).not.toContain("….");
+        expect(cue.text).not.toContain("…");
+        expect(cue.segments.map((seg) => seg.text).join("")).toBe(cue.text);
+        if (cue.id.startsWith("m")) {
+          expect(cue.segments.some((seg) => seg.isFeature)).toBe(true);
+        }
         expect(cue.text).not.toMatch(/retire (?:deprecate|remove|chrome )/i);
         expect(cue.text).not.toMatch(/to a two-week cadence, (?!and\b|with\b|as\b)/i);
       }
