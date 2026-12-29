@@ -565,7 +565,8 @@ export function sliceDataset(
   const milestones = data.milestones.filter(
     (m) => m.stableMs >= startMs - 14 * DAY_MS && m.stableMs <= endMs + 14 * DAY_MS,
   );
-  const minValidMstone = milestones.length > 0 ? Math.min(...milestones.map((m) => m.mstone)) - 2 : 0;
+  const inRangeMilestones = data.milestones.filter((m) => m.stableMs >= startMs && m.stableMs <= endMs);
+  const minValidMstone = inRangeMilestones.length > 0 ? Math.min(...inRangeMilestones.map((m) => m.mstone)) : 0;
 
   const features = data.features.filter((f) => {
     if (!matchCategoryOrLens(f, category)) return false;

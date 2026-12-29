@@ -28,6 +28,7 @@ const CLS_LINK_TAG = "ct-link-tag";
 const CLS_BTN = "ct-btn";
 const CLS_BTN_XS = "ct-btn ct-btn-xs";
 const CLS_MONO_MUTED = "ct-mono-muted";
+const CLS_KBD_GROUP = "ct-kbd-group";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ABOUT_SEEN_KEY = "chromium-timeline-about-seen";
 const DIAL_ARC_LEN = Math.PI * 24;
@@ -132,8 +133,17 @@ function copyTextWithFlash(
     .catch(() => showTemp("Copy failed", "Copy to clipboard failed"));
 }
 
-async function triggerShareLink(btn: HTMLButtonElement, announce?: (msg: string) => void): Promise<void> {
-  const payload = { title: "Chromium 2026 — The Year the Web Sped Up", url: window.location.href };
+const DEFAULT_SHARE_TEXT =
+  "A year of Chrome and Blink features racing from prototype to launch, plus a playable Chrome Dino mini-game.";
+
+async function triggerShareLink(
+  btn: HTMLButtonElement,
+  announce?: (msg: string) => void,
+  custom?: { text?: string; url?: string },
+): Promise<void> {
+  const url = custom?.url ?? window.location.href;
+  const text = custom?.text ?? DEFAULT_SHARE_TEXT;
+  const payload = { title: "Chromium 2026", text, url };
   if (
     typeof navigator.share === "function" &&
     (typeof navigator.canShare !== "function" || navigator.canShare(payload))
@@ -145,7 +155,7 @@ async function triggerShareLink(btn: HTMLButtonElement, announce?: (msg: string)
       if (err instanceof DOMException && err.name === "AbortError") return;
     }
   }
-  copyTextWithFlash(payload.url, btn, "✓ Copied!", announce);
+  copyTextWithFlash(`${text}\n${url}`, btn, "✓ Copied!", announce);
 }
 
 /* ==================== HORIZONTAL 3-SPEED GEAR SHIFT ==================== */
@@ -296,23 +306,20 @@ function createAboutDialog(
           el("p", {}, ["This pulls that public data together to look back on progress through the entire year."]),
           el("ul", { className: "ct-about-list" }, [
             el("li", {}, [
-              el("span", { className: "ct-kbd-group" }, [kbd("1"), kbd("2"), kbd("3")]),
+              el("span", { className: CLS_KBD_GROUP }, [kbd("1"), kbd("2"), kbd("3")]),
               el("span", {}, ["Playback speed"]),
             ]),
+            el("li", {}, [el("span", { className: CLS_KBD_GROUP }, [kbd("Space")]), el("span", {}, ["Play or pause"])]),
             el("li", {}, [
-              el("span", { className: "ct-kbd-group" }, [kbd("Space")]),
-              el("span", {}, ["Play or pause"]),
-            ]),
-            el("li", {}, [
-              el("span", { className: "ct-kbd-group" }, [kbd("C")]),
+              el("span", { className: CLS_KBD_GROUP }, [kbd("C")]),
               el("span", {}, ["Action Cam (hover or drag the map to take over)"]),
             ]),
             el("li", {}, [
-              el("span", { className: "ct-kbd-group" }, [kbd("↑")]),
+              el("span", { className: CLS_KBD_GROUP }, [kbd("↑")]),
               el("span", {}, ["Play the Chrome Dino mini-game (", kbd("R"), " to retry)"]),
             ]),
             el("li", {}, [
-              el("span", { className: "ct-kbd-group" }, [kbd("Esc")]),
+              el("span", { className: CLS_KBD_GROUP }, [kbd("Esc")]),
               el("span", {}, ["Close open panels"]),
             ]),
           ]),
@@ -412,12 +419,16 @@ function createFinishDialog(
   };
   wireDialogBackdropFallback(dialog, dismiss);
 
+  let lastShippedCount = 0;
+  let lastReleaseCount = 0;
+
   restartBtn.addEventListener("click", () => {
     dismiss();
     onRestart();
   });
   shareBtn.addEventListener("click", () => {
-    void triggerShareLink(shareBtn, announce);
+    const shareText = `${lastShippedCount} features across ${lastReleaseCount} Chrome releases in 2026, racing from prototype to launch.`;
+    void triggerShareLink(shareBtn, announce, { text: shareText });
   });
   dialog.addEventListener("close", () => {
     onModalOpenChange(false);
@@ -426,6 +437,8 @@ function createFinishDialog(
   return {
     dialog,
     open(shipped, releaseCount, startIso, endIso) {
+      lastShippedCount = shipped;
+      lastReleaseCount = releaseCount;
       shippedVal.textContent = String(shipped);
       releasesVal.textContent = String(releaseCount);
       summaryEl.textContent = `That wraps up Chromium from ${formatNiceDate(parseMs(startIso))} to ${formatNiceDate(parseMs(endIso))}.`;
@@ -943,6 +956,8 @@ export interface TransitShellCallbacks {
   onDinoMuteToggle: (muted: boolean) => void;
 }
 
+export type StartLightsPhase = "off" | "red1" | "red2" | "red3" | "go";
+
 export interface TransitShellHandle {
   playBtn: HTMLButtonElement;
   restartBtn: HTMLButtonElement;
@@ -952,7 +967,9 @@ export interface TransitShellHandle {
   setScrubberState: (frac: number, dateText: string, ariaValueText: string) => void;
   setActiveGear: (gearIdx: number) => void;
   setActionCamActive: (active: boolean) => void;
+  setViewModeUi: (flat: boolean) => void;
   setNightUi: (isNight: boolean) => void;
+  setStartLights: (phase: StartLightsPhase) => void;
   openAbout: (isFirstLaunch?: boolean) => void;
   openFinishModal: (shipped: number, releaseCount: number, startIso: string, endIso: string) => void;
   isAnyModalOpen: () => boolean;
@@ -1260,8 +1277,21 @@ export function createTransitShell(
 
   // Prepend <header> before <main> so keyboard Tab order matches top-to-bottom visual hierarchy!
   document.body.prepend(liveRegion, topHudRow);
+  const startLamps = [
+    el("span", { className: "ct-lamp", "aria-hidden": "true" }),
+    el("span", { className: "ct-lamp", "aria-hidden": "true" }),
+    el("span", { className: "ct-lamp", "aria-hidden": "true" }),
+  ];
+  const startLightsLabel = el("span", { className: "ct-lights-label" }, [""]);
+  const startLightsGantry = el(
+    "div",
+    { className: "ct-start-lights", role: "status", "aria-live": "polite", "aria-atomic": "true" },
+    [el("div", { className: "ct-lights-row" }, startLamps), startLightsLabel],
+  );
+
   document.body.append(
     explore.popover,
+    startLightsGantry,
     dock,
     drawer,
     miniBar,
@@ -1282,6 +1312,38 @@ export function createTransitShell(
     setPressed(actionCamBtn, active);
   };
 
+  const setViewModeUi = (flat: boolean) => {
+    flatMode = flat;
+    viewBtn.textContent = flatMode ? "3D" : "2D";
+    setPressed(viewBtn, flatMode);
+    viewBtn.setAttribute("aria-label", flatMode ? "Switch to 3D Mode 7 view" : "Switch to 2D flat view");
+  };
+
+  const setStartLights = (phase: StartLightsPhase) => {
+    if (phase === "off") {
+      startLightsGantry.classList.remove("visible");
+      for (const lamp of startLamps) lamp.className = "ct-lamp";
+      startLightsLabel.textContent = "";
+      startLightsLabel.classList.remove("go");
+      return;
+    }
+    startLightsGantry.classList.add("visible");
+    if (phase === "go") {
+      for (const lamp of startLamps) lamp.className = "ct-lamp green";
+      startLightsLabel.textContent = "GO!";
+      startLightsLabel.classList.add("go");
+      return;
+    }
+    let litCount = 3;
+    if (phase === "red1") litCount = 1;
+    else if (phase === "red2") litCount = 2;
+    startLamps.forEach((lamp, i) => {
+      lamp.className = i < litCount ? "ct-lamp red" : "ct-lamp";
+    });
+    startLightsLabel.classList.remove("go");
+    startLightsLabel.textContent = String(4 - litCount);
+  };
+
   const setNightUi = (night: boolean) => {
     isNight = night;
     themeBtn.replaceChildren(glyph(night ? "☀" : "☾"));
@@ -1295,10 +1357,7 @@ export function createTransitShell(
     announce(actionCamActive ? "Action Cam enabled" : "Action Cam disabled");
   });
   viewBtn.addEventListener("click", () => {
-    flatMode = !flatMode;
-    viewBtn.textContent = flatMode ? "3D" : "2D";
-    setPressed(viewBtn, flatMode);
-    viewBtn.setAttribute("aria-label", flatMode ? "Switch to 3D Mode 7 view" : "Switch to 2D flat view");
+    setViewModeUi(!flatMode);
     cb.onViewModeToggle(flatMode);
   });
   themeBtn.addEventListener("click", () => {
@@ -1497,14 +1556,13 @@ export function createTransitShell(
       "▶ Replay Journey",
     ]);
     replayBtn.addEventListener("click", () => cb.onReplayFeature(feature));
-    const copyLinkBtn = el("button", { type: "button", className: CLS_BTN_XS }, ["🔗 Copy link"]);
+    const copyLinkBtn = el("button", { type: "button", className: CLS_BTN_XS }, ["↗ Share"]);
     copyLinkBtn.addEventListener("click", () => {
-      copyTextWithFlash(
-        `${window.location.origin}${window.location.pathname}?feature=${feature.id}`,
-        copyLinkBtn,
-        "✓ Copied!",
-        announce,
-      );
+      const featureUrl = `${window.location.origin}${window.location.pathname}?feature=${feature.id}`;
+      void triggerShareLink(copyLinkBtn, announce, {
+        text: `Watch ${feature.name} move through Chrome's release process in 2026.`,
+        url: featureUrl,
+      });
     });
 
     const heading = el("h2", { className: "ct-drawer-title", tabindex: "-1" }, [feature.name]);
@@ -1742,7 +1800,9 @@ export function createTransitShell(
       gearShift.setGear(gearIdx);
     },
     setActionCamActive,
+    setViewModeUi,
     setNightUi,
+    setStartLights,
     openAbout(isFirstLaunch = false) {
       about.open(isFirstLaunch);
     },
@@ -1810,6 +1870,7 @@ export function createTransitShell(
         liveRegion,
         topHudRow,
         explore.popover,
+        startLightsGantry,
         dock,
         drawer,
         miniBar,

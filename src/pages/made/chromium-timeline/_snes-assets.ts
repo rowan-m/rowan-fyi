@@ -1018,7 +1018,7 @@ export function createPixelCloudRingTexture(isNight: boolean): THREE.CanvasTextu
 
 /* ==================== LIFECYCLE-MANAGED WEBAUDIO RETRO SFX ==================== */
 
-export type RetroSfxKind = "jump" | "clear" | "bonk" | "start";
+export type RetroSfxKind = "jump" | "clear" | "bonk" | "start" | "light" | "go";
 
 export class RetroSfx {
   private ctx: AudioContext | null = null;
@@ -1086,6 +1086,19 @@ export class RetroSfx {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
       osc.start(now);
       osc.stop(now + 0.23);
+    } else if (kind === "light") {
+      osc.frequency.setValueAtTime(392, now);
+      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    } else if (kind === "go") {
+      osc.frequency.setValueAtTime(784, now);
+      osc.frequency.setValueAtTime(1046, now + 0.08);
+      gain.gain.setValueAtTime(0.065, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc.start(now);
+      osc.stop(now + 0.29);
     } else {
       osc.frequency.setValueAtTime(190, now);
       osc.frequency.exponentialRampToValueAtTime(70, now + 0.22);

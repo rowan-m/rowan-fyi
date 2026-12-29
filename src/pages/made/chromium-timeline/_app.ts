@@ -64,6 +64,9 @@ interface CoordinatorState {
   lastHudDay: number;
   elapsedSec: number;
   replay: FeatureReplayState | null;
+  startLightsTimer: number | null;
+  startLightsStage: number;
+  finishDelayTimer: number | null;
 
   selectedFeature: Feature | null;
   hoveredFeature: Feature | null;
@@ -181,7 +184,46 @@ function startFeatureReplay(s: CoordinatorState, feature: Feature): void {
   s.wakeLoop();
 }
 
+function cancelRaceTransitions(s: CoordinatorState): void {
+  if (s.startLightsTimer !== null) {
+    s.startLightsTimer = null;
+    s.startLightsStage = 0;
+    s.shell.setStartLights("off");
+  }
+  s.finishDelayTimer = null;
+}
+
+function beginRaceStartSequence(s: CoordinatorState): void {
+  if (s.game.active) exitDinoMiniGame(s);
+  cancelRaceTransitions(s);
+  s.replay = null;
+  s.playheadDay = s.slice.startDay;
+  s.scene.updatePlayhead(s.playheadDay, s.elapsedSec, false);
+
+  if (s.prefersReducedMotion) {
+    s.playing = true;
+    updateHudIfDayChanged(s, true);
+    s.wakeLoop();
+    return;
+  }
+
+  // Start on full 2D overview with traditional 3-red -> green race start lights!
+  s.playing = false;
+  s.actionCam = false;
+  s.viewMode = "flat";
+  s.shell.setActionCamActive(false);
+  s.shell.setViewModeUi(true);
+  s.scene.setViewMode(true, true);
+  s.startLightsTimer = 0;
+  s.startLightsStage = 1;
+  s.shell.setStartLights("red1");
+  s.sfx.play("light");
+  updateHudIfDayChanged(s, true);
+  s.wakeLoop();
+}
+
 function startDinoMiniGame(s: CoordinatorState, fromUserGesture = true): void {
+  cancelRaceTransitions(s);
   s.replay = null;
   s.selectedFeature = null;
   s.hoveredFeature = null;
@@ -257,6 +299,7 @@ function bindPointerInteractions(s: CoordinatorState, signal: AbortSignal): void
       if (picked.dino) {
         startDinoMiniGame(s, true);
       } else if (picked.feature) {
+        cancelRaceTransitions(s);
         releaseActionCamInPlace(s);
         s.replay = null;
         s.selectedFeature = picked.feature;
@@ -267,6 +310,7 @@ function bindPointerInteractions(s: CoordinatorState, signal: AbortSignal): void
         refreshSpotlight(s);
         syncUrl(s);
       } else if (picked.station) {
+        cancelRaceTransitions(s);
         releaseActionCamInPlace(s);
         s.replay = null;
         s.selectedFeature = null;
@@ -285,7 +329,10 @@ function bindPointerInteractions(s: CoordinatorState, signal: AbortSignal): void
     (ev) => {
       if (s.game.active) return;
       if (ev.buttons > 0) {
-        if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 5) moved = true;
+        if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 5) {
+          moved = true;
+          cancelRaceTransitions(s);
+        }
         return;
       }
       if (ev.pointerType === "touch") return;
@@ -299,7 +346,8 @@ function bindPointerInteractions(s: CoordinatorState, signal: AbortSignal): void
         const picked = s.scene.pickAtClientCoords(lastHoverX, lastHoverY);
         const hitWorld = Boolean(picked.dino || picked.feature || picked.station);
         dom.classList.toggle("pointer", hitWorld);
-        if (hitWorld) releaseActionCamInPlace(s);
+        // Hover only interrupts Action Cam when the race is paused; dragging/clicking always interrupt!
+        if (hitWorld && !s.playing) releaseActionCamInPlace(s);
         if (picked.dino) {
           if (s.hoveredFeature) {
             s.hoveredFeature = null;
@@ -377,6 +425,7 @@ function handleGameKeyDown(s: CoordinatorState, ev: KeyboardEvent): boolean {
 function bindPlaybackAndKeyboard(s: CoordinatorState, signal: AbortSignal): void {
   const togglePlay = () => {
     if (s.game.active) exitDinoMiniGame(s);
+    cancelRaceTransitions(s);
     s.replay = null;
     if (!s.playing && s.playheadDay >= s.slice.endDay) s.playheadDay = s.slice.startDay;
     s.playing = !s.playing;
@@ -385,23 +434,12 @@ function bindPlaybackAndKeyboard(s: CoordinatorState, signal: AbortSignal): void
   };
 
   s.shell.playBtn.addEventListener("click", togglePlay, { signal });
-  s.shell.restartBtn.addEventListener(
-    "click",
-    () => {
-      if (s.game.active) exitDinoMiniGame(s);
-      s.replay = null;
-      s.playheadDay = s.slice.startDay;
-      s.playing = true;
-      s.scene.updatePlayhead(s.playheadDay, s.elapsedSec, true);
-      updateHudIfDayChanged(s, true);
-      s.wakeLoop();
-    },
-    { signal },
-  );
+  s.shell.restartBtn.addEventListener("click", () => beginRaceStartSequence(s), { signal });
   s.shell.scrubber.addEventListener(
     "input",
     () => {
       if (s.game.active) exitDinoMiniGame(s);
+      cancelRaceTransitions(s);
       s.replay = null;
       const frac = Number(s.shell.scrubber.value) / 1000;
       s.playheadDay = s.slice.startDay + frac * (s.slice.endDay - s.slice.startDay);
@@ -442,7 +480,12 @@ function bindPlaybackAndKeyboard(s: CoordinatorState, signal: AbortSignal): void
         s.shell.setActiveGear(s.gearIdx);
         s.shell.announce(`Playback speed set to gear ${s.gearIdx + 1}`);
       } else if (ev.key === "c" || ev.key === "C") {
+        cancelRaceTransitions(s);
         s.actionCam = !s.actionCam;
+        if (s.actionCam) {
+          s.viewMode = "3d";
+          s.shell.setViewModeUi(false);
+        }
         s.shell.setActionCamActive(s.actionCam);
         s.scene.setActionCam(s.actionCam, () => {
           s.actionCam = false;
@@ -474,8 +517,66 @@ function bindPlaybackAndKeyboard(s: CoordinatorState, signal: AbortSignal): void
   );
 }
 
+function stepStartLights(state: CoordinatorState, dt: number): void {
+  if (state.startLightsTimer === null) return;
+  state.startLightsTimer += dt;
+  const t = state.startLightsTimer;
+  if (t >= 0.45 && state.startLightsStage < 2) {
+    state.startLightsStage = 2;
+    state.shell.setStartLights("red2");
+    state.sfx.play("light");
+  } else if (t >= 0.9 && state.startLightsStage < 3) {
+    state.startLightsStage = 3;
+    state.shell.setStartLights("red3");
+    state.sfx.play("light");
+  } else if (t >= 1.35 && state.startLightsStage < 4) {
+    state.startLightsStage = 4;
+    state.shell.setStartLights("go");
+    state.sfx.play("go");
+    state.playing = true;
+    state.viewMode = "3d";
+    state.shell.setViewModeUi(false);
+    state.actionCam = true;
+    state.shell.setActionCamActive(true);
+    state.scene.setActionCam(
+      true,
+      () => {
+        state.actionCam = false;
+        state.shell.setActionCamActive(false);
+      },
+      false,
+    );
+    updateHudIfDayChanged(state, true);
+  } else if (t >= 1.95) {
+    state.startLightsTimer = null;
+    state.startLightsStage = 0;
+    state.shell.setStartLights("off");
+  }
+}
+
 function stepFrame(state: CoordinatorState, dt: number): void {
   state.scene.updateAmbient(state.elapsedSec, dt);
+
+  if (state.startLightsTimer !== null) {
+    stepStartLights(state, dt);
+  }
+
+  if (state.finishDelayTimer !== null) {
+    state.finishDelayTimer -= dt;
+    if (state.finishDelayTimer <= 0) {
+      state.finishDelayTimer = null;
+      const shippedNow = state.slice.features.filter(
+        (f) => getStageAtTime(f, dayOffsetToMs(state.data.baseMs, state.playheadDay)) === "shipped",
+      ).length;
+      state.shell.openFinishModal(
+        Math.max(shippedNow, state.totalShippedInRange),
+        state.layout.stations.length,
+        state.startDate,
+        state.endDate,
+      );
+    }
+    return;
+  }
 
   if (state.game.active) {
     const res = state.game.step(dt, state.playheadDay, state.slice.startDay, state.slice.endDay, state.layout.stations);
@@ -515,17 +616,15 @@ function stepFrame(state: CoordinatorState, dt: number): void {
     if (state.playheadDay >= maxPlayDay) {
       state.playheadDay = maxPlayDay;
       state.playing = false;
+      state.actionCam = false;
+      state.viewMode = "flat";
+      state.shell.setActionCamActive(false);
+      state.shell.setViewModeUi(true);
+      state.scene.setViewMode(true, false);
       state.scene.updatePlayhead(state.playheadDay, state.elapsedSec, false);
       updateHudIfDayChanged(state, true);
-      const shippedNow = state.slice.features.filter(
-        (f) => getStageAtTime(f, dayOffsetToMs(state.data.baseMs, state.playheadDay)) === "shipped",
-      ).length;
-      state.shell.openFinishModal(
-        Math.max(shippedNow, state.totalShippedInRange),
-        state.layout.stations.length,
-        state.startDate,
-        state.endDate,
-      );
+      // Let the camera smoothly pull back to the 2D overview before presenting the Finish modal
+      state.finishDelayTimer = state.prefersReducedMotion ? 0.01 : 1.05;
       return;
     }
     updateHudIfDayChanged(state, false);
@@ -583,10 +682,14 @@ export function initChromiumTransit(): void {
 
       const preFeature = initial.featureId ? (data.featureById.get(initial.featureId) ?? null) : null;
       const shouldShowAbout = !hasSeenAboutModal() && !initial.at && !preFeature && !initial.dinoGame;
-      const defaultActionCam = !prefersReducedMotion && initial.view !== "flat" && !initial.dinoGame;
+      const shouldRunRaceIntro =
+        !prefersReducedMotion && initial.view !== "flat" && !initial.at && !preFeature && !initial.dinoGame;
+      const defaultActionCam =
+        !prefersReducedMotion && initial.view !== "flat" && !initial.dinoGame && !shouldRunRaceIntro;
 
       const applySlice = async (newStart: string, newEnd: string, newCat: string) => {
         if (state.game.active) exitDinoMiniGame(state);
+        cancelRaceTransitions(state);
         state.replay = null;
         state.startDate = newStart;
         state.endDate = newEnd;
@@ -675,13 +778,19 @@ export function initChromiumTransit(): void {
         },
         onThemeToggle: (night) => void applyTheme(night, true),
         onViewModeToggle: (flat) => {
+          cancelRaceTransitions(state);
           state.viewMode = flat ? "flat" : "3d";
           state.scene.setViewMode(flat);
           syncUrl(state);
           state.wakeLoop();
         },
         onActionCamToggle: (active) => {
+          cancelRaceTransitions(state);
           state.actionCam = active;
+          if (active) {
+            state.viewMode = "3d";
+            state.shell.setViewModeUi(false);
+          }
           state.scene.setActionCam(active, () => {
             state.actionCam = false;
             state.shell.setActionCamActive(false);
@@ -689,6 +798,7 @@ export function initChromiumTransit(): void {
           state.wakeLoop();
         },
         onCameraReset: () => {
+          cancelRaceTransitions(state);
           state.scene.resetCamera();
           state.wakeLoop();
         },
@@ -697,21 +807,15 @@ export function initChromiumTransit(): void {
           state.wakeLoop();
         },
         onAboutFirstDismiss: () => {
-          if (!state.prefersReducedMotion && !state.game.active) {
+          if (shouldRunRaceIntro && !state.game.active) {
+            beginRaceStartSequence(state);
+          } else if (!state.prefersReducedMotion && !state.game.active) {
             state.playing = true;
             updateHudIfDayChanged(state, true);
+            state.wakeLoop();
           }
-          state.wakeLoop();
         },
-        onRestartTimeline: () => {
-          if (state.game.active) exitDinoMiniGame(state);
-          state.replay = null;
-          state.playheadDay = state.slice.startDay;
-          state.playing = true;
-          state.scene.updatePlayhead(state.playheadDay, state.elapsedSec, true);
-          updateHudIfDayChanged(state, true);
-          state.wakeLoop();
-        },
+        onRestartTimeline: () => beginRaceStartSequence(state),
         onModalOpenChange: (open) => {
           state.modalOpen = open;
           if (open) stopLoop();
@@ -738,18 +842,21 @@ export function initChromiumTransit(): void {
         layout,
         totalShippedInRange: countTotalShippedInRange(layout),
         expressStartDay,
-        viewMode: initial.view === "flat" ? "flat" : "3d",
+        viewMode: initial.view === "flat" || shouldRunRaceIntro ? "flat" : "3d",
         themeOverride: initialOverride,
         isNight: initialNight,
         prefersReducedMotion,
         modalOpen: false,
-        playing: !prefersReducedMotion && !initial.at && !shouldShowAbout,
+        playing: !prefersReducedMotion && !initial.at && !shouldShowAbout && !shouldRunRaceIntro,
         gearIdx: 1,
         actionCam: defaultActionCam,
         playheadDay: startPlayhead,
         lastHudDay: -99999,
         elapsedSec: 0,
         replay: null,
+        startLightsTimer: null,
+        startLightsStage: 0,
+        finishDelayTimer: null,
         selectedFeature: null,
         hoveredFeature: null,
         previewFeature: null,
@@ -758,7 +865,10 @@ export function initChromiumTransit(): void {
 
       scene.setReducedMotion(prefersReducedMotion);
       if (initialNight) await scene.setNightMode(true);
-      if (initial.view === "flat") scene.setViewMode(true, true);
+      if (state.viewMode === "flat") {
+        scene.setViewMode(true, true);
+        shell.setViewModeUi(true);
+      }
 
       // Non-blocking chunked terrain & GPU setup with live Step 2/2 progress!
       await scene.setLayout(layout, (frac) => {
@@ -860,6 +970,8 @@ export function initChromiumTransit(): void {
           !state.playing &&
           !state.replay &&
           !state.game.active &&
+          state.startLightsTimer === null &&
+          state.finishDelayTimer === null &&
           !scene.isCameraAnimating
         ) {
           return false;
@@ -875,7 +987,13 @@ export function initChromiumTransit(): void {
         rafId = requestAnimationFrame(tick);
 
         const activeMotion =
-          state.playing || Boolean(state.replay) || state.game.active || state.actionCam || scene.isCameraAnimating;
+          state.playing ||
+          Boolean(state.replay) ||
+          state.game.active ||
+          state.actionCam ||
+          state.startLightsTimer !== null ||
+          state.finishDelayTimer !== null ||
+          scene.isCameraAnimating;
         let minFrameMs = 0;
         if (!activeMotion) {
           minFrameMs = scene.isMobile ? 84 : 66; // ~12-15fps gentle idle ocean/cloud shimmer
@@ -942,6 +1060,8 @@ export function initChromiumTransit(): void {
       if (shouldShowAbout) {
         // Opening About pauses RAF until user taps "Start watching" (zero background GPU burn!)
         shell.openAbout(true);
+      } else if (shouldRunRaceIntro) {
+        beginRaceStartSequence(state);
       } else {
         startLoop();
       }

@@ -114,6 +114,20 @@ function makeCompactFixture(): { core: CompactCorePayload; events: CompactEvents
         k: [3, 1, 2, 1],
       },
       {
+        // Retroactively updated M143 record with a 2026 timestamp — shipped before 2026 (M144), must be excluded!
+        i: 405,
+        n: "Restricting spelling and grammar highlights",
+        c: 0,
+        t: 0,
+        m: 143,
+        s: [
+          [0, 647],
+          [3, 769],
+          [5, 769, 143],
+        ],
+        k: [1, 3, 4, 20],
+      },
+      {
         // Dirty legacy milestone record tagged M80 with a 2026 timestamp — must be quarantined!
         i: 404,
         n: "Legacy M80 Metadata Artifact",
@@ -270,13 +284,13 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     expect(getSeasonAtMs(parseMs("2026-10-15"))).toBe("autumn");
     expect(getSeasonAtMs(parseMs("2026-12-15"))).toBe("winter");
 
-    // 53-bit ChromeStatus IDs hash to distinct lanes and micro-staggers (bounded <= 8.5d)
+    // 53-bit ChromeStatus IDs hash to distinct lanes and drafting staggers (bounded <= 24d)
     const sampleIds = [5162859838046208, 5149982495473664, 5172185950027776, 5113519903342592, 5094270291673088];
     expect(new Set(sampleIds.map((id) => computeLaneJitter(id).toFixed(3))).size).toBe(sampleIds.length);
     for (const id of sampleIds) {
       const lag = computeMicroLagDays(id);
       expect(lag).toBeGreaterThanOrEqual(0);
-      expect(lag).toBeLessThanOrEqual(8.5);
+      expect(lag).toBeLessThanOrEqual(24.0);
     }
 
     const spot = buildSpotlightWaypoints(packed101, slice.startDay, slice.endDay);

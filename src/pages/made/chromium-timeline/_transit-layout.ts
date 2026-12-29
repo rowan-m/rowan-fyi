@@ -19,7 +19,8 @@ export const CURVE_Z_BIAS = -2.0;
 
 export const SWITCH_DAYS = 7.5;
 export const SHIP_SURGE_DAYS = 2.6;
-export const LANE_SPREAD_Z = 1.02;
+export const LANE_SPREAD_Z = 1.95;
+export const VEHICLE_BASE_SIZE = 2.18;
 export const PIT_WAIT_DAYS = 24.0;
 export const PIT_MERGE_DAYS = 3.2;
 export const PARK_DRIVE_DAYS = 3.2;
@@ -142,13 +143,26 @@ function hashFeatureId(featureId: number, salt: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
+const SUB_TRACK_NORM: readonly number[] = [-1.0, -0.34, 0.34, 1.0];
+
+/** Spreads cars across 4 distinct parallel sub-tracks inside each lane with subtle jitter. */
 export function computeLaneJitter(featureId: number): number {
-  return (hashFeatureId(featureId, 0x243f6a88) / 0xffffffff) * 2 - 1;
+  const h = hashFeatureId(featureId, 0x243f6a88);
+  const sub = SUB_TRACK_NORM[h & 3];
+  const fine = (((h >>> 8) & 0xff) / 255 - 0.5) * 0.22;
+  return Math.max(-1.05, Math.min(1.05, sub + fine));
 }
 
-/** Honest micro-stagger (0..8.5 days) to give racing peloton cars breathing room without distorting chronology. */
+/** Deterministic drafting spread (0..24 days) so pelotons race in a readable formation instead of clumping. */
 export function computeMicroLagDays(featureId: number): number {
-  return (hashFeatureId(featureId, 0x85a308d3) / 0xffffffff) * 8.5;
+  return (hashFeatureId(featureId, 0x85a308d3) / 0xffffffff) * 24.0;
+}
+
+/** Deterministic paint livery variant (0..5) for visual separation between nearby same-type vehicles. */
+export function computePaintVariant(featureId: number, vehicleTypeIdx: number): number {
+  // Keep hearses solemn dark black
+  if (vehicleTypeIdx === 3) return 0;
+  return hashFeatureId(featureId, 0x6a09e667) % 6;
 }
 
 export function featureTypeToBrickKind(ft: FeatureType): number {
@@ -235,6 +249,7 @@ export interface PackedFeatureLayout {
   times: [number, number, number, number, number, number];
   stageIds: [number, number, number, number, number, number];
   vehicleTypeIdx: number;
+  paintVariant: number;
   shipHandoffDay: number;
   parkX: number;
   parkZ: number;
@@ -280,6 +295,15 @@ export interface EvaluatedTrainPos {
   airborne: boolean;
   docked: boolean;
   staging: boolean;
+}
+
+function computeEffectiveLag(p: PackedFeatureLayout, playheadDay: number, nextRaw: number): number {
+  if (nextRaw >= 1e8) return p.microLagDays;
+  const daysToNext = nextRaw - playheadDay;
+  if (daysToNext >= 22) return p.microLagDays;
+  // Pull forward smoothly toward the front of the pack as a feature approaches its next stage hop!
+  const surge = 1 - smoothstep(0, 22, daysToNext);
+  return p.microLagDays * (1 - surge * 0.82);
 }
 
 export function evaluateTrainWorldPos(
@@ -361,7 +385,8 @@ export function evaluateTrainWorldPos(
   const switchFrac = stageChanged ? smoothstep(0, switchDur, switchAge) : 1;
   const airborne = stageChanged && switchAge >= 0 && switchAge < switchDur;
 
-  const xDay = Math.max(startDay, Math.max(enteredDay, Math.min(endDay, playheadDay) - p.microLagDays));
+  const lag = computeEffectiveLag(p, playheadDay, nextRaw);
+  const xDay = Math.max(startDay, Math.max(enteredDay, Math.min(endDay, playheadDay) - lag));
   const fr = courseFrame(dayToU(Math.min(endDay, xDay), startDay, endDay));
   const fromOff = STAGE_Z_ARRAY[prevStage] + p.laneJitter * LANE_SPREAD_Z;
   const toOff = STAGE_Z_ARRAY[curStage] + p.laneJitter * LANE_SPREAD_Z;
@@ -424,7 +449,7 @@ function writeStagingSlot(
   const entryOff = STAGE_Z_ARRAY[entryStage] + p.laneJitter * LANE_SPREAD_Z;
   const mergeFrac = smoothstep(t0 - PIT_MERGE_DAYS, t0, playheadDay);
   const laneOff = pitOff + (entryOff - pitOff) * mergeFrac;
-  const sz = 2.65 * smoothstep(0, 2.5, playheadDay - (t0 - PIT_WAIT_DAYS)) * 0.8;
+  const sz = VEHICLE_BASE_SIZE * smoothstep(0, 2.5, playheadDay - (t0 - PIT_WAIT_DAYS)) * 0.82;
   out[o] = cx - tz * laneOff;
   out[o + 1] = 0.08 + Math.sin(mergeFrac * Math.PI) * 0.7;
   out[o + 2] = cz + tx * laneOff;
@@ -461,7 +486,7 @@ function writeParkedSlot(
   const stX = cx - tz * STAGE_Z.shipped;
   const stZ = cz + tx * STAGE_Z.shipped;
   const parkFrac = smoothstep(p.shipHandoffDay, p.shipHandoffDay + PARK_DRIVE_DAYS, playheadDay);
-  const sz = 2.65 * 0.86;
+  const sz = VEHICLE_BASE_SIZE * 0.86;
   out[o] = stX + (p.parkX - stX) * parkFrac;
   out[o + 1] = 0.08 + Math.sin(parkFrac * Math.PI) * 0.65;
   out[o + 2] = stZ + (p.parkZ - stZ) * parkFrac;
@@ -504,7 +529,8 @@ function writeMovingSlot(
   const switchAge = playheadDay - enteredDay;
   const switchFrac = stageChanged ? smoothstep(0, switchDur, switchAge) : 1;
 
-  const xDay = Math.max(startDay, Math.max(enteredDay, Math.min(endDay, playheadDay) - p.microLagDays));
+  const lag = computeEffectiveLag(p, playheadDay, nextRaw);
+  const xDay = Math.max(startDay, Math.max(enteredDay, Math.min(endDay, playheadDay) - lag));
   const u = -1 + (Math.min(endDay, xDay) - startDay) * invSpan2;
   const a1 = u * w1 + CURVE_PHASE1;
   const a2 = u * w2 + CURVE_PHASE2;
@@ -531,7 +557,7 @@ function writeMovingSlot(
     squashY = 1 - b * 0.16;
   }
 
-  const baseSz = 2.65 * smoothstep(0, 2.0, playheadDay - p.times[0]) * (1 + sinArc * 0.22);
+  const baseSz = VEHICLE_BASE_SIZE * smoothstep(0, 2.0, playheadDay - p.times[0]) * (1 + sinArc * 0.22);
   out[o] = cx - tz * laneOff + tx * arcSway;
   out[o + 1] = 0.08 + sinArc * arcH;
   out[o + 2] = cz + tx * laneOff + tz * arcSway;
@@ -838,10 +864,12 @@ export function buildTransitWorldLayout(slice: DatasetSlice): TransitWorldLayout
     const st = f.shippedMilestone ? stationByMstone.get(f.shippedMilestone) : undefined;
     const shipHandoffDay = st ? st.milestone.stableDay : -1e9;
 
+    const vehicleTypeIdx = featureTypeToVehicleIdx(f.featureType, f.category);
     const item: PackedFeatureLayout = {
       feature: f,
       index: i,
-      vehicleTypeIdx: featureTypeToVehicleIdx(f.featureType, f.category),
+      vehicleTypeIdx,
+      paintVariant: computePaintVariant(f.id, vehicleTypeIdx),
       times,
       stageIds,
       shipHandoffDay,

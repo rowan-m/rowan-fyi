@@ -104,12 +104,13 @@ export function createFeaturePool(layout: TransitWorldLayout): GpuFeaturePoolHan
   const dyn1 = new THREE.InterleavedBufferAttribute(interleaved, 4, 4, false);
   const dyn2 = new THREE.InterleavedBufferAttribute(interleaved, 2, 8, false);
 
-  const staticArr = new Float32Array(count * 2);
+  const staticArr = new Float32Array(count * 3);
   for (let i = 0; i < layout.packed.length; i++) {
-    staticArr[i * 2] = i;
-    staticArr[i * 2 + 1] = layout.packed[i].vehicleTypeIdx;
+    staticArr[i * 3] = i;
+    staticArr[i * 3 + 1] = layout.packed[i].vehicleTypeIdx;
+    staticArr[i * 3 + 2] = layout.packed[i].paintVariant;
   }
-  const staticMeta = new THREE.InstancedBufferAttribute(staticArr, 2);
+  const staticMeta = new THREE.InstancedBufferAttribute(staticArr, 3);
 
   let lastDay = Number.NaN;
   const sync = (playheadDay: number, force = false) => {
@@ -379,7 +380,7 @@ const FEATURES_VERT_SHADER = /* glsl */ `
 attribute vec4 aDyn0;
 attribute vec4 aDyn1;
 attribute vec2 aDyn2;
-attribute vec2 aStaticMeta;
+attribute vec3 aStaticMeta;
 ${GLSL_STAGE_LOOKUP}
 ${GLSL_DIR_ROW}
 uniform float uAnimFrame;
@@ -388,12 +389,23 @@ uniform float uDimOthers;
 uniform float uTrafficOpacity;
 varying vec2 vUv;
 varying vec3 vStageCol;
+varying vec3 vPaintTint;
 varying float vAlpha;
+vec3 lookupPaintTint(float variant, float vType){
+  if(abs(vType-3.0)<0.25)return vec3(1.0);
+  int idx=int(variant+0.5);
+  if(idx==1)return vec3(1.06,0.92,0.90);
+  if(idx==2)return vec3(0.90,0.98,1.08);
+  if(idx==3)return vec3(1.06,1.03,0.86);
+  if(idx==4)return vec3(0.90,1.05,0.93);
+  if(idx==5)return vec3(1.02,0.92,1.08);
+  return vec3(1.0);
+}
 void main(){
   float sx=aDyn0.w;
   bool isSelected=abs(aStaticMeta.x-uSelectedIdx)<0.25;
   if(sx<=0.001||(isSelected&&uDimOthers>0.5)){
-    vAlpha=0.0;vUv=vec2(0.0);vStageCol=vec3(1.0);
+    vAlpha=0.0;vUv=vec2(0.0);vStageCol=vec3(1.0);vPaintTint=vec3(1.0);
     gl_Position=vec4(2.0,2.0,2.0,1.0);return;
   }
   vec3 pos=aDyn0.xyz;
@@ -419,6 +431,7 @@ void main(){
   float vBase=(3.0-dirRow)*0.25;
   vUv=vec2((aStaticMeta.y+uv.x)*0.125,vBase+uv.y*0.25);
   vStageCol=lookupStageColor(int(aDyn2.x+0.5));
+  vPaintTint=lookupPaintTint(aStaticMeta.z,aStaticMeta.y);
   vAlpha=(uDimOthers>0.5?0.16:1.0)*uTrafficOpacity;
   gl_Position=projectionMatrix*viewMatrix*vec4(worldPos,1.0);
 }`;
@@ -428,6 +441,7 @@ precision mediump float;
 uniform sampler2D uAtlas;
 varying vec2 vUv;
 varying vec3 vStageCol;
+varying vec3 vPaintTint;
 varying float vAlpha;
 void main(){
   if(vAlpha<=0.015)discard;
@@ -437,6 +451,8 @@ void main(){
   if(rgb.r>0.72&&rgb.b>0.72&&rgb.g<0.45){
     float hi=smoothstep(0.05,0.28,rgb.g);
     rgb=mix(vStageCol,min(vec3(1.0),vStageCol*1.45+vec3(0.28)),hi);
+  }else if(max(rgb.r,max(rgb.g,rgb.b))>0.24){
+    rgb=clamp(rgb*vPaintTint,0.0,1.0);
   }
   gl_FragColor=vec4(rgb,vAlpha);
   #include <colorspace_fragment>
@@ -521,6 +537,7 @@ uniform vec3 uStageCol;
 uniform float uScale;
 varying vec2 vUv;
 varying vec3 vStageCol;
+varying vec3 vPaintTint;
 varying float vAlpha;
 void main(){
   vec3 camRight=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
@@ -530,6 +547,7 @@ void main(){
   vec3 worldPos=uPos+camRight*(position.x*uScale)+camUp*((position.y+0.5)*uScale);
   vUv=vec2((uTypeIdx+uv.x)*0.125,(3.0-dirRow)*0.25+uv.y*0.25);
   vStageCol=uStageCol;
+  vPaintTint=vec3(1.0);
   vAlpha=1.0;
   gl_Position=projectionMatrix*viewMatrix*vec4(worldPos,1.0);
 }`;
@@ -542,7 +560,7 @@ export function createGpuSpotlightCarMesh(atlas: THREE.Texture): GpuSpotlightCar
     uTangentXZ: { value: new THREE.Vector2(1, 0) },
     uTypeIdx: { value: 0 },
     uStageCol: { value: new THREE.Color(0x22c55e) },
-    uScale: { value: 3.4 },
+    uScale: { value: 2.95 },
   };
   const mat = new THREE.ShaderMaterial({
     vertexShader: SPOTLIGHT_CAR_VERT,
@@ -581,7 +599,7 @@ export interface GpuShadowsHandle {
 const SHADOWS_VERT_SHADER = /* glsl */ `
 attribute vec4 aDyn0;
 attribute vec2 aDyn2;
-attribute vec2 aStaticMeta;
+attribute vec3 aStaticMeta;
 uniform float uSelectedIdx;
 uniform float uDimOthers;
 uniform float uTrafficOpacity;
@@ -592,7 +610,7 @@ void main(){
   float ps=(aDyn2.y>0.5&&!isSel)?0.78:1.0;
   float hf=clamp(1.0-aDyn0.y*0.055,0.4,1.0);
   float s=ps*hf*(isSel?1.25:1.0);
-  vec3 worldPos=vec3(aDyn0.x+position.x*2.05*s,0.09,aDyn0.z+position.z*1.2*s);
+  vec3 worldPos=vec3(aDyn0.x+position.x*1.75*s,0.09,aDyn0.z+position.z*1.02*s);
   float baseA=(uDimOthers>0.5&&!isSel)?0.06:0.34;
   vAlpha=baseA*hf*(isSel?1.0:uTrafficOpacity);
   gl_Position=projectionMatrix*modelViewMatrix*vec4(worldPos,1.0);
