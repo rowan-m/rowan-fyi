@@ -15,7 +15,14 @@ import {
 } from "./_data";
 import { DinoBarGame, computeLapSpeedMult } from "./_dino-game";
 import { buildCleanShareUrl, triggerShareLink } from "./_panels";
-import { STORY_LENSES, matchCategoryOrLens, resolveActiveBroadcast } from "./_stories";
+import {
+  STORY_LENSES,
+  buildRunCommentaryScript,
+  matchCategoryOrLens,
+  pickPreStartGridLine,
+  resolveActiveBroadcast,
+  resolveCommentaryAtDay,
+} from "./_stories";
 import {
   BRICK_LAYER_STEP,
   FEATURE_DYN_STRIDE,
@@ -639,5 +646,76 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("composes varied F1-style race commentary referencing real milestones and features across runs", () => {
+    const { core, events } = makeCompactFixture();
+    const data = hydrateCompactData(core, events);
+    const slice = sliceDataset(data, parseMs("2026-01-01"), parseMs("2026-12-28"));
+    const layout = buildTransitWorldLayout(slice);
+
+    const makeRng = (seed: number) => {
+      let s = seed >>> 0;
+      return () => {
+        s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+    };
+
+    const runA = buildRunCommentaryScript(layout.stations, slice.startDay, slice.endDay, makeRng(11));
+    const runB = buildRunCommentaryScript(layout.stations, slice.startDay, slice.endDay, makeRng(99));
+
+    expect(runA[0].id).toBe("lights-out");
+    expect(runA[runA.length - 1].id).toBe("finish");
+    expect(pickPreStartGridLine(makeRng(7)).badge).toBe("GRID");
+
+    const m153A = runA.find((c) => c.id === "m153");
+    const m153B = runB.find((c) => c.id === "m153");
+    expect(m153A).toBeDefined();
+    expect(m153B).toBeDefined();
+    expect(m153A?.accent).toBe("express");
+    expect(m153A?.text).toContain("M153");
+    expect(m153A?.text).toContain("Sample Web Feature");
+
+    // Different seeds compose different commentary phrasing on separate runs
+    expect(runA.map((c) => c.text).join("|")).not.toBe(runB.map((c) => c.text).join("|"));
+
+    // No em-dashes in generated commentary lines
+    for (const cue of [...runA, ...runB]) {
+      expect(cue.text).not.toContain("—");
+    }
+
+    // Playhead resolution advances cleanly from start -> milestone -> finish
+    expect(resolveCommentaryAtDay(runA, slice.startDay)?.id).toBe("lights-out");
+    expect(resolveCommentaryAtDay(runA, 982)?.id).toBe("m153");
+    expect(resolveCommentaryAtDay(runA, slice.endDay + 2)?.id).toBe("finish");
+
+    // Deprecation stations strip repetitive "Deprecate and Remove:" prefixes cleanly
+    const removalStations = layout.stations.map((st) =>
+      st.milestone.mstone === 153
+        ? {
+            ...st,
+            shippedFeatures: [
+              {
+                ...data.features[0],
+                id: 9001,
+                name: "Deprecate and Remove: Protected Audience",
+                featureType: "deprecation" as const,
+              },
+              {
+                ...data.features[1],
+                id: 9002,
+                name: "Deprecate and Remove Shared Storage API",
+                featureType: "deprecation" as const,
+              },
+            ],
+          }
+        : st,
+    );
+    const remRun = buildRunCommentaryScript(removalStations, slice.startDay, slice.endDay, makeRng(42));
+    const remM153 = remRun.find((c) => c.id === "m153");
+    expect(remM153?.text).toContain("Protected Audience");
+    expect(remM153?.text).toContain("Shared Storage API");
+    expect(remM153?.text).not.toMatch(/Deprecate and Remove/i);
   });
 });

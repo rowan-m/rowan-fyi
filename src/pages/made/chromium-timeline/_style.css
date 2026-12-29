@@ -1253,6 +1253,58 @@
   }
 
   /* Bottom Floating Transport Dock */
+  .ct-subtitles {
+    position: fixed;
+    left: 50%;
+    bottom: calc(var(--safe-bottom) + 76px);
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: min(760px, calc(100dvw - var(--safe-left) - var(--safe-right)));
+    z-index: 41;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 7px 13px;
+    background: rgba(14, 19, 32, 0.9);
+    color: #f8fafc;
+    border: 2px solid #090d16;
+    box-shadow:
+      inset 0 0 0 1px rgba(248, 250, 252, 0.16),
+      3px 3px 0 rgba(9, 13, 22, 0.72);
+    font-family: var(--font-sans);
+    font-size: 0.84rem;
+    font-weight: 600;
+    line-height: 1.38;
+    pointer-events: none;
+    contain: layout style paint;
+  }
+  .ct-subtitles.hidden,
+  .ct-subtitles.hidden-by-dino {
+    display: none;
+  }
+  .ct-sub-badge {
+    flex-shrink: 0;
+    padding: 1px 6px;
+    background: #fbbf24;
+    color: #141925;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .ct-sub-badge.express {
+    background: #ef4444;
+    color: #ffffff;
+  }
+  .ct-sub-badge.finish {
+    background: #22c55e;
+    color: #09130c;
+  }
+  .ct-sub-text {
+    text-wrap: pretty;
+  }
+
   .ct-dock {
     position: fixed;
     left: 50%;
@@ -1609,6 +1661,23 @@
       width: calc(100dvw - max(12px, env(safe-area-inset-left) + env(safe-area-inset-right)));
       padding: 6px 8px;
       gap: 6px;
+    }
+    .ct-subtitles {
+      bottom: calc(max(6px, env(safe-area-inset-bottom)) + 102px);
+      width: calc(100dvw - 12px);
+      max-width: calc(100dvw - 12px);
+      padding: 6px 9px;
+      font-size: 0.74rem;
+      line-height: 1.32;
+      gap: 6px;
+    }
+    .ct-sub-badge {
+      font-size: 0.62rem;
+      padding: 1px 5px;
+    }
+    body:has(.ct-drawer:not(.hidden)) .ct-subtitles,
+    body:has(.ct-mini-bar:not(.hidden)) .ct-subtitles {
+      display: none;
     }
     .ct-playback-row {
       flex-wrap: nowrap;

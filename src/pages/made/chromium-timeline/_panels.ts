@@ -19,7 +19,7 @@ import {
   parseMs,
 } from "./_data";
 import type { DinoGameSnapshot } from "./_dino-game";
-import { STORY_LENSES, computeFeatureVerdict, type BroadcastBeat } from "./_stories";
+import { STORY_LENSES, computeFeatureVerdict, type BroadcastBeat, type CommentaryCue } from "./_stories";
 import type { ActivityBin, MilestoneStation } from "./_transit-layout";
 import type { Feature, LiveFeatureDetail, LoadProgress, StageKey, TimelineDataset, UrlState } from "./_types";
 
@@ -36,6 +36,10 @@ const GEAR_KNOB_X: readonly number[] = [16, 42, 68];
 
 function setPressed(btn: Element, on: boolean): void {
   btn.setAttribute("aria-pressed", String(on));
+}
+
+function setAriaLabel(btn: Element, label: string): void {
+  btn.setAttribute("aria-label", label);
 }
 
 const copyTimers = new WeakMap<HTMLButtonElement, { timer: ReturnType<typeof setTimeout>; orig: string }>();
@@ -355,6 +359,10 @@ function createAboutDialog(
             el("li", {}, [
               el("span", { className: CLS_KBD_GROUP }, [kbd("M")]),
               el("span", {}, ["Mute or unmute SFX"]),
+            ]),
+            el("li", {}, [
+              el("span", { className: CLS_KBD_GROUP }, [kbd("S")]),
+              el("span", {}, ["Toggle commentary subtitles"]),
             ]),
             el("li", {}, [
               el("span", { className: CLS_KBD_GROUP }, [kbd("Esc")]),
@@ -1014,6 +1022,7 @@ export interface TransitShellCallbacks {
   onDinoRetry: () => void;
   onDinoExit: () => void;
   onMuteToggle: (muted: boolean) => void;
+  onSubtitlesToggle: (enabled: boolean) => void;
 }
 
 export type StartLightsPhase = "off" | "red1" | "red2" | "red3" | "go";
@@ -1030,6 +1039,8 @@ export interface TransitShellHandle {
   setViewModeUi: (flat: boolean) => void;
   setNightUi: (isNight: boolean) => void;
   setMutedUi: (muted: boolean) => void;
+  setSubtitlesUi: (enabled: boolean) => void;
+  setCommentary: (cue: CommentaryCue | null) => void;
   setStartLights: (phase: StartLightsPhase) => void;
   openAbout: (isFirstLaunch?: boolean) => void;
   openFinishModal: (shipped: number, releaseCount: number, startIso: string, endIso: string) => void;
@@ -1057,10 +1068,12 @@ export function createTransitShell(
   initialState: UrlState,
   initialNight: boolean,
   initialMuted: boolean,
+  initialSubtitles: boolean,
   cb: TransitShellCallbacks,
 ): TransitShellHandle {
   let isNight = initialNight;
   let isMuted = initialMuted;
+  let subtitlesEnabled = initialSubtitles;
   let currentStart = initialState.start;
   let currentEnd = initialState.end;
   let currentBroadcastFeature: Feature | null = null;
@@ -1163,6 +1176,17 @@ export function createTransitShell(
     },
     [glyph(isMuted ? "🔇" : "🔊")],
   );
+  const subtitlesBtn = el(
+    "button",
+    {
+      type: "button",
+      className: subtitlesEnabled ? `${CLS_BTN} active` : CLS_BTN,
+      "aria-pressed": subtitlesEnabled ? "true" : "false",
+      "aria-label": subtitlesEnabled ? "Hide commentary subtitles" : "Show commentary subtitles",
+      title: "Toggle race commentary subtitles (S)",
+    },
+    ["CC"],
+  );
   const aboutBtn = el(
     "button",
     {
@@ -1207,6 +1231,7 @@ export function createTransitShell(
       viewBtn,
       themeBtn,
       muteBtn,
+      subtitlesBtn,
       aboutBtn,
     ]),
   ]);
@@ -1386,9 +1411,24 @@ export function createTransitShell(
     [el("div", { className: "ct-lights-row" }, startLamps), startLightsLabel],
   );
 
+  const subtitleBadge = el("span", { className: "ct-sub-badge" }, ["LIVE"]);
+  const subtitleText = el("span", { className: "ct-sub-text" }, [""]);
+  const subtitleBar = el(
+    "div",
+    {
+      className: "ct-subtitles hidden",
+      role: "region",
+      "aria-label": "Race commentary subtitles",
+    },
+    [subtitleBadge, subtitleText],
+  );
+  let lastCueId = "";
+  let currentCue: CommentaryCue | null = null;
+
   document.body.append(
     explore.popover,
     startLightsGantry,
+    subtitleBar,
     dock,
     drawer,
     miniBar,
@@ -1412,7 +1452,7 @@ export function createTransitShell(
     flatMode = flat;
     viewBtn.textContent = flatMode ? "3D" : "2D";
     setPressed(viewBtn, flatMode);
-    viewBtn.setAttribute("aria-label", flatMode ? "Switch to 3D Mode 7 view" : "Switch to 2D flat view");
+    setAriaLabel(viewBtn, flatMode ? "Switch to 3D Mode 7 view" : "Switch to 2D flat view");
   };
 
   const setStartLights = (phase: StartLightsPhase) => {
@@ -1444,17 +1484,45 @@ export function createTransitShell(
     isNight = night;
     themeBtn.replaceChildren(glyph(night ? "☀" : "☾"));
     setPressed(themeBtn, night);
-    themeBtn.setAttribute("aria-label", night ? "Switch to day mode" : "Switch to night mode");
+    setAriaLabel(themeBtn, night ? "Switch to day mode" : "Switch to night mode");
   };
 
   const setMutedUi = (muted: boolean) => {
     isMuted = muted;
     muteBtn.replaceChildren(glyph(muted ? "🔇" : "🔊"));
     setPressed(muteBtn, muted);
-    muteBtn.setAttribute("aria-label", muted ? "Unmute sound effects" : "Mute sound effects");
+    setAriaLabel(muteBtn, muted ? "Unmute sound effects" : "Mute sound effects");
     dinoMuteBtn.replaceChildren(glyph(muted ? "✕" : "♪"), muted ? " Muted" : " SFX");
     setPressed(dinoMuteBtn, muted);
-    dinoMuteBtn.setAttribute("aria-label", muted ? "Unmute sound effects" : "Mute sound effects");
+    setAriaLabel(dinoMuteBtn, muted ? "Unmute sound effects" : "Mute sound effects");
+  };
+
+  const syncSubtitleVisibility = () => {
+    subtitleBar.classList.toggle("hidden", !(subtitlesEnabled && currentCue !== null));
+  };
+
+  const setSubtitlesUi = (enabled: boolean) => {
+    subtitlesEnabled = enabled;
+    subtitlesBtn.classList.toggle("active", enabled);
+    setPressed(subtitlesBtn, enabled);
+    setAriaLabel(subtitlesBtn, enabled ? "Hide commentary subtitles" : "Show commentary subtitles");
+    syncSubtitleVisibility();
+  };
+
+  const setCommentary = (cue: CommentaryCue | null) => {
+    currentCue = cue;
+    if (!cue) {
+      lastCueId = "";
+      syncSubtitleVisibility();
+      return;
+    }
+    if (cue.id !== lastCueId) {
+      lastCueId = cue.id;
+      subtitleBadge.textContent = cue.badge;
+      subtitleBadge.className = cue.accent ? `ct-sub-badge ${cue.accent}` : "ct-sub-badge";
+      subtitleText.textContent = cue.text;
+    }
+    syncSubtitleVisibility();
   };
 
   const handleMuteClick = () => {
@@ -1462,6 +1530,12 @@ export function createTransitShell(
     cb.onMuteToggle(isMuted);
     announce(isMuted ? "Sound effects muted" : "Sound effects enabled");
   };
+
+  subtitlesBtn.addEventListener("click", () => {
+    setSubtitlesUi(!subtitlesEnabled);
+    cb.onSubtitlesToggle(subtitlesEnabled);
+    announce(subtitlesEnabled ? "Commentary subtitles enabled" : "Commentary subtitles hidden");
+  });
 
   actionCamBtn.addEventListener("click", () => {
     setActionCamActive(!actionCamActive);
@@ -1833,6 +1907,7 @@ export function createTransitShell(
     dinoHud.classList.toggle("visible", snap.active);
     broadcastBtn.classList.toggle("hidden-by-dino", snap.active);
     dock.classList.toggle("hidden-by-dino", snap.active);
+    subtitleBar.classList.toggle("hidden-by-dino", snap.active);
 
     if (!snap.active) {
       lastClearedBanner = "";
@@ -1895,7 +1970,7 @@ export function createTransitShell(
     announce,
     setPlayingUi(playing) {
       playBtn.replaceChildren(glyph(playing ? "⏸" : "▶"));
-      playBtn.setAttribute("aria-label", playing ? "Pause timeline" : "Play timeline");
+      setAriaLabel(playBtn, playing ? "Pause timeline" : "Play timeline");
     },
     setScrubberState(frac, dateText, ariaValueText) {
       scrubber.value = String(Math.round(frac * 1000));
@@ -1909,6 +1984,8 @@ export function createTransitShell(
     setViewModeUi,
     setNightUi,
     setMutedUi,
+    setSubtitlesUi,
+    setCommentary,
     setStartLights,
     openAbout(isFirstLaunch = false) {
       about.open(isFirstLaunch);
@@ -1978,6 +2055,7 @@ export function createTransitShell(
         topHudRow,
         explore.popover,
         startLightsGantry,
+        subtitleBar,
         dock,
         drawer,
         miniBar,

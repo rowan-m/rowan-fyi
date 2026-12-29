@@ -7,7 +7,7 @@
  */
 
 import { DAY_MS } from "./_data";
-import type { MilestoneStation } from "./_transit-layout";
+import { isExpressStartStation, type MilestoneStation } from "./_transit-layout";
 import type { Feature } from "./_types";
 
 export interface BroadcastBeat {
@@ -284,4 +284,349 @@ export function resolveActiveBroadcast(
   if (!best) return null;
   const feature = best.beat.featureId ? (featureById.get(best.beat.featureId) ?? null) : null;
   return { beat: best.beat, feature };
+}
+
+/* ==================== COMPOSABLE F1 RACE COMMENTARY ENGINE ==================== */
+
+export interface CommentaryCue {
+  id: string;
+  triggerDay: number;
+  badge: string;
+  text: string;
+  accent?: "express" | "finish" | "start";
+}
+
+function pickOne<T>(items: readonly T[], rng: () => number): T {
+  return items[Math.min(items.length - 1, Math.floor(rng() * items.length))];
+}
+
+const DEPRECATE_PREFIX_RE =
+  /^(?:deprecate\s+and\s+remove|deprecation\s+and\s+removal\s+of|deprecate|remove)\s*[:\-–—]?\s*/i;
+
+function shortFeatureName(name: string, maxLen = 44, stripRemovalPrefix = false): string {
+  let clean = name.replace(/\s+/g, " ").trim();
+  if (stripRemovalPrefix) {
+    const stripped = clean.replace(DEPRECATE_PREFIX_RE, "").trim();
+    if (stripped.length >= 4) clean = stripped;
+  }
+  if (clean.length <= maxLen) return clean;
+  const cut = clean.slice(0, maxLen - 1);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > 20 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
+function featureJourneyDays(f: Feature): number | null {
+  if (!f.shippedMs) return null;
+  return Math.max(1, Math.round((f.shippedMs - f.firstMs) / DAY_MS));
+}
+
+function pickDistinctFeatures(features: readonly Feature[], rng: () => number): [Feature, Feature | null] {
+  // Weight headliners, removals, marathons, and hot threads higher, while still mixing the full grid each run!
+  const scored = features.map((f) => {
+    const days = featureJourneyDays(f) ?? 0;
+    let weight = 1.0;
+    if (HEADLINER_IDS.has(f.id)) weight += 2.6;
+    if (f.featureType === "deprecation") weight += 1.2;
+    if (days >= 600) weight += 1.1;
+    if (f.counts.blinkDevReplies >= 15 || f.counts.githubTotal >= 120) weight += 1.0;
+    return { f, score: weight * (0.35 + rng()) };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  const first = scored[0].f;
+  const second = scored.length > 1 ? scored[1].f : null;
+  return [first, second];
+}
+
+const GRID_OPENERS: readonly string[] = [
+  "Cars lined up on the starting grid for Chromium 2026. Eyes on the lights.",
+  "Engines idling on the grid as the 2026 Chromium field waits for the green.",
+  "Formation lap complete. Hundreds of Chrome and Blink features ready on the grid.",
+  "Final checks on the grid for Chromium 2026. Watch the lights.",
+];
+
+const LIGHTS_OUT_OPENERS: readonly string[] = [
+  "Lights out and away we go for Chromium 2026!",
+  "It's lights out and the 2026 Chromium field blasts off the line!",
+  "Green light! A packed grid of Chrome features charges into 2026!",
+  "And they're off! The Chromium 2026 pack tears away from the starting grid!",
+];
+
+const LIGHTS_OUT_FOLLOWUPS: readonly ((n: number, firstM: number) => string)[] = [
+  (n, firstM) => `${n} Chrome releases ahead, starting with M${firstM}.`,
+  (_n, firstM) => `Clean getaway across all six lanes on the run down to Chrome M${firstM}.`,
+  (n) => `All ${n} shipping milestones waiting down the circuit.`,
+  (_n, firstM) => `Everyone fighting for track position before the M${firstM} braking zone.`,
+];
+
+const EXPRESS_OPENERS: readonly ((m: number) => string)[] = [
+  (m) => `Big strategy shift at Chrome M${m}! Two-week releases kick in right here,`,
+  (m) => `Pace ramps up at M${m} as Chrome switches to a two-week cadence,`,
+  (m) => `Pit wall rules change at Chrome M${m} with two-week milestones starting now,`,
+  (m) => `Here comes the M${m} cadence shift to two-week releases,`,
+];
+
+const EXPRESS_DUO_TAILS: readonly ((a: string, b: string) => string)[] = [
+  (a, b) => `and ${a} leads ${b} straight through the fast chicane!`,
+  (a, b) => `with ${a} and ${b} diving into stable together.`,
+  (a, b) => `as ${a} and ${b} both nail the pit entry.`,
+  (a, b) => `${a} hits the apex with ${b} right on its gearbox.`,
+];
+
+const EXPRESS_SOLO_TAILS: readonly ((a: string) => string)[] = [
+  (a) => `and ${a} blasts straight through into stable!`,
+  (a) => `with ${a} setting the pace on the quicker calendar.`,
+];
+
+const EXPRESS_REMOVAL_TAILS: readonly ((a: string, b: string) => string)[] = [
+  (a, b) => `as the hearses roll out to retire ${a} and ${b}!`,
+  (a, b) => `with ${a} and ${b} pulling into retirement together.`,
+];
+
+const MILESTONE_LEAD_INS: readonly ((m: number) => string)[] = [
+  (m) => `Into Chrome M${m} now:`,
+  (m) => `Down the straight to M${m}:`,
+  (m) => `Braking hard for Chrome M${m},`,
+  (m) => `Through sector M${m},`,
+  (m) => `Here comes the M${m} pit window:`,
+  (m) => `Approaching the M${m} hairpin,`,
+  (m) => `Clean exit into Chrome M${m}:`,
+  (m) => `Big run into M${m} now,`,
+];
+
+const DUO_ACTIONS: readonly ((a: string, b: string) => string)[] = [
+  (a, b) => `${a} dives up the inside of ${b} to cross the line.`,
+  (a, b) => `${a} and ${b} go wheel to wheel into the pit lane.`,
+  (a, b) => `${a} leads the charge with ${b} right in its slipstream.`,
+  (a, b) => `${a} nails the apex, followed closely by ${b}.`,
+  (a, b) => `${a} pulls cleanly past ${b} to lock in stable.`,
+  (a, b) => `side by side as ${a} and ${b} both box for stable.`,
+  (a, b) => `${a} gets the tow off ${b} and sweeps into the tower.`,
+];
+
+const REMOVAL_DUO_FIRST: readonly ((rem: string, other: string) => string)[] = [
+  (rem, other) => `the hearse for ${rem} retires from the race while ${other} takes the flag.`,
+  (rem, other) => `${rem} bows out for good as ${other} sweeps into stable.`,
+];
+
+const REMOVAL_DUO_SECOND: readonly ((other: string, rem: string) => string)[] = [
+  (other, rem) => `${other} claims stable while the black hearse rolls in to retire ${rem}.`,
+  (other, rem) => `${other} hits the line cleanly as ${rem} pulls into retirement.`,
+];
+
+const REMOVAL_DUO_BOTH: readonly ((a: string, b: string) => string)[] = [
+  (a, b) => `the hearses are busy, retiring both ${a} and ${b}.`,
+  (a, b) => `double retirement lap as ${a} and ${b} bow out for good.`,
+];
+
+const MID_SECTOR_LINES: readonly ((m: number, a: string, b: string | null) => string)[] = [
+  (m, a, b) =>
+    b
+      ? `Heading down the straight toward M${m}, keep an eye on ${a} and ${b} lining up their LGTMs.`
+      : `Heading down the straight toward M${m}, ${a} is already weaving toward the shipping lane.`,
+  (m, a, b) =>
+    b
+      ? `Busy traffic on the approach to Chrome M${m}, with ${a} and ${b} making up places.`
+      : `Busy traffic on the approach to Chrome M${m}, and ${a} looks quick through the middle sector.`,
+  (m, a, b) =>
+    b
+      ? `Yellow-to-green lane swaps ahead of M${m} as ${a} and ${b} close in on approval.`
+      : `Clean overtaking ahead of M${m} as ${a} pushes for its final sign-off.`,
+];
+
+const FINISH_LINES: readonly ((shipped: number, releases: number) => string)[] = [
+  (s, r) => `Chequered flag! ${s} features cross the line across ${r} Chrome releases in 2026.`,
+  (s, r) => `And across the line they come! ${s} features delivered over ${r} Chrome milestones.`,
+  (s, r) => `That's the flag on 2026! ${s} features safely parked across ${r} release towers.`,
+  (s, r) => `What a season! ${s} Chromium features make it home across ${r} Chrome releases.`,
+];
+
+function buildMilestoneCloser(f1: Feature, mstone: number, count: number, rng: () => number): string {
+  const days = featureJourneyDays(f1);
+  const options: string[] = [];
+  if (count >= 22) {
+    options.push(`A huge ${count}-feature haul for M${mstone}.`, `${count} cars stacking up at that tower.`);
+  } else {
+    options.push(`${count} features banked in M${mstone}.`, `Another ${count} features home safely.`);
+  }
+  if (days !== null && days >= 600) {
+    options.push(`That wraps up a ${(days / 365).toFixed(1)}-year stint on track.`);
+  } else if (days !== null && days <= 55) {
+    options.push(`Blistering ${days}-day sprint from intent to ship.`);
+  } else if (f1.counts.blinkDevReplies >= 15) {
+    options.push(`${f1.counts.blinkDevReplies} blink-dev replies along the way.`);
+  }
+  // Keep ~35% of calls extra crisp without a trailing tag
+  if (rng() < 0.35) return "";
+  return ` ${pickOne(options, rng)}`;
+}
+
+function buildSingleSpotlightLine(f1: Feature, mstone: number, count: number, rng: () => number): string {
+  const isRemoval = f1.featureType === "deprecation";
+  const name = shortFeatureName(f1.name, 44, isRemoval);
+  const days = featureJourneyDays(f1);
+  if (isRemoval) {
+    return pickOne(
+      [
+        `Out comes the black hearse at Chrome M${mstone}: ${name} retires from the circuit (${count} total changes).`,
+        `Retirement lap at M${mstone} as ${name} leaves the track, part of ${count} updates in this release.`,
+      ],
+      rng,
+    );
+  }
+  if (days !== null && days >= 600) {
+    return pickOne(
+      [
+        `What a stint into Chrome M${mstone}! ${name} finally takes the flag after ${days.toLocaleString()} days on track.`,
+        `Chrome M${mstone} belongs to ${name}, finishing a ${(days / 365).toFixed(1)}-year marathon.`,
+      ],
+      rng,
+    );
+  }
+  if (days !== null && days <= 55) {
+    return `Purple sector at M${mstone}! ${name} rockets from first intent to stable in just ${days} days.`;
+  }
+  if (f1.counts.blinkDevReplies >= 15) {
+    return `Plenty of radio traffic on blink-dev (${f1.counts.blinkDevReplies} replies), and ${name} brings it home in M${mstone}!`;
+  }
+  return pickOne(
+    [
+      `${name} hooks up the exit at Chrome M${mstone}, leading ${count} shipped features into the tower.`,
+      `Smooth run through M${mstone} for ${name}, anchoring a ${count}-feature release.`,
+    ],
+    rng,
+  );
+}
+
+function composeStationCommentary(station: MilestoneStation, isExpress: boolean, rng: () => number): string {
+  const m = station.milestone.mstone;
+  const count = station.shippedFeatures.length;
+  if (count === 0) {
+    return `Through Chrome M${m} now, with the pack keeping up momentum toward the next milestone.`;
+  }
+
+  const [f1, f2] = pickDistinctFeatures(station.shippedFeatures, rng);
+  const rem1 = f1.featureType === "deprecation";
+  const rem2 = f2?.featureType === "deprecation";
+  const n1 = shortFeatureName(f1.name, 44, rem1);
+  const n2 = f2 ? shortFeatureName(f2.name, 44, rem2) : null;
+
+  if (isExpress) {
+    const opener = pickOne(EXPRESS_OPENERS, rng)(m);
+    let tail: string;
+    if (n2 && rem1 && rem2) {
+      tail = pickOne(EXPRESS_REMOVAL_TAILS, rng)(n1, n2);
+    } else if (n2 && rem1) {
+      tail = `with ${n2} pushing into stable while ${n1} bows out.`;
+    } else if (n2 && rem2) {
+      tail = `with ${n1} pushing into stable while ${n2} bows out.`;
+    } else if (n2) {
+      tail = pickOne(EXPRESS_DUO_TAILS, rng)(n1, n2);
+    } else if (rem1) {
+      tail = `as the hearse rolls in to retire ${n1}.`;
+    } else {
+      tail = pickOne(EXPRESS_SOLO_TAILS, rng)(n1);
+    }
+    return `${opener} ${tail}`;
+  }
+
+  // Mix ~30% single-feature spotlight with ~70% two-feature battles when >= 2 features shipped
+  if (!f2 || !n2 || rng() < 0.3) {
+    return buildSingleSpotlightLine(f1, m, count, rng);
+  }
+
+  const lead = pickOne(MILESTONE_LEAD_INS, rng)(m);
+  let body: string;
+  if (rem1 && rem2) {
+    body = pickOne(REMOVAL_DUO_BOTH, rng)(n1, n2);
+  } else if (rem1) {
+    body = pickOne(REMOVAL_DUO_FIRST, rng)(n1, n2);
+  } else if (rem2) {
+    body = pickOne(REMOVAL_DUO_SECOND, rng)(n1, n2);
+  } else {
+    body = pickOne(DUO_ACTIONS, rng)(n1, n2);
+  }
+  const closer = buildMilestoneCloser(f1, m, count, rng);
+  return `${lead} ${body}${closer}`;
+}
+
+export function pickPreStartGridLine(rng: () => number = Math.random): CommentaryCue {
+  return {
+    id: "grid-ready",
+    triggerDay: -1e9,
+    badge: "GRID",
+    text: pickOne(GRID_OPENERS, rng),
+    accent: "start",
+  };
+}
+
+/** Builds a fresh, randomised F1-style commentary script for a race run from real milestone & feature data. */
+export function buildRunCommentaryScript(
+  stations: readonly MilestoneStation[],
+  startDay: number,
+  endDay: number,
+  rng: () => number = Math.random,
+): CommentaryCue[] {
+  const cues: CommentaryCue[] = [];
+  const firstM = stations[0]?.milestone.mstone ?? 144;
+  cues.push({
+    id: "lights-out",
+    triggerDay: startDay,
+    badge: "LIVE",
+    text: `${pickOne(LIGHTS_OUT_OPENERS, rng)} ${pickOne(LIGHTS_OUT_FOLLOWUPS, rng)(stations.length, firstM)}`,
+    accent: "start",
+  });
+
+  let totalShipped = 0;
+  for (let i = 0; i < stations.length; i++) {
+    const st = stations[i];
+    totalShipped += st.shippedFeatures.length;
+    const isExp = isExpressStartStation(stations, i);
+    const triggerDay = Math.max(startDay + 1.5, st.milestone.stableDay - 2.2);
+
+    // Add a mid-sector build-up call on wider 4-week gaps so commentary flows naturally between releases
+    if (i > 0 && st.shippedFeatures.length > 0) {
+      const prevDay = stations[i - 1].milestone.stableDay;
+      if (st.milestone.stableDay - prevDay >= 24 && rng() < 0.7) {
+        const [nf1, nf2] = pickDistinctFeatures(st.shippedFeatures, rng);
+        cues.push({
+          id: `sector-m${st.milestone.mstone}`,
+          triggerDay: prevDay + (st.milestone.stableDay - prevDay) * 0.48,
+          badge: `→ M${st.milestone.mstone}`,
+          text: pickOne(MID_SECTOR_LINES, rng)(
+            st.milestone.mstone,
+            shortFeatureName(nf1.name, 38),
+            nf2 && rng() < 0.65 ? shortFeatureName(nf2.name, 38) : null,
+          ),
+        });
+      }
+    }
+
+    cues.push({
+      id: `m${st.milestone.mstone}`,
+      triggerDay,
+      badge: isExp ? `M${st.milestone.mstone} · 2W` : `M${st.milestone.mstone}`,
+      text: composeStationCommentary(st, isExp, rng),
+      accent: isExp ? "express" : undefined,
+    });
+  }
+
+  cues.push({
+    id: "finish",
+    triggerDay: endDay + 0.5,
+    badge: "FINISH",
+    text: pickOne(FINISH_LINES, rng)(totalShipped, stations.length),
+    accent: "finish",
+  });
+
+  cues.sort((a, b) => a.triggerDay - b.triggerDay);
+  return cues;
+}
+
+export function resolveCommentaryAtDay(cues: readonly CommentaryCue[], playheadDay: number): CommentaryCue | null {
+  let active: CommentaryCue | null = null;
+  for (const cue of cues) {
+    if (playheadDay >= cue.triggerDay) active = cue;
+    else break;
+  }
+  return active;
 }
