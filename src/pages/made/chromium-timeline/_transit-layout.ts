@@ -157,8 +157,29 @@ export function featureTypeToBrickKind(ft: FeatureType): number {
   return 0;
 }
 
-export function featureTypeToVehicleIdx(ft: FeatureType): number {
+const DUNE_BUGGY_CATS = new Set(["Graphics", "Multimedia", "WebRTC", "WebAssembly"]);
+const QUAD_BIKE_CATS = new Set(["User input", "Device", "Capabilities (Fugu)", "Isolated Web Apps-specific API"]);
+const FORMULA_CATS = new Set(["Network / Connectivity", "Performance", "Service Worker", "Realtime / Communication"]);
+const VAN_CATS = new Set(["Security", "Offline / Storage"]);
+const HATCH_CATS = new Set(["JavaScript", "Web Components"]);
+
+/**
+ * Maps feature type + Chrome component to 1 of 8 distinct 4-direction vehicle silhouettes:
+ *  0 = Sports Coupe (CSS / default new), 1 = Rally Hatchback (JS / updates),
+ *  2 = Armoured Van (Security / Storage / PSA), 3 = Black Hearse (Deprecations & Removals),
+ *  4 = Dune Buggy (Graphics / Media / WebRTC / Wasm), 5 = Quad Bike (Input / Device / Capabilities),
+ *  6 = Formula Racer (Network / Perf / SW / Realtime), 7 = Pickup Truck (DOM).
+ */
+export function featureTypeToVehicleIdx(ft: FeatureType, category?: string): number {
   if (ft === "deprecation") return 3;
+  if (category) {
+    if (DUNE_BUGGY_CATS.has(category)) return 4;
+    if (QUAD_BIKE_CATS.has(category)) return 5;
+    if (FORMULA_CATS.has(category)) return 6;
+    if (VAN_CATS.has(category)) return 2;
+    if (category === "DOM") return 7;
+    if (HATCH_CATS.has(category)) return 1;
+  }
   if (ft === "psa" || ft === "enterprise") return 2;
   if (ft === "existing") return 1;
   return 0;
@@ -279,7 +300,7 @@ export function evaluateTrainWorldPos(
       return {
         visible: true,
         x: fr.x + fr.nx * laneOff,
-        y: 0.36 + Math.sin(mergeFrac * Math.PI) * 0.7,
+        y: 0.08 + Math.sin(mergeFrac * Math.PI) * 0.7,
         z: fr.z + fr.nz * laneOff,
         tx: fr.tx,
         tz: fr.tz,
@@ -322,7 +343,7 @@ export function evaluateTrainWorldPos(
     return {
       visible: true,
       x: stX + (p.parkX - stX) * parkFrac,
-      y: 0.36 + Math.sin(parkFrac * Math.PI) * 0.65,
+      y: 0.08 + Math.sin(parkFrac * Math.PI) * 0.65,
       z: stZ + (p.parkZ - stZ) * parkFrac,
       tx: fr.tx,
       tz: fr.tz,
@@ -352,7 +373,7 @@ export function evaluateTrainWorldPos(
   return {
     visible: true,
     x: fr.x + fr.nx * laneOff + fr.tx * arcSway,
-    y: 0.48 + Math.sin(switchFrac * Math.PI) * arcH,
+    y: 0.08 + Math.sin(switchFrac * Math.PI) * arcH,
     z: fr.z + fr.nz * laneOff + fr.tz * arcSway,
     tx: fr.tx,
     tz: fr.tz,
@@ -405,7 +426,7 @@ function writeStagingSlot(
   const laneOff = pitOff + (entryOff - pitOff) * mergeFrac;
   const sz = 2.65 * smoothstep(0, 2.5, playheadDay - (t0 - PIT_WAIT_DAYS)) * 0.8;
   out[o] = cx - tz * laneOff;
-  out[o + 1] = 0.36 + Math.sin(mergeFrac * Math.PI) * 0.7;
+  out[o + 1] = 0.08 + Math.sin(mergeFrac * Math.PI) * 0.7;
   out[o + 2] = cz + tx * laneOff;
   out[o + 3] = sz;
   out[o + 4] = tx;
@@ -442,7 +463,7 @@ function writeParkedSlot(
   const parkFrac = smoothstep(p.shipHandoffDay, p.shipHandoffDay + PARK_DRIVE_DAYS, playheadDay);
   const sz = 2.65 * 0.86;
   out[o] = stX + (p.parkX - stX) * parkFrac;
-  out[o + 1] = 0.36 + Math.sin(parkFrac * Math.PI) * 0.65;
+  out[o + 1] = 0.08 + Math.sin(parkFrac * Math.PI) * 0.65;
   out[o + 2] = stZ + (p.parkZ - stZ) * parkFrac;
   out[o + 3] = sz;
   out[o + 4] = tx;
@@ -512,7 +533,7 @@ function writeMovingSlot(
 
   const baseSz = 2.65 * smoothstep(0, 2.0, playheadDay - p.times[0]) * (1 + sinArc * 0.22);
   out[o] = cx - tz * laneOff + tx * arcSway;
-  out[o + 1] = 0.48 + sinArc * arcH;
+  out[o + 1] = 0.08 + sinArc * arcH;
   out[o + 2] = cz + tx * laneOff + tz * arcSway;
   out[o + 3] = baseSz * squashX;
   out[o + 4] = tx;
@@ -820,7 +841,7 @@ export function buildTransitWorldLayout(slice: DatasetSlice): TransitWorldLayout
     const item: PackedFeatureLayout = {
       feature: f,
       index: i,
-      vehicleTypeIdx: featureTypeToVehicleIdx(f.featureType),
+      vehicleTypeIdx: featureTypeToVehicleIdx(f.featureType, f.category),
       times,
       stageIds,
       shipHandoffDay,

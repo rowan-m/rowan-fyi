@@ -413,11 +413,11 @@ void main(){
   }
   float c=cos(totalTilt);
   float s=sin(totalTilt);
-  vec2 local=vec2(position.x*sx,(position.y+0.44)*sy);
+  vec2 local=vec2(position.x*sx,(position.y+0.5)*sy);
   vec2 rot=vec2(local.x*c-local.y*s,local.x*s+local.y*c);
   vec3 worldPos=pos+vec3(0.0,bobY,0.0)+camRight*rot.x+camUp*rot.y;
   float vBase=(3.0-dirRow)*0.25;
-  vUv=vec2((aStaticMeta.y+uv.x)*0.25,vBase+uv.y*0.25);
+  vUv=vec2((aStaticMeta.y+uv.x)*0.125,vBase+uv.y*0.25);
   vStageCol=lookupStageColor(int(aDyn2.x+0.5));
   vAlpha=(uDimOthers>0.5?0.16:1.0)*uTrafficOpacity;
   gl_Position=projectionMatrix*viewMatrix*vec4(worldPos,1.0);
@@ -527,8 +527,8 @@ void main(){
   vec3 camUp=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
   bool isSide;
   float dirRow=pickDirRow(uPos.xz,uTangentXZ,isSide);
-  vec3 worldPos=uPos+camRight*(position.x*uScale)+camUp*((position.y+0.44)*uScale);
-  vUv=vec2((uTypeIdx+uv.x)*0.25,(3.0-dirRow)*0.25+uv.y*0.25);
+  vec3 worldPos=uPos+camRight*(position.x*uScale)+camUp*((position.y+0.5)*uScale);
+  vUv=vec2((uTypeIdx+uv.x)*0.125,(3.0-dirRow)*0.25+uv.y*0.25);
   vStageCol=uStageCol;
   vAlpha=1.0;
   gl_Position=projectionMatrix*viewMatrix*vec4(worldPos,1.0);
@@ -996,23 +996,48 @@ export interface GpuOverworldPropsHandle {
 const PROPS_VERT_SHADER = /* glsl */ `
 attribute vec4 aPropSpec;
 uniform float uTime;
-varying vec2 vUv;
-varying float vAlpha;
+varying vec2 vCellUv;
+varying float vKind;
+varying float vPhase;
 void main(){
   float sz=aPropSpec.w;
   float kind=aPropSpec.z;
   vec3 camRight=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
   vec3 camUp=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
   float sway=0.0;
+  // Trees/cacti sway gently; cottages and castles stay completely rigid stone!
   if(kind<3.5&&uv.y>0.42){
     sway=sin(floor(uTime*3.0)/3.0*1.9+aPropSpec.x*0.13+aPropSpec.y*0.09)*0.12*(uv.y-0.42)*sz;
-  }else if(kind>4.5&&uv.y>0.78){
-    sway=sin(floor(uTime*5.0)/5.0*4.5+aPropSpec.x*0.3)*0.16*sz;
   }
   vec3 worldPos=vec3(aPropSpec.x,0.06,aPropSpec.y)+camRight*(position.x*sz+sway)+camUp*((position.y+0.45)*sz);
-  vUv=vec2((kind+uv.x)/6.0,uv.y);
-  vAlpha=1.0;
+  vCellUv=uv;
+  vKind=kind;
+  vPhase=aPropSpec.x*0.37+aPropSpec.y*0.19;
   gl_Position=projectionMatrix*viewMatrix*vec4(worldPos,1.0);
+}`;
+
+const PROPS_FRAG_SHADER = /* glsl */ `
+precision mediump float;
+uniform sampler2D uAtlas;
+uniform highp float uTime;
+varying vec2 vCellUv;
+varying float vKind;
+varying float vPhase;
+void main(){
+  vec2 cellUv=vCellUv;
+  // Castle turrets stay 100% rigid; ONLY the pennant banner right of the flagpole ripples in 16-bit steps!
+  if(vKind>4.5&&cellUv.y>0.785&&cellUv.x>0.48){
+    float stepT=floor(uTime*6.0);
+    float dist=cellUv.x-0.48;
+    float flutter=sin(stepT*1.35-dist*28.0+vPhase);
+    float pxOff=floor(flutter*1.35+0.5)/24.0;
+    cellUv.y=clamp(cellUv.y+pxOff,0.785,0.99);
+  }
+  vec2 atlasUv=vec2((vKind+cellUv.x)/6.0,cellUv.y);
+  vec4 tex=texture2D(uAtlas,atlasUv);
+  if(tex.a<0.45)discard;
+  gl_FragColor=vec4(tex.rgb,1.0);
+  #include <colorspace_fragment>
 }`;
 
 const PROPS_SHADOW_VERT = /* glsl */ `
@@ -1044,7 +1069,7 @@ export function createGpuOverworldPropsMesh(
   const uniforms = { uAtlas: { value: atlas }, uTime: { value: 0 } };
   const mat = new THREE.ShaderMaterial({
     vertexShader: PROPS_VERT_SHADER,
-    fragmentShader: SPRITE_FRAG_SHADER,
+    fragmentShader: PROPS_FRAG_SHADER,
     uniforms,
     transparent: false,
     depthTest: true,
@@ -1394,7 +1419,7 @@ void main(){
   vec3 camRight=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
   vec3 camUp=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);
   vec3 worldPos=vec3(uDinoX,uDinoY+0.08,uDinoZ)+camRight*(position.x*6.25*uSquashX)+camUp*((position.y+0.5)*5.0*uSquashY);
-  vUv=vec2((uFrame+uv.x)/6.0,uv.y);
+  vUv=vec2((uFrame+0.002+uv.x*0.996)/6.0,uv.y);
   gl_Position=projectionMatrix*viewMatrix*vec4(worldPos,1.0);
 }`;
 
@@ -1405,9 +1430,12 @@ uniform float uNightMode;
 varying vec2 vUv;
 void main(){
   vec4 tex=texture2D(uAtlas,vUv);
-  if(tex.a<0.4)discard;
+  if(tex.a<0.85)discard;
   vec3 rgb=tex.rgb;
-  if(uNightMode>0.5)rgb=tex.r<0.5?vec3(0.94,0.91,0.84):vec3(0.06,0.08,0.14);
+  if(uNightMode>0.5){
+    // Crisp nearest-filtered remap: dark dino body -> warm parchment, white outline -> dark ink (zero edge flicker)
+    rgb=tex.r<0.65?vec3(0.92,0.89,0.80):vec3(0.06,0.08,0.14);
+  }
   gl_FragColor=vec4(rgb,1.0);
   #include <colorspace_fragment>
 }`;

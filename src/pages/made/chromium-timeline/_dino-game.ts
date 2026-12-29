@@ -12,6 +12,7 @@ import type { Feature } from "./_types";
 export interface DinoObstacle {
   mstone: number;
   shippedCount: number;
+  component: string;
   headlineFeature: Feature | null;
 }
 
@@ -26,6 +27,7 @@ export interface DinoGameSnapshot {
   score: number;
   highScore: number;
   lap: number;
+  speedMult: number;
   clearedMstone: number | null;
   hitStation: DinoObstacle | null;
 }
@@ -35,6 +37,12 @@ const GRAVITY = 158;
 const JUMP_VELOCITY = 51.0;
 const FAST_FALL_GRAVITY = 310;
 const WORLD_SPEED_UNITS_PER_SEC = 13.5;
+const LAP_SPEED_STEP = 0.18;
+const MAX_LAP_SPEED_MULT = 2.2;
+
+export function computeLapSpeedMult(lap: number): number {
+  return Math.min(MAX_LAP_SPEED_MULT, 1 + Math.max(0, lap - 1) * LAP_SPEED_STEP);
+}
 
 function readHighScore(): number {
   try {
@@ -177,9 +185,23 @@ export class DinoBarGame {
     startDay: number,
     endDay: number,
     stations: readonly MilestoneStation[],
-  ): { nextDay: number; didJump: boolean; clearedMstone: number | null; didBonk: boolean; justHitTurbo: boolean } {
+  ): {
+    nextDay: number;
+    didJump: boolean;
+    clearedMstone: number | null;
+    didBonk: boolean;
+    justHitTurbo: boolean;
+    justCompletedLap: boolean;
+  } {
     if (!this.active || this.gameOver) {
-      return { nextDay: playheadDay, didJump: false, clearedMstone: null, didBonk: false, justHitTurbo: false };
+      return {
+        nextDay: playheadDay,
+        didJump: false,
+        clearedMstone: null,
+        didBonk: false,
+        justHitTurbo: false,
+        justCompletedLap: false,
+      };
     }
 
     const expressDay = findExpressStartDay(stations);
@@ -191,6 +213,7 @@ export class DinoBarGame {
     }
     this.turboActive = inTurbo;
 
+    const speedMult = computeLapSpeedMult(this.lap);
     const curU = dayToU(playheadDay, startDay, endDay);
     const epsU = 0.002;
     const p0 = dinoTrackPoint(curU, true);
@@ -198,17 +221,19 @@ export class DinoBarGame {
     const dsPerU = Math.max(40, Math.hypot(p1.x - p0.x, p1.z - p0.z) / epsU);
     const duPerDay = 2 / Math.max(1, endDay - startDay);
     const dsPerDay = Math.max(0.1, dsPerU * duPerDay);
-    let nextDay = playheadDay + (WORLD_SPEED_UNITS_PER_SEC * dt) / dsPerDay;
+    let nextDay = playheadDay + (WORLD_SPEED_UNITS_PER_SEC * speedMult * dt) / dsPerDay;
+    let justCompletedLap = false;
     if (nextDay >= endDay + 6) {
       nextDay = startDay - 12;
       this.lap += 1;
+      justCompletedLap = true;
       this.clearedSet.clear();
       this.turboActive = false;
       this.announcedTurboThisLap = false;
     }
 
     const didJump = this.updateVerticalPhysics(dt);
-    this.score += dt * (inTurbo ? 24 : 18);
+    this.score += dt * (inTurbo ? 24 : 18) * speedMult;
     const dinoPt = dinoTrackPoint(dayToU(nextDay, startDay, endDay), true);
     let clearedMstone: number | null = null;
     let didBonk = false;
@@ -224,17 +249,19 @@ export class DinoBarGame {
       if (Math.abs(along) < hitHalfW + 0.75 && this.dinoY < hitH) {
         this.gameOver = true;
         didBonk = true;
+        const headlineFeature = pickMilestoneHeadlineFeature(st);
         this.hitStation = {
           mstone: st.milestone.mstone,
           shippedCount: st.shippedFeatures.length,
-          headlineFeature: pickMilestoneHeadlineFeature(st),
+          component: headlineFeature?.category ?? "Chromium",
+          headlineFeature,
         };
         break;
       }
 
       if (along > hitHalfW + 1.3 && !this.clearedSet.has(st.milestone.mstone)) {
         this.clearedSet.add(st.milestone.mstone);
-        this.score += inTurbo ? 150 : 100;
+        this.score += Math.round((inTurbo ? 150 : 100) * speedMult);
         clearedMstone = st.milestone.mstone;
       }
     }
@@ -245,7 +272,7 @@ export class DinoBarGame {
       saveHighScore(rounded);
     }
 
-    return { nextDay, didJump, clearedMstone, didBonk, justHitTurbo };
+    return { nextDay, didJump, clearedMstone, didBonk, justHitTurbo, justCompletedLap };
   }
 
   snapshot(clearedMstone: number | null): DinoGameSnapshot {
@@ -260,6 +287,7 @@ export class DinoBarGame {
       score: Math.floor(this.score),
       highScore: this.highScore,
       lap: this.lap,
+      speedMult: computeLapSpeedMult(this.lap),
       clearedMstone,
       hitStation: this.hitStation,
     };

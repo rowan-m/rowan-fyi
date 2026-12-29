@@ -14,8 +14,9 @@ import {
   STAGE_LINES,
   STAGE_ORDER,
   formatNiceDate,
-  normalizeSafeUrl,
   loadLiveFeatureDetail,
+  normalizeSafeUrl,
+  parseMs,
 } from "./_data";
 import type { DinoGameSnapshot } from "./_dino-game";
 import { STORY_LENSES, computeFeatureVerdict, type BroadcastBeat } from "./_stories";
@@ -190,7 +191,7 @@ function createGearShiftWidget(onGearChange: (gearIdx: number) => void): {
     svg.append(t);
   }
 
-  const knob = svgEl("g", { class: "ct-shifter-knob", transform: "translate(16 11)" });
+  const knob = svgEl("g", { class: "ct-shifter-knob", transform: `translate(${GEAR_KNOB_X[1]} 11)` });
   knob.append(
     svgEl("circle", { cx: 0, cy: 1.4, r: 5.8, fill: "rgba(0,0,0,0.45)" }),
     svgEl("circle", { cx: 0, cy: 0, r: 5.5, fill: "#dc2626", stroke: "#0b101d", "stroke-width": 1.4 }),
@@ -203,9 +204,9 @@ function createGearShiftWidget(onGearChange: (gearIdx: number) => void): {
   const btns = labels.map((aria, idx) => {
     const b = el("button", {
       type: "button",
-      className: idx === 0 ? `${slots[idx]} active` : slots[idx],
+      className: idx === 1 ? `${slots[idx]} active` : slots[idx],
       "aria-label": aria,
-      "aria-pressed": idx === 0 ? "true" : "false",
+      "aria-pressed": idx === 1 ? "true" : "false",
       title: `${aria} (key ${idx + 1})`,
     });
     b.addEventListener("click", () => onGearChange(idx));
@@ -247,6 +248,10 @@ export function hasSeenAboutModal(): boolean {
   }
 }
 
+function kbd(label: string): HTMLElement {
+  return el("kbd", {}, [label]);
+}
+
 function createAboutDialog(
   onFirstDismiss: () => void,
   onModalOpenChange: (open: boolean) => void,
@@ -279,37 +284,40 @@ function createAboutDialog(
           closeX,
         ]),
         el("div", { className: "ct-about-body" }, [
-          el("p", {}, ["This page plots public Chrome and Blink feature data from 2026 onto a timeline."]),
           el("p", {}, [
-            "Each vehicle is a feature from ",
+            "Chromium development all happens in the open. You can follow the work as it moves through ",
             safeLink("ChromeStatus", "https://chromestatus.com/"),
-            ". Its shape shows the feature type (new feature, update, PSA, or removal), and its stripe and roof light show its current stage: incubating, prototyping, origin trial, intent to ship, approved, or shipped. Features wait beside the start of the track before they begin, change lanes as intents and API Owner LGTMs land, and stack onto their milestone tower and pull over beside the road once they ship.",
+            ", ",
+            safeLink("blink-dev", "https://groups.google.com/a/chromium.org/g/blink-dev"),
+            ", and ",
+            safeLink("GitHub", "https://github.com/w3c"),
+            ".",
           ]),
-          el("p", {}, [
-            "Select any vehicle, milestone tower, or headline banner to see its timeline and links to ChromeStatus, blink-dev, and GitHub. You can minimise that panel to keep a feature highlighted while the timeline plays.",
-          ]),
+          el("p", {}, ["This pulls that public data together to look back on progress through the entire year."]),
           el("ul", { className: "ct-about-list" }, [
             el("li", {}, [
-              el("strong", {}, ["Speed (1, 2, 3): "]),
-              "change playback speed with the gear selector in the bottom bar.",
+              el("span", { className: "ct-kbd-group" }, [kbd("1"), kbd("2"), kbd("3")]),
+              el("span", {}, ["Playback speed"]),
             ]),
             el("li", {}, [
-              el("strong", {}, ["Action Cam (C): "]),
-              "follow the active features, or a selected feature, along the track. Drag the map to switch back to manual control.",
+              el("span", { className: "ct-kbd-group" }, [kbd("Space")]),
+              el("span", {}, ["Play or pause"]),
             ]),
             el("li", {}, [
-              el("strong", {}, ["Jump (↑): "]),
-              "play the Chrome Dino mini-game over 2026's milestone towers.",
+              el("span", { className: "ct-kbd-group" }, [kbd("C")]),
+              el("span", {}, ["Action Cam (hover or drag the map to take over)"]),
             ]),
-          ]),
-          el("div", { className: "ct-about-signals" }, [
-            el("span", {}, ["On-track popups: "]),
-            el("span", { className: "ct-sig-chip" }, ["✓ LGTM"]),
-            el("span", { className: "ct-sig-chip" }, ["💬 blink-dev"]),
-            el("span", { className: "ct-sig-chip" }, ["⚙ GitHub"]),
+            el("li", {}, [
+              el("span", { className: "ct-kbd-group" }, [kbd("↑")]),
+              el("span", {}, ["Play the Chrome Dino mini-game (", kbd("R"), " to retry)"]),
+            ]),
+            el("li", {}, [
+              el("span", { className: "ct-kbd-group" }, [kbd("Esc")]),
+              el("span", {}, ["Close open panels"]),
+            ]),
           ]),
           el("p", { className: "ct-about-foot-note" }, [
-            "Built from public data on ChromeStatus, Chromium Dash, blink-dev, and GitHub. Source on ",
+            "Source on ",
             safeLink("GitHub", "https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/chromium-timeline"),
             ".",
           ]),
@@ -353,6 +361,79 @@ function createAboutDialog(
     toggle() {
       if (dialog.open) dismiss();
       else open(false);
+    },
+  };
+}
+
+function createFinishDialog(
+  onRestart: () => void,
+  onModalOpenChange: (open: boolean) => void,
+  announce: (msg: string) => void,
+): {
+  dialog: HTMLDialogElement;
+  open: (shipped: number, releaseCount: number, startIso: string, endIso: string) => void;
+} {
+  const closeX = el("button", { type: "submit", className: CLS_BTN_XS, "aria-label": "Close finish dialog" }, [
+    glyph("✕"),
+  ]);
+  const summaryEl = el("p", {}, [""]);
+  const shippedVal = el("strong", {}, ["0"]);
+  const releasesVal = el("strong", {}, ["0"]);
+  const restartBtn = el("button", { type: "button", className: "ct-btn ct-btn-primary" }, ["↺ Restart"]);
+  const shareBtn = el("button", { type: "button", className: CLS_BTN }, ["↗ Share"]);
+  const exploreBtn = el("button", { type: "submit", className: CLS_BTN }, ["Keep exploring"]);
+
+  const dialog = el(
+    "dialog",
+    { className: "ct-cartridge ct-finish-dialog", closedby: "any", "aria-labelledby": "ct-finish-title" },
+    [
+      el("form", { method: "dialog", className: "ct-about-form" }, [
+        el("div", { className: "ct-about-head" }, [
+          el("div", { className: "ct-row-gap-8" }, [
+            createDinoIcon("md"),
+            el("h2", { id: "ct-finish-title", className: "ct-about-title" }, ["2026 Complete"]),
+          ]),
+          closeX,
+        ]),
+        el("div", { className: "ct-finish-body" }, [
+          summaryEl,
+          el("div", { className: "ct-finish-stats" }, [
+            el("div", { className: "ct-finish-stat" }, [shippedVal, el("span", {}, ["Features shipped"])]),
+            el("div", { className: "ct-finish-stat" }, [releasesVal, el("span", {}, ["Chrome releases"])]),
+          ]),
+        ]),
+        el("div", { className: "ct-about-actions" }, [restartBtn, shareBtn, exploreBtn]),
+      ]),
+    ],
+  );
+
+  const dismiss = () => {
+    if (dialog.open) dialog.close();
+  };
+  wireDialogBackdropFallback(dialog, dismiss);
+
+  restartBtn.addEventListener("click", () => {
+    dismiss();
+    onRestart();
+  });
+  shareBtn.addEventListener("click", () => {
+    void triggerShareLink(shareBtn, announce);
+  });
+  dialog.addEventListener("close", () => {
+    onModalOpenChange(false);
+  });
+
+  return {
+    dialog,
+    open(shipped, releaseCount, startIso, endIso) {
+      shippedVal.textContent = String(shipped);
+      releasesVal.textContent = String(releaseCount);
+      summaryEl.textContent = `That wraps up Chromium from ${formatNiceDate(parseMs(startIso))} to ${formatNiceDate(parseMs(endIso))}.`;
+      if (!dialog.open) {
+        onModalOpenChange(true);
+        dialog.showModal();
+        restartBtn.focus();
+      }
     },
   };
 }
@@ -854,6 +935,7 @@ export interface TransitShellCallbacks {
   onCameraReset: () => void;
   onDrawerMinimiseChange: (minimised: boolean) => void;
   onAboutFirstDismiss: () => void;
+  onRestartTimeline: () => void;
   onModalOpenChange: (open: boolean) => void;
   onStartDinoGame: () => void;
   onDinoRetry: () => void;
@@ -872,6 +954,7 @@ export interface TransitShellHandle {
   setActionCamActive: (active: boolean) => void;
   setNightUi: (isNight: boolean) => void;
   openAbout: (isFirstLaunch?: boolean) => void;
+  openFinishModal: (shipped: number, releaseCount: number, startIso: string, endIso: string) => void;
   isAnyModalOpen: () => boolean;
   isDrawerOpenOrMinimised: () => boolean;
   isDrawerMinimised: () => boolean;
@@ -887,7 +970,7 @@ export interface TransitShellHandle {
   openFeatureSheet: (feature: Feature | null, moveFocus?: boolean) => void;
   openStationBoard: (station: MilestoneStation, moveFocus?: boolean) => void;
   closeDrawer: (restoreFocus?: boolean) => void;
-  updateDinoGameHud: (snap: DinoGameSnapshot, justHitTurbo?: boolean) => void;
+  updateDinoGameHud: (snap: DinoGameSnapshot, justHitTurbo?: boolean, justCompletedLap?: boolean) => void;
   dispose: () => void;
 }
 
@@ -1003,6 +1086,7 @@ export function createTransitShell(
   });
 
   const about = createAboutDialog(cb.onAboutFirstDismiss, cb.onModalOpenChange, announce);
+  const finishDialog = createFinishDialog(cb.onRestartTimeline, cb.onModalOpenChange, announce);
 
   const floatTL = el("nav", { className: "ct-float-tl", "aria-label": "Timeline controls" }, [
     el("div", { className: "ct-cartridge ct-tl-bar" }, [
@@ -1049,11 +1133,11 @@ export function createTransitShell(
   const hudBox = el("div", { className: "ct-cartridge ct-hud", "aria-live": "off" }, [hudTitle, shippedDial.root]);
 
   /* ---- 4. NATIVE <dialog> DINO GAME OVER MODAL ---- */
-  const gameOverTitle = el("h2", { id: "ct-gameover-title", className: "ct-gameover-title" }, ["GAME OVER"]);
-  const gameOverDetail = el("p", { id: "ct-gameover-detail", className: "ct-gameover-detail" }, [""]);
-  const retryBtn = el("button", { type: "button", className: "ct-btn ct-btn-primary", autofocus: true }, [
-    "↺ Retry (Space)",
+  const gameOverTitle = el("h2", { id: "ct-gameover-title", className: "ct-gameover-title", tabindex: "-1" }, [
+    "GAME OVER",
   ]);
+  const gameOverDetail = el("p", { id: "ct-gameover-detail", className: "ct-gameover-detail" }, [""]);
+  const retryBtn = el("button", { type: "button", className: "ct-btn ct-btn-primary" }, ["↺ Retry", kbd("R")]);
   const inspectBonkBtn = el("button", { type: "button", className: CLS_BTN }, ["🔍 Inspect Feature"]);
   const shareScoreBtn = el("button", { type: "button", className: CLS_BTN }, ["📋 Copy Score"]);
   const exitModalBtn = el("button", { type: "button", className: CLS_BTN }, ["Resume"]);
@@ -1176,7 +1260,16 @@ export function createTransitShell(
 
   // Prepend <header> before <main> so keyboard Tab order matches top-to-bottom visual hierarchy!
   document.body.prepend(liveRegion, topHudRow);
-  document.body.append(explore.popover, dock, drawer, miniBar, tooltip, gameOverDialog, about.dialog);
+  document.body.append(
+    explore.popover,
+    dock,
+    drawer,
+    miniBar,
+    tooltip,
+    gameOverDialog,
+    about.dialog,
+    finishDialog.dialog,
+  );
 
   /* ---- WIRING ---- */
   let flatMode = initialState.view === "flat";
@@ -1240,10 +1333,14 @@ export function createTransitShell(
   });
   shareScoreBtn.addEventListener("click", () => {
     if (!lastSnap) return;
-    const hit = lastSnap.hitStation?.headlineFeature
-      ? `Bonked by ${lastSnap.hitStation.headlineFeature.name} in Chrome M${lastSnap.hitStation.mstone}`
-      : `Cleared up to Chrome M${lastSnap.hitStation?.mstone ?? 159}`;
-    const txt = `🦖 Chromium 2026 Dino Runner: ${lastSnap.score} pts (Best ${lastSnap.highScore}) · ${hit}\n${window.location.origin}${window.location.pathname}?dino=play`;
+    const lapsLabel = `${lastSnap.lap} ${lastSnap.lap === 1 ? "lap" : "laps"}`;
+    const st = lastSnap.hitStation;
+    let crashedText = "Finished the circuit";
+    if (st) {
+      const feat = st.headlineFeature ? `: ${st.headlineFeature.name}` : "";
+      crashedText = `Crashed into ${st.component} (Chrome M${st.mstone}${feat})`;
+    }
+    const txt = `🦖 Chromium 2026 Dino · Score: ${lastSnap.score} (Best ${lastSnap.highScore}) · ${lapsLabel} · ${crashedText}\n${window.location.origin}${window.location.pathname}?dino=play`;
     copyTextWithFlash(txt, shareScoreBtn, "✓ Score Copied!", announce);
   });
 
@@ -1567,7 +1664,7 @@ export function createTransitShell(
 
   /* ---- DINO MINI-GAME HUD + NATIVE <dialog> GAME OVER ---- */
   let lastClearedBanner = "";
-  const updateDinoGameHud = (snap: DinoGameSnapshot, justHitTurbo = false) => {
+  const updateDinoGameHud = (snap: DinoGameSnapshot, justHitTurbo = false, justCompletedLap = false) => {
     lastSnap = snap;
     dinoHud.classList.toggle("visible", snap.active);
     broadcastBtn.classList.toggle("hidden-by-dino", snap.active);
@@ -1589,12 +1686,16 @@ export function createTransitShell(
       snap.highScore > 0 ? Math.min(1, snap.score / Math.max(500, snap.highScore)) : Math.min(1, snap.score / 1000);
     shippedDial.set(scoreFrac, sc, "SCORE");
 
-    if (justHitTurbo) {
+    if (justCompletedLap) {
+      lastClearedBanner = `🏁 LAP ${snap.lap} · SPEED UP (${snap.speedMult.toFixed(1)}×)!`;
+      dinoStatusText.textContent = lastClearedBanner;
+      announce(`Lap ${snap.lap}, speed increased`);
+    } else if (justHitTurbo) {
       lastClearedBanner = "⚡ M153 2-WEEK CADENCE! (+150 PTS)";
       dinoStatusText.textContent = lastClearedBanner;
       announce("Entered M153 two-week release cadence");
     } else if (snap.clearedMstone) {
-      const pts = snap.turboActive ? 150 : 100;
+      const pts = Math.round((snap.turboActive ? 150 : 100) * snap.speedMult);
       lastClearedBanner = `★ CLEARED M${snap.clearedMstone} (+${pts})!`;
       dinoStatusText.textContent = lastClearedBanner;
       announce(`Cleared Chrome M${snap.clearedMstone}`);
@@ -1609,13 +1710,13 @@ export function createTransitShell(
       gameOverTitle.textContent = lastHitFeature
         ? `BONKED BY ${lastHitFeature.name.toUpperCase()}!`
         : `BONKED ON CHROME M${st.mstone}!`;
-      const turboNote = snap.turboActive ? " · ⚡ Reached 2w Turbo!" : "";
-      gameOverDetail.textContent = `Chrome M${st.mstone} (${st.shippedCount} shipped) · Score ${sc} · Best ${hi}${turboNote}`;
+      gameOverDetail.textContent = `Chrome M${st.mstone} · ${st.component} · Lap ${snap.lap} · Score ${sc} · Best ${hi}`;
       lastClearedBanner = "";
       if (!gameOverDialog.open) {
         cb.onModalOpenChange(true);
         gameOverDialog.showModal();
-        retryBtn.focus();
+        // Focus the heading (not Retry) so a lingering jump Space keypress cannot immediately restart!
+        gameOverTitle.focus();
       }
     } else if (gameOverDialog.open) {
       gameOverDialog.close();
@@ -1645,8 +1746,11 @@ export function createTransitShell(
     openAbout(isFirstLaunch = false) {
       about.open(isFirstLaunch);
     },
+    openFinishModal(shipped, releaseCount, startIso, endIso) {
+      finishDialog.open(shipped, releaseCount, startIso, endIso);
+    },
     isAnyModalOpen() {
-      return about.dialog.open || gameOverDialog.open;
+      return about.dialog.open || gameOverDialog.open || finishDialog.dialog.open;
     },
     isDrawerOpenOrMinimised() {
       return !drawer.classList.contains("hidden") || !miniBar.classList.contains("hidden");
@@ -1712,6 +1816,7 @@ export function createTransitShell(
         tooltip,
         gameOverDialog,
         about.dialog,
+        finishDialog.dialog,
       ]) {
         node.remove();
       }

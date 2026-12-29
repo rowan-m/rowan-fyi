@@ -216,6 +216,13 @@ function exitDinoMiniGame(s: CoordinatorState): void {
   s.wakeLoop();
 }
 
+function releaseActionCamInPlace(s: CoordinatorState): void {
+  if (!s.actionCam) return;
+  s.actionCam = false;
+  s.shell.setActionCamActive(false);
+  s.scene.setActionCam(false, undefined, false, true);
+}
+
 function bindPointerInteractions(s: CoordinatorState, signal: AbortSignal): void {
   const dom = s.scene.domElement;
   let downX = 0;
@@ -231,9 +238,8 @@ function bindPointerInteractions(s: CoordinatorState, signal: AbortSignal): void
       downX = ev.clientX;
       downY = ev.clientY;
       moved = false;
-      if (s.game.active) {
-        if (s.game.gameOver) startDinoMiniGame(s, true);
-        else s.game.requestJump();
+      if (s.game.active && !s.game.gameOver) {
+        s.game.requestJump();
       }
     },
     { signal },
@@ -251,6 +257,7 @@ function bindPointerInteractions(s: CoordinatorState, signal: AbortSignal): void
       if (picked.dino) {
         startDinoMiniGame(s, true);
       } else if (picked.feature) {
+        releaseActionCamInPlace(s);
         s.replay = null;
         s.selectedFeature = picked.feature;
         s.previewFeature = null;
@@ -260,6 +267,7 @@ function bindPointerInteractions(s: CoordinatorState, signal: AbortSignal): void
         refreshSpotlight(s);
         syncUrl(s);
       } else if (picked.station) {
+        releaseActionCamInPlace(s);
         s.replay = null;
         s.selectedFeature = null;
         s.shell.hideTooltip(true);
@@ -289,7 +297,9 @@ function bindPointerInteractions(s: CoordinatorState, signal: AbortSignal): void
         hoverQueued = false;
         if (s.game.active || s.modalOpen) return;
         const picked = s.scene.pickAtClientCoords(lastHoverX, lastHoverY);
-        dom.classList.toggle("pointer", Boolean(picked.dino || picked.feature || picked.station));
+        const hitWorld = Boolean(picked.dino || picked.feature || picked.station);
+        dom.classList.toggle("pointer", hitWorld);
+        if (hitWorld) releaseActionCamInPlace(s);
         if (picked.dino) {
           if (s.hoveredFeature) {
             s.hoveredFeature = null;
@@ -334,10 +344,14 @@ function isInteractiveFocusTarget(target: Element | null): boolean {
 function handleGameKeyDown(s: CoordinatorState, ev: KeyboardEvent): boolean {
   if (!s.game.active) return false;
   if (s.game.gameOver) {
-    // Only let Space restart if focus is NOT on Inspect/Copy/Resume buttons!
-    if (ev.code === "Space" && document.activeElement?.textContent?.includes("Retry")) {
+    // Ignore jump keys on Game Over so players never accidentally restart before reading their score!
+    if (ev.code === "Space" || ev.code === "ArrowUp" || ev.code === "KeyW") {
       ev.preventDefault();
-      if (!ev.repeat) startDinoMiniGame(s, true);
+      return true;
+    }
+    if ((ev.key === "r" || ev.key === "R") && !ev.repeat) {
+      ev.preventDefault();
+      startDinoMiniGame(s, true);
       return true;
     }
     return false;
@@ -401,9 +415,10 @@ function bindPlaybackAndKeyboard(s: CoordinatorState, signal: AbortSignal): void
   window.addEventListener(
     "keydown",
     (ev) => {
-      // Never hijack browser/OS shortcuts (Cmd+C, Ctrl+W, Alt+1) or IME composition or native <dialog> modals!
-      if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing || s.shell.isAnyModalOpen()) return;
+      // Never hijack browser/OS shortcuts (Cmd+C, Ctrl+W, Alt+1) or IME composition!
+      if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return;
       if (handleGameKeyDown(s, ev)) return;
+      if (s.shell.isAnyModalOpen()) return;
 
       const activeEl = document.activeElement;
       if (ev.key === "Escape") {
@@ -466,7 +481,7 @@ function stepFrame(state: CoordinatorState, dt: number): void {
     const res = state.game.step(dt, state.playheadDay, state.slice.startDay, state.slice.endDay, state.layout.stations);
     state.playheadDay = res.nextDay;
     if (res.didJump) state.sfx.play("jump");
-    if (res.clearedMstone || res.justHitTurbo) state.sfx.play("clear");
+    if (res.clearedMstone || res.justHitTurbo || res.justCompletedLap) state.sfx.play("clear");
     if (res.didBonk) {
       state.sfx.play("bonk");
       state.scene.triggerBonkShake();
@@ -478,7 +493,7 @@ function stepFrame(state: CoordinatorState, dt: number): void {
       squashX: state.game.squashX,
       squashY: state.game.squashY,
     });
-    state.shell.updateDinoGameHud(state.game.snapshot(res.clearedMstone), res.justHitTurbo);
+    state.shell.updateDinoGameHud(state.game.snapshot(res.clearedMstone), res.justHitTurbo, res.justCompletedLap);
     updateHudIfDayChanged(state, false);
     return;
   }
@@ -500,10 +515,20 @@ function stepFrame(state: CoordinatorState, dt: number): void {
     if (state.playheadDay >= maxPlayDay) {
       state.playheadDay = maxPlayDay;
       state.playing = false;
+      state.scene.updatePlayhead(state.playheadDay, state.elapsedSec, false);
       updateHudIfDayChanged(state, true);
-    } else {
-      updateHudIfDayChanged(state, false);
+      const shippedNow = state.slice.features.filter(
+        (f) => getStageAtTime(f, dayOffsetToMs(state.data.baseMs, state.playheadDay)) === "shipped",
+      ).length;
+      state.shell.openFinishModal(
+        Math.max(shippedNow, state.totalShippedInRange),
+        state.layout.stations.length,
+        state.startDate,
+        state.endDate,
+      );
+      return;
     }
+    updateHudIfDayChanged(state, false);
     state.scene.updatePlayhead(state.playheadDay, state.elapsedSec, state.playing);
   }
 }
@@ -558,8 +583,7 @@ export function initChromiumTransit(): void {
 
       const preFeature = initial.featureId ? (data.featureById.get(initial.featureId) ?? null) : null;
       const shouldShowAbout = !hasSeenAboutModal() && !initial.at && !preFeature && !initial.dinoGame;
-      const defaultMobileActionCam =
-        scene.isMobile && !prefersReducedMotion && initial.view !== "flat" && !initial.dinoGame;
+      const defaultActionCam = !prefersReducedMotion && initial.view !== "flat" && !initial.dinoGame;
 
       const applySlice = async (newStart: string, newEnd: string, newCat: string) => {
         if (state.game.active) exitDinoMiniGame(state);
@@ -679,6 +703,15 @@ export function initChromiumTransit(): void {
           }
           state.wakeLoop();
         },
+        onRestartTimeline: () => {
+          if (state.game.active) exitDinoMiniGame(state);
+          state.replay = null;
+          state.playheadDay = state.slice.startDay;
+          state.playing = true;
+          state.scene.updatePlayhead(state.playheadDay, state.elapsedSec, true);
+          updateHudIfDayChanged(state, true);
+          state.wakeLoop();
+        },
         onModalOpenChange: (open) => {
           state.modalOpen = open;
           if (open) stopLoop();
@@ -711,8 +744,8 @@ export function initChromiumTransit(): void {
         prefersReducedMotion,
         modalOpen: false,
         playing: !prefersReducedMotion && !initial.at && !shouldShowAbout,
-        gearIdx: 0,
-        actionCam: defaultMobileActionCam,
+        gearIdx: 1,
+        actionCam: defaultActionCam,
         playheadDay: startPlayhead,
         lastHudDay: -99999,
         elapsedSec: 0,
@@ -736,6 +769,7 @@ export function initChromiumTransit(): void {
         });
       });
 
+      shell.setActiveGear(state.gearIdx);
       if (state.actionCam) {
         shell.setActionCamActive(true);
         // Snap Action Cam immediately before Frame 1 to eliminate wide-to-closeup swoop flash!

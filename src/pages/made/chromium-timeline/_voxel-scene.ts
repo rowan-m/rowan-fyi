@@ -1242,7 +1242,7 @@ export class VoxelTransitScene {
     this.dirty = true;
   }
 
-  setActionCam(active: boolean, onAutoExit?: () => void, snapInstant = false): void {
+  setActionCam(active: boolean, onAutoExit?: () => void, snapInstant = false, keepPosition = false): void {
     if (onAutoExit) this.onActionCamAutoExit = onAutoExit;
     this.actionCamActive = active;
     if (active) {
@@ -1257,6 +1257,8 @@ export class VoxelTransitScene {
       } else {
         this.camLerpActive = true;
       }
+    } else if (keepPosition) {
+      this.camLerpActive = false;
     } else if (!this.dinoGameActive) {
       this.setViewMode(this.flatMode);
     }

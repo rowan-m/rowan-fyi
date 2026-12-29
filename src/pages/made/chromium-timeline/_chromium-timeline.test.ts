@@ -12,7 +12,7 @@ import {
   sliceDataset,
   writeUrlState,
 } from "./_data";
-import { DinoBarGame } from "./_dino-game";
+import { DinoBarGame, computeLapSpeedMult } from "./_dino-game";
 import { STORY_LENSES, matchCategoryOrLens, resolveActiveBroadcast } from "./_stories";
 import {
   BRICK_LAYER_STEP,
@@ -237,11 +237,15 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
       }
     }
 
-    // Feature-type vehicle mapping assigns distinct 4-direction car silhouettes per feature type
-    expect(featureTypeToVehicleIdx("new")).toBe(0);
-    expect(featureTypeToVehicleIdx("existing")).toBe(1);
-    expect(featureTypeToVehicleIdx("psa")).toBe(2);
-    expect(featureTypeToVehicleIdx("deprecation")).toBe(3);
+    // 8 distinct 4-direction vehicle silhouettes across feature types & Chrome components (Hearse for Deprecations!)
+    expect(featureTypeToVehicleIdx("new", "CSS")).toBe(0); // Sports coupe
+    expect(featureTypeToVehicleIdx("existing", "JavaScript")).toBe(1); // Rally hatchback
+    expect(featureTypeToVehicleIdx("psa", "Security")).toBe(2); // Armoured van
+    expect(featureTypeToVehicleIdx("deprecation", "CSS")).toBe(3); // Black hearse (always wins for deprecations)
+    expect(featureTypeToVehicleIdx("new", "Graphics")).toBe(4); // Dune buggy
+    expect(featureTypeToVehicleIdx("new", "User input")).toBe(5); // Quad bike
+    expect(featureTypeToVehicleIdx("new", "Network / Connectivity")).toBe(6); // Formula racer
+    expect(featureTypeToVehicleIdx("new", "DOM")).toBe(7); // Pickup truck
     expect(packed101.vehicleTypeIdx).toBe(0);
     expect(packed202.vehicleTypeIdx).toBe(3);
 
@@ -302,8 +306,30 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     }
     expect(bonked).toBe(true);
     expect(game.hitStation?.mstone).toBe(153);
+    expect(game.hitStation?.component).toBe("CSS");
     expect(game.hitStation?.headlineFeature?.id).toBe(101);
     expect(game.snapshot(null).hitStation?.mstone).toBe(153);
+
+    // Completing a full circuit increments lap and escalates ground speed on subsequent laps
+    expect(computeLapSpeedMult(1)).toBe(1);
+    expect(computeLapSpeedMult(2)).toBeGreaterThan(computeLapSpeedMult(1));
+    expect(computeLapSpeedMult(3)).toBeGreaterThan(computeLapSpeedMult(2));
+
+    const lapGame = new DinoBarGame();
+    lapGame.start(slice.startDay, slice.startDay);
+    let lapDay = slice.endDay + 4.5;
+    let completedLap = false;
+    for (let i = 0; i < 20; i++) {
+      const s = lapGame.step(0.05, lapDay, slice.startDay, slice.endDay, []);
+      lapDay = s.nextDay;
+      if (s.justCompletedLap) {
+        completedLap = true;
+        break;
+      }
+    }
+    expect(completedLap).toBe(true);
+    expect(lapGame.lap).toBe(2);
+    expect(lapGame.snapshot(null).speedMult).toBeGreaterThan(1);
 
     // Jumping over M153 clears it cleanly, activates M153 2-week Turbo, and awards points!
     day = game.start(979, slice.startDay);
