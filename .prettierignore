@@ -1,0 +1,5 @@
+.astro/
+coverage/
+dist/
+node_modules/
+public/data/chromium-timeline/

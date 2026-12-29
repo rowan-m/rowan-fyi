@@ -47,6 +47,19 @@
   pubDate: 2022-08-20
   image: ../pages/made/bouncy-dvd-logo/preview.png
 
+- slug: chromium-timeline
+  title: Chromium 2026
+  description: >-
+    A retro racing retrospective on Chromium's 2026 feature delivery, turning
+    ChromeStatus, blink-dev, and GitHub data into cars racing from prototype to
+    shipping milestone.
+  pubDate: 2026-12-29
+  image: ../pages/made/chromium-timeline/preview.jpg
+  imageAlt: >-
+    16-bit Mode 7 circuit map of Chromium 2026 showing pixel vehicles racing
+    along multi-stage lanes past stacked Chrome release towers, seasonal
+    terrain, and the Chrome Dino
+
 - slug: color-date-picker
   title: Color date picker
   description: >-

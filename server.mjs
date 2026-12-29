@@ -16,6 +16,13 @@ const DEFAULT_CLIENT_DIR = path.join(__dirname, "dist", "client");
 const MAX_BODY_BYTES = 65_536;
 const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 const TEXT_PLAIN = "text/plain; charset=utf-8";
+const STATIC_BROTLI_OPTS = { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } };
+const SSR_BROTLI_OPTS = { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } };
+const MAX_COMPRESSED_CACHE_ENTRIES = 128;
+const MAX_COMPRESSED_CACHE_BYTES = 16 * 1024 * 1024;
+/** @type {Map<string, Buffer>} */
+const compressedStaticCache = new Map();
+let compressedStaticCacheBytes = 0;
 
 const RUN_APP_SUFFIXES = [".a.run.app", ".europe-west1.run.app"];
 const HOST_LABEL_RE = /^[a-z0-9-]+$/;
@@ -103,6 +110,20 @@ function getEffectiveHost(headers) {
   return first.replace(/:\d+$/, "");
 }
 
+const CHROMIUM_TIMELINE_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self'",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'self'",
+  "require-trusted-types-for 'script'",
+].join("; ");
+
 /**
  * Applies baseline HTTP security headers and Cloud Run preview noindex headers.
  *
@@ -116,12 +137,20 @@ export function applySecurityHeaders(req, res, pathname) {
   res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
 
-  const { csp, xFrameOptions } = getFramingHeaders(pathname);
-  if (csp) {
-    res.setHeader("Content-Security-Policy", csp);
-  }
-  if (xFrameOptions) {
-    res.setHeader("X-Frame-Options", xFrameOptions);
+  const isChromiumTimeline = pathname === "/made/chromium-timeline" || pathname.startsWith("/made/chromium-timeline/");
+  if (isChromiumTimeline && pathname !== "/made/chromium-timeline/feature.json") {
+    res.setHeader("Content-Security-Policy", CHROMIUM_TIMELINE_CSP);
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+  } else {
+    const { csp, xFrameOptions } = getFramingHeaders(pathname);
+    if (csp) {
+      res.setHeader("Content-Security-Policy", csp);
+    }
+    if (xFrameOptions) {
+      res.setHeader("X-Frame-Options", xFrameOptions);
+    }
   }
 
   if (getEffectiveHost(req.headers).endsWith(".run.app")) {
@@ -166,6 +195,9 @@ function getStaticCacheControl(pathname) {
   if (pathname === "/sharetech.woff2" || pathname.startsWith("/img/")) {
     return "public, max-age=86400";
   }
+  if (pathname.startsWith("/data/chromium-timeline/")) {
+    return "public, max-age=3600";
+  }
   return "public, max-age=0, must-revalidate";
 }
 
@@ -174,7 +206,7 @@ function getStaticCacheControl(pathname) {
  *
  * @param {string} clientDir
  * @param {string} pathname
- * @returns {Promise<{ filePath: string; resolvedUrlPath: string } | null>}
+ * @returns {Promise<{ filePath: string; resolvedUrlPath: string; size: number; mtimeMs: number } | null>}
  */
 async function resolveStaticFile(clientDir, pathname) {
   let decoded;
@@ -202,13 +234,60 @@ async function resolveStaticFile(clientDir, pathname) {
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- strictly confined inside clientDir above
     const info = await stat(candidatePath);
     if (info.isFile()) {
-      return { filePath: candidatePath, resolvedUrlPath: candidateRel };
+      return { filePath: candidatePath, resolvedUrlPath: candidateRel, size: info.size, mtimeMs: info.mtimeMs };
     }
   } catch {
     return null;
   }
 
   return null;
+}
+
+/**
+ * Checks whether an `If-None-Match` header matches a weak ETag.
+ *
+ * @param {string | string[] | undefined} header
+ * @param {string} etag
+ * @returns {boolean}
+ */
+function ifNoneMatchMatches(header, etag) {
+  if (!header) return false;
+  const raw = Array.isArray(header) ? header.join(",") : header;
+  /** @param {string} v */
+  const stripWeak = (v) => v.trim().replace(/^W\//i, "");
+  const target = stripWeak(etag);
+  for (const part of raw.split(",")) {
+    const trimmed = part.trim();
+    if (trimmed === "*" || stripWeak(trimmed) === target) return true;
+  }
+  return false;
+}
+
+/**
+ * Stores a compressed static payload in a bounded LRU cache.
+ *
+ * @param {string} key
+ * @param {Buffer} buf
+ */
+function setCompressedCache(key, buf) {
+  if (buf.length > MAX_COMPRESSED_CACHE_BYTES / 4) return;
+  const existing = compressedStaticCache.get(key);
+  if (existing) {
+    compressedStaticCacheBytes -= existing.length;
+    compressedStaticCache.delete(key);
+  }
+  while (
+    compressedStaticCache.size >= MAX_COMPRESSED_CACHE_ENTRIES ||
+    compressedStaticCacheBytes + buf.length > MAX_COMPRESSED_CACHE_BYTES
+  ) {
+    const oldestKey = compressedStaticCache.keys().next().value;
+    if (!oldestKey) break;
+    const oldestVal = compressedStaticCache.get(oldestKey);
+    compressedStaticCache.delete(oldestKey);
+    if (oldestVal) compressedStaticCacheBytes -= oldestVal.length;
+  }
+  compressedStaticCache.set(key, buf);
+  compressedStaticCacheBytes += buf.length;
 }
 
 /**
@@ -274,28 +353,47 @@ async function readBoundedRequest(req, res) {
 }
 
 /**
- * Serves a resolved static file with cache headers and optional brotli/gzip compression.
+ * Serves a resolved static file with cache headers, ETag/304 revalidation,
+ * and cached brotli/gzip compression.
  *
  * @param {http.IncomingMessage} req
  * @param {http.ServerResponse} res
- * @param {{ filePath: string; resolvedUrlPath: string }} file
+ * @param {{ filePath: string; resolvedUrlPath: string; size: number; mtimeMs: number }} file
  */
 async function serveStaticFile(req, res, file) {
   const contentType = getStaticContentType(file.resolvedUrlPath);
   const cacheControl = getStaticCacheControl(file.resolvedUrlPath);
-  // eslint-disable-next-line security/detect-non-literal-fs-filename -- resolved and validated inside clientDir
-  const rawBody = await readFile(file.filePath);
+  const etag = `W/"${file.size.toString(16)}-${Math.trunc(file.mtimeMs).toString(16)}"`;
+  const isCompressible = COMPRESSIBLE_CONTENT_TYPE_RE.test(contentType);
+
+  res.setHeader("Cache-Control", cacheControl);
+  res.setHeader("ETag", etag);
+  if (isCompressible) {
+    res.setHeader("Vary", "Accept-Encoding");
+  }
+
+  if (ifNoneMatchMatches(req.headers["if-none-match"], etag)) {
+    res.writeHead(304);
+    res.end();
+    return;
+  }
 
   res.setHeader("Content-Type", contentType);
-  res.setHeader("Cache-Control", cacheControl);
-
-  const encoding = COMPRESSIBLE_CONTENT_TYPE_RE.test(contentType)
-    ? selectCompression(req.headers["accept-encoding"])
-    : null;
+  const encoding = isCompressible ? selectCompression(req.headers["accept-encoding"]) : null;
 
   if (encoding) {
-    res.setHeader("Vary", "Accept-Encoding");
-    const compressed = encoding === "br" ? await brotliCompress(rawBody) : await gzipCompress(rawBody);
+    const cacheKey = `${file.filePath}:${file.mtimeMs}:${file.size}:${encoding}`;
+    let compressed = compressedStaticCache.get(cacheKey);
+    if (compressed) {
+      // Refresh LRU insertion order
+      compressedStaticCache.delete(cacheKey);
+      compressedStaticCache.set(cacheKey, compressed);
+    } else {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- resolved and validated inside clientDir
+      const rawBody = await readFile(file.filePath);
+      compressed = encoding === "br" ? await brotliCompress(rawBody, STATIC_BROTLI_OPTS) : await gzipCompress(rawBody);
+      setCompressedCache(cacheKey, compressed);
+    }
     res.setHeader("Content-Encoding", encoding);
     res.setHeader("Content-Length", String(compressed.length));
     res.writeHead(200);
@@ -303,6 +401,8 @@ async function serveStaticFile(req, res, file) {
     return;
   }
 
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- resolved and validated inside clientDir
+  const rawBody = await readFile(file.filePath);
   res.setHeader("Content-Length", String(rawBody.length));
   res.writeHead(200);
   res.end(req.method === "HEAD" ? undefined : rawBody);
@@ -381,7 +481,7 @@ function attachSsrCompression(req, res) {
       }
       finalHeaders = filterHeaders(headersObj, removeKeys);
       res.setHeader("Content-Encoding", encoding);
-      compressor = encoding === "br" ? zlib.createBrotliCompress() : zlib.createGzip();
+      compressor = encoding === "br" ? zlib.createBrotliCompress(SSR_BROTLI_OPTS) : zlib.createGzip();
       compressor.on("data", (chunk) => origWrite(chunk));
       compressor.on("end", () => origEnd());
       compressor.on("error", () => res.destroy());

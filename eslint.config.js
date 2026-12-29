@@ -43,6 +43,7 @@ export default [
       "server.mjs",
       "src/middleware.ts",
       "src/pages/.well-known/**/*.ts",
+      "src/pages/made/chromium-timeline/feature.json.ts",
       "src/pages/made/email-provider/**/*.ts",
       "src/pages/made/email-verification/**/*.ts",
       "scripts/**/*.ts",
