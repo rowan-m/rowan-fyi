@@ -779,12 +779,12 @@ function stepFrame(state: CoordinatorState, dt: number): void {
       state.sfx.play("finish");
       state.shell.setActionCamActive(false);
       state.shell.setViewModeUi(true);
-      state.scene.setViewMode(true, false);
+      state.scene.setViewMode(true, false, true);
       state.scene.updatePlayhead(state.playheadDay, state.elapsedSec, false);
       updateHudIfDayChanged(state, true);
       syncWakeLock(state);
-      // Let the camera smoothly pull back to the 2D overview before presenting the Finish modal
-      state.finishDelayTimer = state.prefersReducedMotion ? 0.01 : 1.05;
+      // Let the camera glide back slowly to the full 2D course before presenting the Finish modal
+      state.finishDelayTimer = state.prefersReducedMotion ? 0.01 : 2.6;
       return;
     }
     updateHudIfDayChanged(state, false);

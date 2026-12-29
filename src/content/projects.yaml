@@ -50,9 +50,9 @@
 - slug: chromium-timeline
   title: Chromium 2026
   description: >-
-    Chromium development happens in the open, so this turns a year of
-    ChromeStatus, blink-dev, and GitHub data into a little retro racer. Every
-    vehicle is a feature heading for its shipping milestone.
+    A retro racing retrospective on Chromium's 2026 feature delivery, turning
+    ChromeStatus, blink-dev, and GitHub data into cars racing from prototype to
+    shipping milestone.
   pubDate: 2026-12-29
   image: ../pages/made/chromium-timeline/preview.jpg
   imageAlt: >-

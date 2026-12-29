@@ -162,20 +162,20 @@ interface ActionShotSweep {
   lookSide: number;
 }
 
-/** Six sweeping cylindrical-orbit broadcast shots obeying the 180-degree rule (az in [30°, 198°]). */
+/** Six calm, sweeping cylindrical-orbit broadcast shots obeying the 180-degree rule (az in [32°, 192°]). */
 const ACTION_SHOTS: readonly ActionShotSweep[] = [
-  // 0: Fly-past jib boom — oncoming front-quarter sweeping smoothly to broadside
-  { az0: 44, az1: 108, dist0: 94, dist1: 80, h0: 46, h1: 38, lookAlong: -1, lookSide: 0 },
-  // 1: Helicopter dive-in — high wide quarter swooping down into crisp rear-south chase
-  { az0: 122, az1: 162, dist0: 112, dist1: 84, h0: 76, h1: 42, lookAlong: 2, lookSide: 0 },
-  // 2: Low trackside drift-out — closer broadside climbing out to reveal upcoming bends
-  { az0: 102, az1: 66, dist0: 72, dist1: 98, h0: 32, h1: 58, lookAlong: 2, lookSide: 0 },
-  // 3: Rear-quarter sling — sweeps behind the pack from slight north-shoulder across to south chase
-  { az0: 194, az1: 146, dist0: 92, dist1: 86, h0: 56, h1: 44, lookAlong: 2, lookSide: 1 },
-  // 4: Oncoming hero arc — front three-quarter tracking cars racing toward the lens
-  { az0: 34, az1: 76, dist0: 96, dist1: 82, h0: 50, h1: 36, lookAlong: -3, lookSide: 0 },
-  // 5: High panoramic curve sweeper — elevated orbital sweep showing seasonal terrain + towers
-  { az0: 132, az1: 76, dist0: 108, dist1: 94, h0: 68, h1: 54, lookAlong: 2, lookSide: 0 },
+  // 0: Gentle front-to-broadside jib glide
+  { az0: 54, az1: 88, dist0: 94, dist1: 86, h0: 48, h1: 44, lookAlong: 0, lookSide: 0 },
+  // 1: Calm helicopter glide into elevated rear-south chase
+  { az0: 126, az1: 154, dist0: 108, dist1: 92, h0: 70, h1: 50, lookAlong: 2, lookSide: 0 },
+  // 2: Smooth trackside drift rising subtly over the bend
+  { az0: 104, az1: 76, dist0: 80, dist1: 96, h0: 38, h1: 54, lookAlong: 2, lookSide: 0 },
+  // 3: Elevated rear-quarter arc from slight left-shoulder to south chase
+  { az0: 186, az1: 152, dist0: 94, dist1: 90, h0: 58, h1: 50, lookAlong: 2, lookSide: 1 },
+  // 4: Slow oncoming hero three-quarter tracking the pack
+  { az0: 38, az1: 66, dist0: 98, dist1: 88, h0: 52, h1: 44, lookAlong: -2, lookSide: 0 },
+  // 5: High panoramic sweeper showing seasonal terrain + upcoming towers
+  { az0: 124, az1: 92, dist0: 108, dist1: 100, h0: 68, h1: 62, lookAlong: 2, lookSide: 0 },
 ];
 
 interface ActionCamDirector {
@@ -212,12 +212,13 @@ function sampleActionShot(
   const ease = rawT * rawT * (3 - 2 * rawT);
   const t = director.reverse ? 1 - ease : ease;
   const azBase =
-    shot.az0 + (shot.az1 - shot.az0) * t + director.azJitter + Math.cos(elapsedSec * 0.65 + director.bobPhase) * 3.5;
+    shot.az0 + (shot.az1 - shot.az0) * t + director.azJitter + Math.cos(elapsedSec * 0.35 + director.bobPhase) * 1.6;
   return {
-    az: Math.max(30, Math.min(198, azBase)),
+    az: Math.max(32, Math.min(192, azBase)),
     dist: (shot.dist0 + (shot.dist1 - shot.dist0) * t) * director.distScale,
     height:
-      (shot.h0 + (shot.h1 - shot.h0) * t) * director.heightScale + Math.sin(elapsedSec * 0.9 + director.bobPhase) * 2.6,
+      (shot.h0 + (shot.h1 - shot.h0) * t) * director.heightScale +
+      Math.sin(elapsedSec * 0.45 + director.bobPhase) * 1.2,
     lookAlong: shot.lookAlong,
     lookSide: shot.lookSide,
   };
@@ -232,11 +233,11 @@ function createActionDirector(opening = true): ActionCamDirector {
   return {
     shotIdx,
     shotElapsed: 0,
-    shotDuration: 4.8 + Math.random() * 2.2,
+    shotDuration: 8.2 + Math.random() * 3.3,
     reverse: !opening && Math.random() < 0.45,
-    distScale: 0.94 + Math.random() * 0.14,
-    heightScale: 0.92 + Math.random() * 0.16,
-    azJitter: (Math.random() - 0.5) * 12,
+    distScale: 0.96 + Math.random() * 0.1,
+    heightScale: 0.95 + Math.random() * 0.12,
+    azJitter: (Math.random() - 0.5) * 8,
     bobPhase: Math.random() * Math.PI * 2,
     curAz: shot.az0,
     curDist: shot.dist0,
@@ -250,21 +251,24 @@ function createActionDirector(opening = true): ActionCamDirector {
 }
 
 function pickNextActionShot(director: ActionCamDirector): void {
-  const candidates: number[] = [];
+  const nearby: number[] = [];
+  const fallback: number[] = [];
   for (let i = 0; i < ACTION_SHOTS.length; i++) {
     if (i === director.shotIdx) continue;
-    // Prefer visually contrasting moves (avoid back-to-back identical rear-chase or oncoming cuts)
     if ((director.shotIdx === 1 && i === 3) || (director.shotIdx === 3 && i === 1)) continue;
     if ((director.shotIdx === 0 && i === 4) || (director.shotIdx === 4 && i === 0)) continue;
-    candidates.push(i);
+    fallback.push(i);
+    const midAz = (ACTION_SHOTS[i].az0 + ACTION_SHOTS[i].az1) * 0.5;
+    if (Math.abs(midAz - director.curAz) <= 95) nearby.push(i);
   }
-  director.shotIdx = candidates[Math.floor(Math.random() * candidates.length)];
+  const pool = nearby.length > 0 ? nearby : fallback;
+  director.shotIdx = pool[Math.floor(Math.random() * pool.length)];
   director.shotElapsed = 0;
-  director.shotDuration = 4.6 + Math.random() * 2.4;
+  director.shotDuration = 8.0 + Math.random() * 3.5;
   director.reverse = Math.random() < 0.45;
-  director.distScale = 0.92 + Math.random() * 0.16;
-  director.heightScale = 0.9 + Math.random() * 0.18;
-  director.azJitter = (Math.random() - 0.5) * 14;
+  director.distScale = 0.95 + Math.random() * 0.12;
+  director.heightScale = 0.94 + Math.random() * 0.14;
+  director.azJitter = (Math.random() - 0.5) * 10;
   director.bobPhase = Math.random() * Math.PI * 2;
 }
 
@@ -548,6 +552,7 @@ export class VoxelTransitScene {
   private readonly targetCamPos = new THREE.Vector3();
   private readonly targetLookAt = new THREE.Vector3();
   private camLerpActive = false;
+  private slowPullback = false;
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
@@ -635,6 +640,7 @@ export class VoxelTransitScene {
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
     this.controls.addEventListener("start", () => {
       this.camLerpActive = false;
+      this.slowPullback = false;
       if (this.actionCamActive) {
         this.actionCamActive = false;
         this.onActionCamAutoExit?.();
@@ -1339,8 +1345,9 @@ export class VoxelTransitScene {
     this.dirty = true;
   }
 
-  setViewMode(flat: boolean, instant = false): void {
+  setViewMode(flat: boolean, instant = false, slowPullback = false): void {
     this.flatMode = flat;
+    this.slowPullback = slowPullback && !instant && !this.reducedMotion;
     if (flat && this.actionCamActive) {
       this.actionCamActive = false;
       this.onActionCamAutoExit?.();
@@ -1355,6 +1362,7 @@ export class VoxelTransitScene {
       this.controls.target.copy(this.targetLookAt);
       this.controls.update();
       this.camLerpActive = false;
+      this.slowPullback = false;
     } else {
       this.camLerpActive = true;
     }
@@ -1364,6 +1372,7 @@ export class VoxelTransitScene {
   setActionCam(active: boolean, onAutoExit?: () => void, snapInstant = false, keepPosition = false): void {
     if (onAutoExit) this.onActionCamAutoExit = onAutoExit;
     this.actionCamActive = active;
+    this.slowPullback = false;
     if (active) {
       this.flatMode = false;
       this.horizonGroup.visible = true;
@@ -1510,8 +1519,8 @@ export class VoxelTransitScene {
       d.smoothAnchorZ = anchor.z;
       d.initialized = true;
     } else {
-      const orbitAlpha = 1 - Math.exp(-2.6 * Math.min(0.08, dt));
-      const anchorAlpha = 1 - Math.exp(-4.5 * Math.min(0.08, dt));
+      const orbitAlpha = 1 - Math.exp(-1.35 * Math.min(0.08, dt));
+      const anchorAlpha = 1 - Math.exp(-3.2 * Math.min(0.08, dt));
       d.curAz += (desired.az - d.curAz) * orbitAlpha;
       d.curDist += (desired.dist - d.curDist) * orbitAlpha;
       d.curHeight += (desired.height - d.curHeight) * orbitAlpha;
@@ -1705,7 +1714,8 @@ export class VoxelTransitScene {
     if (this.camLerpActive) {
       let k = 8.5;
       if (this.dinoGameActive) k = 10.5;
-      else if (this.actionCamActive) k = 5.2;
+      else if (this.actionCamActive) k = 3.4;
+      else if (this.slowPullback) k = 2.0;
       const alpha = this.reducedMotion ? 1 : 1 - Math.exp(-k * Math.min(0.08, Math.max(0.001, dt)));
       this.camera.position.lerp(this.targetCamPos, alpha);
       this.controls.target.lerp(this.targetLookAt, alpha);
@@ -1713,6 +1723,7 @@ export class VoxelTransitScene {
         this.camera.position.copy(this.targetCamPos);
         this.controls.target.copy(this.targetLookAt);
         this.camLerpActive = false;
+        this.slowPullback = false;
       }
       this.dirty = true;
     }

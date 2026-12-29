@@ -134,7 +134,7 @@ function copyTextWithFlash(
 }
 
 const DEFAULT_SHARE_TEXT =
-  "Chromium development happens in the open, so I turned a year of ChromeStatus, blink-dev, and GitHub data into a little retro racer. Every vehicle is a feature heading for its shipping milestone.";
+  "A retro racing retrospective on Chromium's 2026 feature delivery, turning ChromeStatus, blink-dev, and GitHub data into cars racing from prototype to shipping milestone.";
 
 /** Builds a clean share URL (`/made/chromium-timeline/`), preserving date params only when customised. */
 export function buildCleanShareUrl(
@@ -331,13 +331,13 @@ function createAboutDialog(
         ]),
         el("div", { className: "ct-about-body" }, [
           el("p", {}, [
-            "Chromium development all happens in the open and you can track that progress on ",
+            "A retro racing retrospective on Chromium's 2026 feature delivery. Chromium development all happens in the open, so this takes public data from ",
             safeLink("ChromeStatus", "https://chromestatus.com/"),
             ", ",
             safeLink("blink-dev", "https://groups.google.com/a/chromium.org/g/blink-dev"),
             ", and ",
             safeLink("GitHub", "https://github.com/w3c"),
-            ". Or, you can take all that data and turn it into a little retro racer.",
+            " and turns it into a little circuit race.",
           ]),
           el("p", {}, [
             "Every vehicle is a feature traveling through its dev milestones to eventually hit its shipping milestone. Watch the whole pack or highlight an individual feature to watch its journey.",
@@ -486,7 +486,7 @@ function createFinishDialog(
     const rangeClause = isDefault
       ? "in 2026"
       : `(${formatNiceDate(parseMs(lastStartIso))} to ${formatNiceDate(parseMs(lastEndIso))})`;
-    const shareText = `${lastShippedCount} features across ${lastReleaseCount} Chrome releases ${rangeClause}, turned from open ChromeStatus, blink-dev, and GitHub data into a little retro racer.`;
+    const shareText = `A retro racing retrospective on Chromium's 2026 feature delivery: ${lastShippedCount} features across ${lastReleaseCount} Chrome releases ${rangeClause}, pulled from ChromeStatus, blink-dev, and GitHub.`;
     void triggerShareLink(shareBtn, announce, { text: shareText, url: getShareUrl() });
   });
   dialog.addEventListener("close", () => {
@@ -1666,7 +1666,7 @@ export function createTransitShell(
     const copyLinkBtn = el("button", { type: "button", className: CLS_BTN_XS }, ["↗ Share"]);
     copyLinkBtn.addEventListener("click", () => {
       void triggerShareLink(copyLinkBtn, announce, {
-        text: `Watch ${feature.name} race through its Chromium dev milestones in this little 2026 retro racer.`,
+        text: `Watch ${feature.name} race from prototype to shipping in this retro racing retrospective on Chromium's 2026 feature delivery.`,
         url: getCleanShareUrl(feature.id),
       });
     });
