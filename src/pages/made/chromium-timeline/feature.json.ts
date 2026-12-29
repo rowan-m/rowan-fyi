@@ -1,5 +1,7 @@
 export const prerender = false;
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import type { APIRoute } from "astro";
 import type { LiveActivityItem, LiveFeatureDetail, LiveSignal } from "./_types";
 
@@ -13,10 +15,38 @@ const MAX_NEG_CACHE_ENTRIES = 256;
 const MAX_RESPONSE_BYTES = 512 * 1024;
 const MAX_CONCURRENT_UPSTREAM = 10;
 const RATE_WINDOW_MS = 60 * 1000;
-const RATE_LIMIT_PER_WINDOW = 60;
+const RATE_LIMIT_PER_WINDOW = 120;
 const API_OWNER_GATE_TYPES = new Set([1, 2, 3, 4, 5]);
 const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
 const GROUPS_ORIGIN = "https://groups.google.com";
+
+let knownFeatureIds: ReadonlySet<string> | null | undefined;
+
+function getKnownFeatureIds(): ReadonlySet<string> | null {
+  if (knownFeatureIds !== undefined) return knownFeatureIds;
+  const candidates = [
+    path.resolve(process.cwd(), "dist/client/data/chromium-timeline/core.json"),
+    path.resolve(process.cwd(), "public/data/chromium-timeline/core.json"),
+  ];
+  for (const filePath of candidates) {
+    try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- fixed repo-relative static data path
+      const parsed = JSON.parse(readFileSync(filePath, "utf8")) as { f?: { i?: unknown }[] };
+      if (Array.isArray(parsed.f) && parsed.f.length > 0) {
+        const ids = new Set<string>();
+        for (const rec of parsed.f) {
+          if (typeof rec.i === "number" && Number.isSafeInteger(rec.i)) ids.add(String(rec.i));
+        }
+        knownFeatureIds = ids;
+        return knownFeatureIds;
+      }
+    } catch {
+      // Try next static data path
+    }
+  }
+  knownFeatureIds = null;
+  return knownFeatureIds;
+}
 
 const STAGE_LABELS = new Map<number, string>([
   [120, "I2P"],
@@ -115,6 +145,18 @@ function readCachedDetail(id: string): { payload: LiveFeatureDetail; ttlSec: num
   return { payload: entry.payload, ttlSec: Math.max(1, Math.floor(remainingMs / 1000)) };
 }
 
+function isNonPublicHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return (
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".corp") ||
+    host.includes(".corp.") ||
+    host.startsWith("corp.")
+  );
+}
+
 export function sanitizeExternalUrl(raw: unknown, requiredOrigin?: string): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
@@ -123,6 +165,7 @@ export function sanitizeExternalUrl(raw: unknown, requiredOrigin?: string): stri
     const parsed = new URL(trimmed);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
     if (parsed.username || parsed.password) return null;
+    if (isNonPublicHost(parsed.hostname)) return null;
     if (requiredOrigin && parsed.origin !== requiredOrigin) return null;
     return parsed.href;
   } catch {
@@ -130,15 +173,16 @@ export function sanitizeExternalUrl(raw: unknown, requiredOrigin?: string): stri
   }
 }
 
-async function readBoundedText(res: Response): Promise<string | null> {
+async function readBoundedText(res: Response): Promise<string> {
   const contentLen = Number(res.headers.get("content-length") || "0");
   if (Number.isFinite(contentLen) && contentLen > MAX_RESPONSE_BYTES) {
     await res.body?.cancel();
-    return null;
+    throw new Error("Upstream payload exceeded size cap");
   }
   if (!res.body) {
     const txt = await res.text();
-    return txt.length <= MAX_RESPONSE_BYTES ? txt : null;
+    if (txt.length > MAX_RESPONSE_BYTES) throw new Error("Upstream payload exceeded size cap");
+    return txt;
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -152,30 +196,33 @@ async function readBoundedText(res: Response): Promise<string | null> {
       bytes += value.byteLength;
       if (bytes > MAX_RESPONSE_BYTES) {
         await reader.cancel();
-        return null;
+        throw new Error("Upstream payload exceeded size cap");
       }
       text += decoder.decode(value, { stream: true });
     }
     text += decoder.decode();
     return text;
-  } catch {
+  } catch (err) {
     await reader.cancel().catch(() => {});
-    return null;
+    throw err;
   }
 }
 
-async function fetchChromeStatusJson(path: string): Promise<unknown> {
-  const res = await fetch(`https://chromestatus.com/api/v0${path}`, {
+async function fetchChromeStatusJson(apiPath: string): Promise<unknown> {
+  const res = await fetch(`https://chromestatus.com/api/v0${apiPath}`, {
     headers: { Accept: "application/json", "User-Agent": "rowan.fyi/chromium-timeline" },
     redirect: "error",
     signal: AbortSignal.timeout(7000),
   });
-  if (!res.ok) {
+  if (res.status === 404) {
     await res.body?.cancel().catch(() => {});
     return null;
   }
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error(`Upstream HTTP ${res.status}`);
+  }
   const rawText = await readBoundedText(res);
-  if (!rawText) return null;
   let text = rawText;
   if (text.startsWith(")]}'")) {
     const nl = text.indexOf("\n");
@@ -227,7 +274,7 @@ function extractVoteItems(votesRaw: unknown, gateById: Map<number, GateMeta>): L
   const votes = (votesRaw as { votes?: unknown[] } | null)?.votes;
   if (!Array.isArray(votes)) return items;
 
-  for (const v of votes.slice(0, 120)) {
+  for (const v of votes.slice(-120)) {
     if (!v || typeof v !== "object") continue;
     const obj = v as Record<string, unknown>;
     const state = typeof obj.state === "number" ? obj.state : 0;
@@ -257,7 +304,7 @@ function extractCommentItems(commentsRaw: unknown): LiveActivityItem[] {
   const comments = (commentsRaw as { comments?: unknown[] } | null)?.comments;
   if (!Array.isArray(comments)) return items;
 
-  for (const c of comments.slice(0, 120)) {
+  for (const c of comments.slice(-120)) {
     if (!c || typeof c !== "object") continue;
     const obj = c as Record<string, unknown>;
     const content = typeof obj.content === "string" ? obj.content.trim() : "";
@@ -387,14 +434,19 @@ async function fetchUpstreamDetail(id: string): Promise<UpstreamOutcome> {
 }
 
 export const GET: APIRoute = async ({ request, url }) => {
-  const fetchSite = request.headers.get("sec-fetch-site");
-  if (fetchSite === "cross-site") {
+  const fetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
     return jsonResponse({ error: "Cross-site requests are not allowed" }, 403, "no-store");
   }
 
   const id = validateFeatureId(url.searchParams.get("id"));
   if (!id) {
     return jsonResponse({ error: "Invalid feature id" }, 400, "no-store");
+  }
+
+  const known = getKnownFeatureIds();
+  if (known && !known.has(id)) {
+    return jsonResponse({ error: "Feature not found" }, 404, "public, max-age=3600");
   }
 
   const cached = readCachedDetail(id);
@@ -427,3 +479,6 @@ export const GET: APIRoute = async ({ request, url }) => {
   }
   return jsonResponse({ error: "Upstream ChromeStatus unavailable" }, 502, "no-store");
 };
+
+export const ALL: APIRoute = () =>
+  jsonResponse({ error: "Method not allowed" }, 405, "no-store", { Allow: "GET, HEAD" });

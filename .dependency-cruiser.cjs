@@ -77,7 +77,7 @@ module.exports = {
       comment: "SSR runtime endpoints and middleware must not import devDependencies.",
       severity: "error",
       from: {
-        path: "^src/(?:middleware[.]ts|pages/[.]well-known/|pages/made/(?:email-provider|email-verification|samesite-sandbox|user-agent-client-hints|reduced-ua)/)",
+        path: "^src/(?:middleware[.]ts|pages/[.]well-known/|pages/made/(?:email-provider|email-verification|samesite-sandbox|user-agent-client-hints|reduced-ua)/|pages/made/chromium-timeline/feature[.]json[.]ts$)",
         pathNot: "[.](?:spec|test)[.](?:js|mjs|cjs|jsx|ts|mts|cts|tsx)$",
       },
       to: {

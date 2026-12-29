@@ -361,7 +361,12 @@ function makeSinglePlateSprite(text: string, borderColor: string, pal: ThemePale
   return sprite;
 }
 
-function makeWaypointGem(colorHex: number, borderHex: number, radius: number): THREE.Group {
+function makeWaypointGem(
+  sharedGeom: THREE.BufferGeometry,
+  colorHex: number,
+  borderHex: number,
+  radius: number,
+): THREE.Group {
   const g = new THREE.Group();
   const layers: readonly [number, number, number, number][] = [
     [radius, borderHex, 0, 8],
@@ -369,11 +374,9 @@ function makeWaypointGem(colorHex: number, borderHex: number, radius: number): T
     [radius * 0.28, 0xffffff, 0.08, 9],
   ];
   for (const [r, col, y, order] of layers) {
-    const m = new THREE.Mesh(
-      new THREE.CircleGeometry(r, 4),
-      new THREE.MeshBasicMaterial({ color: col, side: THREE.FrontSide }),
-    );
-    m.rotation.x = -Math.PI * 0.5;
+    const m = new THREE.Mesh(sharedGeom, new THREE.MeshBasicMaterial({ color: col, side: THREE.FrontSide }));
+    m.userData.sharedGeom = true;
+    m.scale.set(r, 1, r);
     m.position.y = y;
     m.renderOrder = order;
     g.add(m);
@@ -385,7 +388,7 @@ function makeWaypointGem(colorHex: number, borderHex: number, radius: number): T
 function disposeGroup(group: THREE.Group): void {
   group.traverse((obj) => {
     if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.LineSegments) {
-      obj.geometry.dispose();
+      if (!obj.userData.sharedGeom) obj.geometry.dispose();
       const mat = obj.material;
       if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
       else mat.dispose();
@@ -491,6 +494,7 @@ export class VoxelTransitScene {
   private readonly sceneryGroup = new THREE.Group();
   private readonly labelGroup = new THREE.Group();
   private readonly spotlightGroup = new THREE.Group();
+  private readonly waypointGemGeom: THREE.CircleGeometry;
   private readonly playheadBeam: THREE.Mesh;
 
   private featureAtlas: THREE.CanvasTexture;
@@ -614,6 +618,8 @@ export class VoxelTransitScene {
     this.renderer.setSize(w, h, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.domElement.tabIndex = 0;
+    this.renderer.domElement.setAttribute("role", "region");
+    this.renderer.domElement.setAttribute("aria-roledescription", "interactive timeline map");
     this.renderer.domElement.setAttribute(
       "aria-label",
       "Interactive 16-bit Chromium 2026 feature timeline map. Use the toolbar buttons, Explore search, and timeline scrubber for full keyboard navigation, or drag the map to pan.",
@@ -649,6 +655,9 @@ export class VoxelTransitScene {
     this.controls.addEventListener("change", () => {
       this.dirty = true;
     });
+
+    this.waypointGemGeom = new THREE.CircleGeometry(1, 4);
+    this.waypointGemGeom.rotateX(-Math.PI * 0.5);
 
     const beamGeom = new THREE.PlaneGeometry(0.36, 36.5);
     beamGeom.rotateX(-Math.PI * 0.5);
@@ -703,9 +712,16 @@ export class VoxelTransitScene {
       ]) {
         if (tex) tex.needsUpdate = true;
       }
-      if (this.layout) void this.setLayout(this.layout);
-      this.onContextLostChange?.(false);
-      this.dirty = true;
+      const finishRestore = () => {
+        if (this.stacksHandle) this.stacksHandle.uniforms.uForceFull.value = this.dinoGameActive ? 1 : 0;
+        this.dinoHandle.setRenderOrder(this.dinoGameActive ? 26 : 10);
+        this.updatePlayhead(this.playheadDay, 0, false);
+        this.render(0);
+        this.onContextLostChange?.(false);
+        this.dirty = true;
+      };
+      if (this.layout) void this.setLayout(this.layout).then(finishRestore);
+      else finishRestore();
     };
     this.renderer.domElement.addEventListener("webglcontextlost", this.boundContextLost);
     this.renderer.domElement.addEventListener("webglcontextrestored", this.boundContextRestored);
@@ -1120,17 +1136,13 @@ export class VoxelTransitScene {
       this.spotlightRibbon.dispose();
       this.spotlightRibbon = null;
     }
-    if (this.spotlightCar) {
-      this.spotlightGroup.remove(this.spotlightCar.mesh);
-      this.spotlightCar.dispose();
-      this.spotlightCar = null;
-    }
     if (this.spotlightPopupsHandle) {
       this.spotlightGroup.remove(this.spotlightPopupsHandle.mesh);
       this.spotlightPopupsHandle.dispose();
       this.spotlightPopupsHandle = null;
     }
-    this.spotlightCursor = null;
+    if (this.spotlightCar) this.spotlightCar.mesh.visible = false;
+    if (this.spotlightCursor) this.spotlightCursor.visible = false;
     disposeGroup(this.spotlightGroup);
   }
 
@@ -1149,7 +1161,7 @@ export class VoxelTransitScene {
       const isFirst = i === 0;
       const isLast = i === stops.length - 1;
       const hex = this.isNight ? STAGE_LINES[st.stage].hexNight : STAGE_LINES[st.stage].hexDay;
-      const gem = makeWaypointGem(hex, borderHex, isFirst || isLast ? 1.05 : 0.74);
+      const gem = makeWaypointGem(this.waypointGemGeom, hex, borderHex, isFirst || isLast ? 1.05 : 0.74);
       gem.position.set(st.x, 0.5, st.z);
       this.spotlightGroup.add(gem);
 
@@ -1166,18 +1178,22 @@ export class VoxelTransitScene {
       }
     }
 
-    const cursor = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: this.cursorTex, transparent: true, depthTest: false }),
-    );
-    cursor.userData.sharedMap = true;
-    cursor.scale.set(3.1, 3.1, 1);
-    cursor.renderOrder = 22;
-    this.spotlightCursor = cursor;
-    this.spotlightGroup.add(cursor);
+    if (!this.spotlightCursor) {
+      const cursor = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: this.cursorTex, transparent: true, depthTest: false }),
+      );
+      cursor.userData.sharedMap = true;
+      cursor.scale.set(3.1, 3.1, 1);
+      cursor.renderOrder = 22;
+      this.spotlightCursor = cursor;
+      this.scene.add(cursor);
+    }
 
-    this.spotlightCar = createGpuSpotlightCarMesh(this.featureAtlas);
+    if (!this.spotlightCar) {
+      this.spotlightCar = createGpuSpotlightCarMesh(this.featureAtlas);
+      this.scene.add(this.spotlightCar.mesh);
+    }
     this.spotlightCar.uniforms.uTypeIdx.value = packed.vehicleTypeIdx;
-    this.spotlightGroup.add(this.spotlightCar.mesh);
 
     this.updateSpotlightCursor(0);
   }
@@ -1232,7 +1248,6 @@ export class VoxelTransitScene {
       if (this.featuresHandle.material.transparent !== dimmed) {
         this.featuresHandle.material.transparent = dimmed;
         this.featuresHandle.material.depthWrite = !dimmed;
-        this.featuresHandle.material.needsUpdate = true;
       }
     }
     if (this.stacksHandle) {
@@ -1240,7 +1255,6 @@ export class VoxelTransitScene {
       if (this.stacksHandle.material.transparent !== stackDim) {
         this.stacksHandle.material.transparent = stackDim;
         this.stacksHandle.material.depthWrite = !stackDim;
-        this.stacksHandle.material.needsUpdate = true;
       }
     }
     if (this.shadowsHandle) this.shadowsHandle.uniforms.uTrafficOpacity.value = op;
@@ -1378,7 +1392,7 @@ export class VoxelTransitScene {
       this.horizonGroup.visible = true;
       this.actionDirector = createActionDirector(true);
       if (snapInstant && this.layout) {
-        this.updateActionCamTarget(0, this.playheadDay, 0);
+        this.updateActionCamTarget(0, this.playheadDay, 0, true);
         this.camera.position.copy(this.targetCamPos);
         this.controls.target.copy(this.targetLookAt);
         this.controls.update();
@@ -1402,6 +1416,7 @@ export class VoxelTransitScene {
     }
     this.horizonGroup.visible = active || !this.flatMode;
     this.playheadBeam.visible = !active;
+    this.dinoHandle.setRenderOrder(active ? 26 : 10);
     if (this.stacksHandle) this.stacksHandle.uniforms.uForceFull.value = active ? 1 : 0;
     this.applyTrafficOpacity();
     this.updateDynamicCountBadges();
@@ -1502,14 +1517,14 @@ export class VoxelTransitScene {
     return { x: fr.x, y: 1.5, z: fr.z, frame: fr };
   }
 
-  private updateActionCamTarget(elapsedSec: number, playheadDay: number, dt = 0.016): void {
+  private updateActionCamTarget(elapsedSec: number, playheadDay: number, dt = 0.016, snap = false): void {
     if (!this.layout) return;
     const anchor = this.resolveActionAnchor(playheadDay);
     const fr = anchor.frame;
     const d = this.actionDirector;
     const desired = sampleActionShot(d, elapsedSec);
 
-    if (!d.initialized || dt <= 0) {
+    if (!d.initialized || snap) {
       d.curAz = desired.az;
       d.curDist = desired.dist;
       d.curHeight = desired.height;
@@ -1518,7 +1533,7 @@ export class VoxelTransitScene {
       d.smoothAnchorX = anchor.x;
       d.smoothAnchorZ = anchor.z;
       d.initialized = true;
-    } else {
+    } else if (dt > 0) {
       const orbitAlpha = 1 - Math.exp(-1.35 * Math.min(0.08, dt));
       const anchorAlpha = 1 - Math.exp(-3.2 * Math.min(0.08, dt));
       d.curAz += (desired.az - d.curAz) * orbitAlpha;
@@ -1573,8 +1588,11 @@ export class VoxelTransitScene {
     this.playheadBeam.position.set(fr.x, 0.1, fr.z);
     this.playheadBeam.rotation.y = -fr.headingRad;
 
+    const span = Math.max(1, endDay - startDay);
+    const preClamp = Math.min(26, Math.max(2, span * 0.075));
+    const postClamp = Math.min(6, Math.max(1, span * 0.02));
     const dinoU = manualDino
-      ? dayToU(Math.max(startDay - 26, Math.min(endDay + 6, playheadDay)), startDay, endDay)
+      ? dayToU(Math.max(startDay - preClamp, Math.min(endDay + postClamp, playheadDay)), startDay, endDay)
       : this.computeAmbientDinoU(playheadDay);
     const arrivedAtCastle = !manualDino && dinoU >= CASTLE_FINISH_U - 0.015;
     const mergeT = manualDino ? 0 : Math.max(0, Math.min(1, (dinoU - 0.98) / (CASTLE_FINISH_U - 0.98)));
@@ -1605,8 +1623,9 @@ export class VoxelTransitScene {
       this.targetCamPos.set(aheadX - dinoPt.frame.tx * (isPortrait ? 1.2 : 3), 27, aheadZ + camZ);
       this.targetLookAt.set(aheadX + dinoPt.frame.tx * (isPortrait ? 1.2 : 5), 3.6, aheadZ - 2);
       this.camLerpActive = true;
-    } else if (this.actionCamActive) {
-      this.updateActionCamTarget(elapsedSec, playheadDay, 0);
+    } else if (this.actionCamActive && !playing) {
+      // Smoothly follow manual scrubber drags when paused without snapping active shot damping during playback
+      this.updateActionCamTarget(elapsedSec, playheadDay, 0.06, false);
     }
   }
 
@@ -1752,6 +1771,17 @@ export class VoxelTransitScene {
     this.controls.dispose();
     this.disposeDynamicHandles();
     this.clearSpotlightMeshes();
+    if (this.spotlightCar) {
+      this.scene.remove(this.spotlightCar.mesh);
+      this.spotlightCar.dispose();
+      this.spotlightCar = null;
+    }
+    if (this.spotlightCursor) {
+      this.scene.remove(this.spotlightCursor);
+      this.spotlightCursor.material.dispose();
+      this.spotlightCursor = null;
+    }
+    this.waypointGemGeom.dispose();
     this.plateBatchHandle?.dispose();
     this.badgeBatchHandle?.dispose();
     this.weatherHandle.dispose();

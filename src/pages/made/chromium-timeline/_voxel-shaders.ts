@@ -1422,6 +1422,7 @@ export interface GpuDinoBillboardHandle {
     uSquashX: { value: number };
     uSquashY: { value: number };
   };
+  setRenderOrder: (order: number) => void;
   dispose: () => void;
 }
 
@@ -1513,6 +1514,9 @@ export function createGpuDinoBillboardMesh(atlas: THREE.Texture): GpuDinoBillboa
   return {
     group,
     uniforms,
+    setRenderOrder(order: number) {
+      dinoMesh.renderOrder = order;
+    },
     dispose() {
       geom.dispose();
       mat.dispose();

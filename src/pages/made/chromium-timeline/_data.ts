@@ -54,6 +54,7 @@ const FTYPE_BY_IDX: readonly FeatureType[] = ["new", "existing", "psa", "depreca
 export interface LineVisual {
   label: string;
   short: string;
+  compact: string;
   colorDay: string;
   colorNight: string;
   hexDay: number;
@@ -65,6 +66,7 @@ export const STAGE_LINES: Record<StageKey, LineVisual> = {
   incubating: {
     label: "Incubating",
     short: "Incubating",
+    compact: "Incub.",
     colorDay: "#475569",
     colorNight: "#94A3B8",
     hexDay: 0x64748b,
@@ -73,6 +75,7 @@ export const STAGE_LINES: Record<StageKey, LineVisual> = {
   prototype: {
     label: "Prototyping",
     short: "Prototyping",
+    compact: "Proto",
     colorDay: "#036099",
     colorNight: "#38BDF8",
     hexDay: 0x0284c7,
@@ -81,6 +84,7 @@ export const STAGE_LINES: Record<StageKey, LineVisual> = {
   origin_trial: {
     label: "Origin Trial",
     short: "Origin Trial",
+    compact: "Trial",
     colorDay: "#B45309",
     colorNight: "#FBBF24",
     hexDay: 0xd97706,
@@ -89,6 +93,7 @@ export const STAGE_LINES: Record<StageKey, LineVisual> = {
   shipping: {
     label: "Intent to Ship",
     short: "Intent to Ship",
+    compact: "I2S",
     colorDay: "#B21818",
     colorNight: "#F87171",
     hexDay: 0xdc2626,
@@ -97,6 +102,7 @@ export const STAGE_LINES: Record<StageKey, LineVisual> = {
   approved: {
     label: "Approved (3× LGTM)",
     short: "Approved",
+    compact: "Appr.",
     colorDay: "#0F766E",
     colorNight: "#2DD4BF",
     hexDay: 0x0d9488,
@@ -105,6 +111,7 @@ export const STAGE_LINES: Record<StageKey, LineVisual> = {
   shipped: {
     label: "Shipped",
     short: "Shipped",
+    compact: "Shipped",
     colorDay: "#146330",
     colorNight: "#4ADE80",
     hexDay: 0x15803d,
@@ -230,10 +237,16 @@ export function readUrlState(defaultStart = "2026-01-01", defaultEnd = "2026-12-
   return { start: s.iso, end: e.iso, featureId, category, at, view, theme, dinoGame };
 }
 
-export function writeUrlState({ start, end, featureId, category, view, theme }: UrlState): void {
+export function writeUrlState(
+  { start, end, featureId, category, view, theme }: UrlState,
+  defaultRange?: { start: string; end: string },
+): void {
   const params = new URLSearchParams();
-  if (start) params.set("start", start);
-  if (end) params.set("end", end);
+  const isDefaultDates = Boolean(defaultRange && start === defaultRange.start && end === defaultRange.end);
+  if (!isDefaultDates) {
+    if (start) params.set("start", start);
+    if (end) params.set("end", end);
+  }
   if (featureId) params.set("feature", String(featureId));
   if (category && category !== "all") params.set("cat", category);
   if (view === "flat") params.set("view", "flat");
@@ -283,6 +296,48 @@ async function fetchJsonWithProgress<T>(
   return JSON.parse(text) as T;
 }
 
+function reconcileShippedStage(
+  recMilestone: number | undefined,
+  stages: StageEntry[],
+  milestoneByNum: ReadonlyMap<number, Milestone>,
+): number | null {
+  const shippedStage = stages.find((s) => s.stage === "shipped") ?? null;
+  if (!shippedStage) return null;
+
+  const recM = recMilestone ?? null;
+  const stM = shippedStage.milestone;
+  let shippedMilestone: number | null;
+  if (recM !== null && stM !== null && recM !== stM) {
+    const recInfo = milestoneByNum.get(recM);
+    const stInfo = milestoneByNum.get(stM);
+    const stCloser = Boolean(
+      stInfo &&
+      (!recInfo || Math.abs(shippedStage.day - stInfo.stableDay) < Math.abs(shippedStage.day - recInfo.stableDay)),
+    );
+    shippedMilestone = stCloser ? stM : recM;
+  } else {
+    shippedMilestone = recM ?? stM ?? null;
+  }
+  shippedStage.milestone = shippedMilestone;
+
+  // Reconcile retroactively logged shipped dates with the actual Chrome release stable date
+  const mInfo = shippedMilestone !== null ? milestoneByNum.get(shippedMilestone) : undefined;
+  if (mInfo && Math.abs(shippedStage.day - mInfo.stableDay) > 2) {
+    const alignedDate = formatIsoDate(mInfo.stableMs);
+    shippedStage.day = mInfo.stableDay;
+    shippedStage.tMs = mInfo.stableMs;
+    shippedStage.date = alignedDate;
+    for (const st of stages) {
+      if (st.day > mInfo.stableDay) {
+        st.day = mInfo.stableDay;
+        st.tMs = mInfo.stableMs;
+        st.date = alignedDate;
+      }
+    }
+  }
+  return shippedMilestone;
+}
+
 export function hydrateCompactData(
   core: CompactCorePayload,
   eventsPayload: CompactEventsPayload | null,
@@ -295,6 +350,7 @@ export function hydrateCompactData(
     stableDay: stableOff,
     cadenceDays,
   }));
+  const milestoneByNum = new Map<number, Milestone>(milestones.map((m) => [m.mstone, m]));
 
   const eventsByFid = new Map<number, CompactEventsPayload["e"][number][1]>();
   if (eventsPayload) {
@@ -326,6 +382,9 @@ export function hydrateCompactData(
       .sort((a, b) => a.tMs - b.tMs);
 
     const shippedStage = stages.find((s) => s.stage === "shipped") ?? null;
+    const targetMilestone = rec.m ?? null;
+    const shippedMilestone = reconcileShippedStage(rec.m, stages, milestoneByNum);
+
     const firstStage = stages[0];
     const firstMs = firstStage ? firstStage.tMs : baseMs;
     const firstDay = firstStage ? firstStage.day : 0;
@@ -342,7 +401,8 @@ export function hydrateCompactData(
       name: rec.n,
       category: core.cats[rec.c] ?? "Miscellaneous",
       featureType: FTYPE_BY_IDX[rec.t] ?? "new",
-      shippedMilestone: rec.m ?? shippedStage?.milestone ?? null,
+      targetMilestone,
+      shippedMilestone,
       shippedDate: shippedStage ? shippedStage.date : null,
       shippedMs: shippedStage ? shippedStage.tMs : null,
       shippedDay: shippedStage ? shippedStage.day : null,
@@ -566,7 +626,11 @@ export function sliceDataset(
     (m) => m.stableMs >= startMs - 14 * DAY_MS && m.stableMs <= endMs + 14 * DAY_MS,
   );
   const inRangeMilestones = data.milestones.filter((m) => m.stableMs >= startMs && m.stableMs <= endMs);
-  const minValidMstone = inRangeMilestones.length > 0 ? Math.min(...inRangeMilestones.map((m) => m.mstone)) : 0;
+  const firstAtOrAfterStart = data.milestones.find((m) => m.stableMs >= startMs);
+  const minValidMstone =
+    inRangeMilestones.length > 0
+      ? Math.min(...inRangeMilestones.map((m) => m.mstone))
+      : (firstAtOrAfterStart?.mstone ?? 0);
 
   const features = data.features.filter((f) => {
     if (!matchCategoryOrLens(f, category)) return false;

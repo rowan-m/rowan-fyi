@@ -6,6 +6,7 @@
 
 import {
   dayOffsetToMs,
+  formatIsoDate,
   formatMonthYearUpper,
   formatNiceDate,
   getMilestoneAtTime,
@@ -24,7 +25,6 @@ import {
   STORY_LENSES,
   buildRunCommentaryScript,
   pickPreStartGridLine,
-  resolveActiveBroadcast,
   resolveCommentaryAtDay,
   type CommentaryCue,
 } from "./_stories";
@@ -101,7 +101,11 @@ export class ScreenWakeLockController {
       .request("screen")
       .then((sentinel) => {
         this.pending = false;
-        if (!this.desired || this.disposed) {
+        if (
+          !this.desired ||
+          this.disposed ||
+          (typeof document !== "undefined" && document.visibilityState === "hidden")
+        ) {
           void sentinel.release().catch(() => {});
           return;
         }
@@ -154,6 +158,7 @@ interface CoordinatorState {
   preStartCue: CommentaryCue;
   prefersReducedMotion: boolean;
   modalOpen: boolean;
+  awaitingFirstStart: boolean;
 
   playing: boolean;
   gearIdx: number;
@@ -248,15 +253,23 @@ function countTotalShippedInRange(layout: TransitWorldLayout): number {
   return total;
 }
 
+function syncThemeColorMeta(night: boolean): void {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (meta) meta.content = night ? "#0f1f38" : "#2a66ad";
+}
+
 function syncUrl(s: CoordinatorState): void {
-  writeUrlState({
-    start: s.startDate,
-    end: s.endDate,
-    featureId: s.selectedFeature?.id ?? null,
-    category: s.category,
-    view: s.viewMode,
-    theme: s.themeOverride,
-  });
+  writeUrlState(
+    {
+      start: s.startDate,
+      end: s.endDate,
+      featureId: s.selectedFeature?.id ?? null,
+      category: s.category,
+      view: s.viewMode,
+      theme: s.themeOverride,
+    },
+    s.data.defaultRange,
+  );
 }
 
 function updateHudIfDayChanged(s: CoordinatorState, force = false): void {
@@ -272,8 +285,9 @@ function updateHudIfDayChanged(s: CoordinatorState, force = false): void {
   );
   const dateText = formatNiceDate(tMs);
 
-  const m = getMilestoneAtTime(s.slice.milestones, tMs);
-  const mLabel = m ? `M${m.mstone}` : "PRE-M144";
+  const m = getMilestoneAtTime(s.data.milestones, tMs);
+  const firstKnownM = s.data.milestones[0]?.mstone ?? 144;
+  const mLabel = m ? `M${m.mstone}` : `PRE-M${firstKnownM}`;
 
   const counts: Record<StageKey, number> = {
     incubating: 0,
@@ -300,12 +314,8 @@ function updateHudIfDayChanged(s: CoordinatorState, force = false): void {
 
   if (!s.game.active) {
     s.shell.setHudStats(counts.shipped, s.totalShippedInRange, mLabel, formatMonthYearUpper(tMs));
-    s.shell.setBroadcast(
-      resolveActiveBroadcast(clampedDay, s.layout.stationDayByMstone, s.data.featureById),
-      s.slice.features.length,
-    );
     const activeCue =
-      s.startLightsTimer !== null && s.startLightsStage < 4
+      s.awaitingFirstStart || (s.startLightsTimer !== null && s.startLightsStage < 4)
         ? s.preStartCue
         : resolveCommentaryAtDay(s.commentary, s.playheadDay);
     s.shell.setCommentary(activeCue);
@@ -320,6 +330,8 @@ function refreshSpotlight(s: CoordinatorState): void {
 
 function startFeatureReplay(s: CoordinatorState, feature: Feature): void {
   if (s.game.active) exitDinoMiniGame(s);
+  cancelRaceTransitions(s);
+  s.awaitingFirstStart = false;
   s.selectedFeature = feature;
   s.previewFeature = null;
   s.playing = false;
@@ -349,6 +361,7 @@ function cancelRaceTransitions(s: CoordinatorState): void {
 function beginRaceStartSequence(s: CoordinatorState): void {
   if (s.game.active) exitDinoMiniGame(s);
   cancelRaceTransitions(s);
+  s.awaitingFirstStart = false;
   s.replay = null;
   s.playheadDay = s.slice.startDay;
   s.lastAudioDay = s.slice.startDay;
@@ -383,6 +396,8 @@ function beginRaceStartSequence(s: CoordinatorState): void {
 
 function startDinoMiniGame(s: CoordinatorState, fromUserGesture = true): void {
   cancelRaceTransitions(s);
+  s.awaitingFirstStart = false;
+  s.playing = false;
   s.replay = null;
   s.selectedFeature = null;
   s.hoveredFeature = null;
@@ -392,9 +407,9 @@ function startDinoMiniGame(s: CoordinatorState, fromUserGesture = true): void {
   s.scene.setDrawerOpen(false);
   refreshSpotlight(s);
 
-  s.playheadDay = s.game.start(s.playheadDay, s.slice.startDay, s.layout.stations);
+  s.playheadDay = s.game.start(s.playheadDay, s.slice.startDay, s.layout.stations, s.slice.endDay);
   s.scene.setDinoGameMode(true);
-  if (fromUserGesture) s.sfx.play("start");
+  if (fromUserGesture) s.sfx.play("start", true);
   s.shell.updateDinoGameHud(s.game.snapshot(null), false);
   s.scene.updatePlayhead(s.playheadDay, s.elapsedSec, true, {
     y: 0,
@@ -553,22 +568,31 @@ function isInteractiveFocusTarget(target: Element | null): boolean {
 
 function handleGameKeyDown(s: CoordinatorState, ev: KeyboardEvent): boolean {
   if (!s.game.active) return false;
+  const activeEl = document.activeElement;
   if (s.game.gameOver) {
-    // Ignore jump keys on Game Over so players never accidentally restart before reading their score!
-    if (ev.code === "Space" || ev.code === "ArrowUp" || ev.code === "KeyW") {
+    // Allow Space/Enter on focused modal buttons (WCAG 2.1.1), while blocking stray jump keys on the dialog heading
+    const onControl = Boolean(activeEl?.closest("button, a[href], input, select, textarea"));
+    if (!onControl && (ev.code === "Space" || ev.code === "ArrowUp" || ev.code === "KeyW")) {
       ev.preventDefault();
       return true;
     }
-    if ((ev.key === "r" || ev.key === "R") && !ev.repeat) {
+    const onInput = Boolean(activeEl?.closest("input, textarea, select"));
+    if (!onInput && (ev.key === "r" || ev.key === "R") && !ev.repeat) {
       ev.preventDefault();
       startDinoMiniGame(s, true);
       return true;
     }
     return false;
   }
+  if (s.shell.isAnyModalOpen() || s.shell.isExploreOpen() || isInteractiveFocusTarget(activeEl)) {
+    return false;
+  }
   if (ev.code === "Space" || ev.code === "ArrowUp" || ev.code === "KeyW") {
     ev.preventDefault();
-    if (!ev.repeat) s.game.requestJump();
+    if (!ev.repeat) {
+      s.sfx.unlock();
+      s.game.requestJump();
+    }
     return true;
   }
   if (ev.code === "ArrowDown" || ev.code === "KeyS") {
@@ -586,8 +610,10 @@ function handleGameKeyDown(s: CoordinatorState, ev: KeyboardEvent): boolean {
 
 function bindPlaybackAndKeyboard(s: CoordinatorState, signal: AbortSignal): void {
   const togglePlay = () => {
+    s.sfx.unlock();
     if (s.game.active) exitDinoMiniGame(s);
     cancelRaceTransitions(s);
+    s.awaitingFirstStart = false;
     s.replay = null;
     if (!s.playing && s.playheadDay >= s.slice.endDay) {
       s.playheadDay = s.slice.startDay;
@@ -600,12 +626,20 @@ function bindPlaybackAndKeyboard(s: CoordinatorState, signal: AbortSignal): void
   };
 
   s.shell.playBtn.addEventListener("click", togglePlay, { signal });
-  s.shell.restartBtn.addEventListener("click", () => beginRaceStartSequence(s), { signal });
+  s.shell.restartBtn.addEventListener(
+    "click",
+    () => {
+      s.sfx.unlock();
+      beginRaceStartSequence(s);
+    },
+    { signal },
+  );
   s.shell.scrubber.addEventListener(
     "input",
     () => {
       if (s.game.active) exitDinoMiniGame(s);
       cancelRaceTransitions(s);
+      s.awaitingFirstStart = false;
       s.replay = null;
       const frac = Number(s.shell.scrubber.value) / 1000;
       s.playheadDay = s.slice.startDay + frac * (s.slice.endDay - s.slice.startDay);
@@ -617,6 +651,13 @@ function bindPlaybackAndKeyboard(s: CoordinatorState, signal: AbortSignal): void
     { signal },
   );
 
+  // Unlock WebAudio strictly on first real user gesture (eliminates autoplay console spam & burst audio!)
+  const unlockOnce = () => {
+    s.sfx.unlock();
+  };
+  window.addEventListener("pointerdown", unlockOnce, { signal, capture: true, once: true });
+  window.addEventListener("keydown", unlockOnce, { signal, capture: true, once: true });
+
   window.addEventListener(
     "keydown",
     (ev) => {
@@ -627,6 +668,8 @@ function bindPlaybackAndKeyboard(s: CoordinatorState, signal: AbortSignal): void
 
       const activeEl = document.activeElement;
       if (ev.key === "Escape") {
+        // Let the native Explore popover close first without wiping an open drawer underneath
+        if (s.shell.isExploreOpen()) return;
         s.shell.hideTooltip(true);
         if (s.shell.isDrawerOpenOrMinimised()) {
           s.replay = null;
@@ -645,11 +688,12 @@ function bindPlaybackAndKeyboard(s: CoordinatorState, signal: AbortSignal): void
       if (ev.key === "1" || ev.key === "2" || ev.key === "3") {
         s.gearIdx = Number(ev.key) - 1;
         s.shell.setActiveGear(s.gearIdx);
-        s.sfx.play("gear");
+        s.sfx.play("gear", true);
         s.shell.announce(`Playback speed set to gear ${s.gearIdx + 1}`);
       } else if (ev.key === "m" || ev.key === "M") {
         s.sfx.muted = !s.sfx.muted;
         if (s.sfx.muted) s.sfx.stopEngine();
+        else s.sfx.unlock();
         saveStoredMuted(s.sfx.muted);
         s.shell.setMutedUi(s.sfx.muted);
         s.shell.announce(s.sfx.muted ? "Sound effects muted" : "Sound effects enabled");
@@ -738,15 +782,7 @@ function stepFinishDelay(state: CoordinatorState, dt: number): void {
   state.finishDelayTimer -= dt;
   if (state.finishDelayTimer > 0) return;
   state.finishDelayTimer = null;
-  const shippedNow = state.slice.features.filter(
-    (f) => getStageAtTime(f, dayOffsetToMs(state.data.baseMs, state.playheadDay)) === "shipped",
-  ).length;
-  state.shell.openFinishModal(
-    Math.max(shippedNow, state.totalShippedInRange),
-    state.layout.stations.length,
-    state.startDate,
-    state.endDate,
-  );
+  state.shell.openFinishModal(state.totalShippedInRange, state.layout.stations.length, state.startDate, state.endDate);
 }
 
 function stepDinoGameFrame(state: CoordinatorState, dt: number): void {
@@ -863,6 +899,7 @@ export function initChromiumTransit(): void {
   const initialMuted = readStoredMuted();
   const initialSubtitles = readStoredSubtitles();
   if (initialNight) document.documentElement.dataset.theme = "night";
+  syncThemeColorMeta(initialNight);
 
   const loader = mountQuantifiedLoader();
   const controller = new AbortController();
@@ -870,13 +907,14 @@ export function initChromiumTransit(): void {
 
   let stopLoop = () => {};
   let startLoop = () => {};
+  let handleContextLostChange = (lost: boolean) => {
+    if (lost) stopLoop();
+    else startLoop();
+  };
 
   let scene: VoxelTransitScene;
   try {
-    scene = new VoxelTransitScene(mount, (lost) => {
-      if (lost) stopLoop();
-      else startLoop();
-    });
+    scene = new VoxelTransitScene(mount, (lost) => handleContextLostChange(lost));
   } catch (err: unknown) {
     loader.showError(err instanceof Error ? err.message : "WebGL unavailable");
     return;
@@ -899,7 +937,7 @@ export function initChromiumTransit(): void {
         }
       }
 
-      const preFeature = initial.featureId ? (data.featureById.get(initial.featureId) ?? null) : null;
+      const preFeature = initial.featureId ? (layout.packedByFid.get(initial.featureId)?.feature ?? null) : null;
       const shouldShowAbout = !hasSeenAboutModal() && !initial.at && !preFeature && !initial.dinoGame;
       const shouldRunRaceIntro =
         !prefersReducedMotion && initial.view !== "flat" && !initial.at && !preFeature && !initial.dinoGame;
@@ -909,20 +947,27 @@ export function initChromiumTransit(): void {
       const applySlice = async (newStart: string, newEnd: string, newCat: string) => {
         if (state.game.active) exitDinoMiniGame(state);
         cancelRaceTransitions(state);
+        state.awaitingFirstStart = false;
         state.replay = null;
-        state.startDate = newStart;
-        state.endDate = newEnd;
         state.category = sanitizeCategory(newCat, data);
         state.slice = sliceDataset(data, parseMs(newStart), parseMs(newEnd), state.category);
+        state.startDate = formatIsoDate(dayOffsetToMs(data.baseMs, state.slice.startDay));
+        state.endDate = formatIsoDate(dayOffsetToMs(data.baseMs, state.slice.endDay));
+        state.shell.syncRange(state.startDate, state.endDate);
         state.layout = buildTransitWorldLayout(state.slice);
         state.totalShippedInRange = countTotalShippedInRange(state.layout);
         state.expressStartDay = findExpressStartDay(state.layout.stations);
         state.commentary = buildRunCommentaryScript(state.layout.stations, state.slice.startDay, state.slice.endDay);
+        state.preStartCue = pickPreStartGridLine();
         state.playheadDay = state.playing ? state.slice.startDay : state.slice.endDay;
         state.lastAudioDay = state.playheadDay;
+        state.hoveredFeature = null;
+        state.previewFeature = null;
 
-        // Close stale selection if no longer present in the new slice!
-        if (state.selectedFeature && !state.layout.packedByFid.has(state.selectedFeature.id)) {
+        // Close stale selection or Station Board when slice/lens changes
+        const staleFeature = Boolean(state.selectedFeature && !state.layout.packedByFid.has(state.selectedFeature.id));
+        const staleStation = state.selectedFeature === null && state.shell.isDrawerOpenOrMinimised();
+        if (staleFeature || staleStation) {
           state.selectedFeature = null;
           state.shell.closeDrawer(false);
           state.scene.setDrawerOpen(false);
@@ -950,6 +995,7 @@ export function initChromiumTransit(): void {
           document.documentElement.dataset.theme = state.themeOverride;
           saveStoredTheme(state.themeOverride);
         }
+        syncThemeColorMeta(night);
         state.shell.setNightUi(night);
         await state.scene.setNightMode(night);
         state.shell.setSeismograph(
@@ -973,9 +1019,13 @@ export function initChromiumTransit(): void {
           onGearChange: (gearIdx) => {
             state.gearIdx = Math.max(0, Math.min(GEAR_MULTS.length - 1, gearIdx));
             state.shell.setActiveGear(state.gearIdx);
-            state.sfx.play("gear");
+            state.sfx.play("gear", true);
           },
           onSelectFeature: (f, fromKeyboard) => {
+            if (state.game.active) exitDinoMiniGame(state);
+            cancelRaceTransitions(state);
+            state.awaitingFirstStart = false;
+            releaseActionCamInPlace(state);
             state.replay = null;
             state.selectedFeature = f;
             state.previewFeature = null;
@@ -985,6 +1035,10 @@ export function initChromiumTransit(): void {
             syncUrl(state);
           },
           onSelectStation: (st, fromKeyboard) => {
+            if (state.game.active) exitDinoMiniGame(state);
+            cancelRaceTransitions(state);
+            state.awaitingFirstStart = false;
+            releaseActionCamInPlace(state);
             state.replay = null;
             state.selectedFeature = null;
             state.shell.openStationBoard(st, fromKeyboard);
@@ -1006,6 +1060,7 @@ export function initChromiumTransit(): void {
           },
           onThemeToggle: (night) => void applyTheme(night, true),
           onViewModeToggle: (flat) => {
+            if (state.game.active) exitDinoMiniGame(state);
             cancelRaceTransitions(state);
             state.viewMode = flat ? "flat" : "3d";
             state.scene.setViewMode(flat);
@@ -1013,6 +1068,7 @@ export function initChromiumTransit(): void {
             state.wakeLoop();
           },
           onActionCamToggle: (active) => {
+            if (state.game.active) exitDinoMiniGame(state);
             cancelRaceTransitions(state);
             state.actionCam = active;
             if (active) {
@@ -1030,6 +1086,8 @@ export function initChromiumTransit(): void {
             state.wakeLoop();
           },
           onAboutFirstDismiss: () => {
+            state.awaitingFirstStart = false;
+            state.sfx.unlock();
             if (shouldRunRaceIntro && !state.game.active) {
               beginRaceStartSequence(state);
             } else if (!state.prefersReducedMotion && !state.game.active) {
@@ -1037,9 +1095,14 @@ export function initChromiumTransit(): void {
               updateHudIfDayChanged(state, true);
               syncWakeLock(state);
               state.wakeLoop();
+            } else {
+              updateHudIfDayChanged(state, true);
             }
           },
-          onRestartTimeline: () => beginRaceStartSequence(state),
+          onRestartTimeline: () => {
+            state.sfx.unlock();
+            beginRaceStartSequence(state);
+          },
           onModalOpenChange: (open) => {
             state.modalOpen = open;
             if (open) state.sfx.stopEngine();
@@ -1053,6 +1116,7 @@ export function initChromiumTransit(): void {
           onMuteToggle: (muted) => {
             state.sfx.muted = muted;
             if (muted) state.sfx.stopEngine();
+            else state.sfx.unlock();
             saveStoredMuted(muted);
           },
           onSubtitlesToggle: (enabled) => {
@@ -1071,8 +1135,8 @@ export function initChromiumTransit(): void {
         game: new DinoBarGame(),
         sfx,
         wakeLock: new ScreenWakeLockController(),
-        startDate: initial.start,
-        endDate: initial.end,
+        startDate: formatIsoDate(dayOffsetToMs(data.baseMs, slice.startDay)),
+        endDate: formatIsoDate(dayOffsetToMs(data.baseMs, slice.endDay)),
         category: safeCat,
         slice,
         layout,
@@ -1086,6 +1150,7 @@ export function initChromiumTransit(): void {
         preStartCue: pickPreStartGridLine(),
         prefersReducedMotion,
         modalOpen: false,
+        awaitingFirstStart: shouldShowAbout,
         playing: !prefersReducedMotion && !initial.at && !shouldShowAbout && !shouldRunRaceIntro,
         gearIdx: 1,
         actionCam: defaultActionCam,
@@ -1102,6 +1167,17 @@ export function initChromiumTransit(): void {
         hoveredFeature: null,
         previewFeature: null,
         wakeLoop: () => startLoop(),
+      };
+
+      handleContextLostChange = (lost) => {
+        if (lost) {
+          stopLoop();
+          state.sfx.suspend();
+          state.wakeLock.sync(false);
+        } else {
+          syncWakeLock(state);
+          startLoop();
+        }
       };
 
       scene.setReducedMotion(prefersReducedMotion);

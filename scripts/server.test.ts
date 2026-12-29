@@ -127,7 +127,21 @@ describe("server.mjs", () => {
     expect(home.headers["content-security-policy"]).toBe("frame-ancestors 'self'");
     expect(home.headers["x-frame-options"]).toBe("SAMEORIGIN");
     expect(home.headers["x-robots-tag"]).toBeUndefined();
+    expect(home.headers["etag"]).toMatch(/^W\/"[0-9a-f]+-[0-9a-f]+"$/);
     expect(zlib.brotliDecompressSync(home.body).toString("utf8")).toContain("Hello rowan.fyi");
+
+    // Repeated brotli fetch hits compressed cache and If-None-Match returns 304 Not Modified
+    const homeCached = await rawRequest(srv.baseUrl, "/", { headers: { "Accept-Encoding": "br" } });
+    expect(homeCached.status).toBe(200);
+    expect(zlib.brotliDecompressSync(homeCached.body).toString("utf8")).toContain("Hello rowan.fyi");
+
+    const notModified = await rawRequest(srv.baseUrl, "/", {
+      headers: { "Accept-Encoding": "br", "If-None-Match": String(home.headers["etag"]) },
+    });
+    expect(notModified.status).toBe(304);
+    expect(notModified.body).toHaveLength(0);
+    expect(notModified.headers["etag"]).toBe(home.headers["etag"]);
+    expect(notModified.headers["vary"]).toBe("Accept-Encoding");
 
     // Immutable /_astro/* cache header
     const asset = await rawRequest(srv.baseUrl, "/_astro/app.1234.js", { headers: { "Accept-Encoding": "gzip" } });

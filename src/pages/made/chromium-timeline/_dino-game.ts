@@ -85,7 +85,7 @@ export class DinoBarGame {
     this.highScore = readHighScore();
   }
 
-  start(currentDay: number, startDay: number, stations?: readonly MilestoneStation[]): number {
+  start(currentDay: number, startDay: number, stations?: readonly MilestoneStation[], endDay?: number): number {
     this.active = true;
     this.gameOver = false;
     this.dinoY = 0;
@@ -103,13 +103,18 @@ export class DinoBarGame {
     this.coyoteTimer = 0.1;
     this.jumpBufferTimer = 0;
 
+    const span = endDay !== undefined ? Math.max(1, endDay - startDay) : 361;
+    const preBuf = Math.min(10, Math.max(1, span * 0.03));
+    const leadBuf = Math.min(26, Math.max(2, span * 0.075));
+
     if (stations && stations.length > 0) {
       const firstHurdle = stations.find((st) => st.shippedFeatures.length > 0);
       if (firstHurdle) {
-        return Math.min(startDay - 10, firstHurdle.milestone.stableDay - 26);
+        return Math.min(startDay - preBuf, firstHurdle.milestone.stableDay - leadBuf);
       }
     }
-    return currentDay > startDay + 300 ? startDay - 10 : Math.max(startDay - 10, currentDay - 6);
+    const backBuf = Math.min(6, preBuf);
+    return currentDay > startDay + span * 0.8 ? startDay - preBuf : Math.max(startDay - preBuf, currentDay - backBuf);
   }
 
   exit(): void {
@@ -223,8 +228,11 @@ export class DinoBarGame {
     const dsPerDay = Math.max(0.1, dsPerU * duPerDay);
     let nextDay = playheadDay + (WORLD_SPEED_UNITS_PER_SEC * speedMult * dt) / dsPerDay;
     let justCompletedLap = false;
-    if (nextDay >= endDay + 6) {
-      nextDay = startDay - 12;
+    const span = Math.max(1, endDay - startDay);
+    const lapEndBuf = Math.min(6, Math.max(1, span * 0.02));
+    const lapWrapBuf = Math.min(12, Math.max(1.5, span * 0.035));
+    if (nextDay >= endDay + lapEndBuf) {
+      nextDay = startDay - lapWrapBuf;
       this.lap += 1;
       justCompletedLap = true;
       this.clearedSet.clear();

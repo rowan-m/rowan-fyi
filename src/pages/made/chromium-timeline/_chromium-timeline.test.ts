@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { ScreenWakeLockController } from "./_app";
 import {
@@ -16,6 +17,8 @@ import {
 import { DinoBarGame, computeLapSpeedMult } from "./_dino-game";
 import { buildCleanShareUrl, triggerShareLink } from "./_panels";
 import {
+  BROADCAST_BEATS,
+  HEADLINER_IDS,
   STORY_LENSES,
   buildRunCommentaryScript,
   matchCategoryOrLens,
@@ -41,7 +44,7 @@ import {
 } from "./_transit-layout";
 import type { CompactCorePayload, CompactEventsPayload } from "./_types";
 import { computeIdealCamera } from "./_voxel-scene";
-import { GET, buildFeatureDetailPayload, sanitizeExternalUrl, validateFeatureId } from "./feature.json";
+import { ALL, GET, buildFeatureDetailPayload, sanitizeExternalUrl, validateFeatureId } from "./feature.json";
 
 function makeCompactFixture(): { core: CompactCorePayload; events: CompactEventsPayload } {
   const core: CompactCorePayload = {
@@ -484,6 +487,11 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
       sanitizeExternalUrl("https://groups.google.com/a/chromium.org/g/blink-dev/c/abc", "https://groups.google.com"),
     ).toBe("https://groups.google.com/a/chromium.org/g/blink-dev/c/abc");
     expect(sanitizeExternalUrl("https://evil.example/blink-dev", "https://groups.google.com")).toBeNull();
+    expect(sanitizeExternalUrl("https://tracker.corp.example/issues/123")).toBeNull();
+    expect(sanitizeExternalUrl("https://localhost:8080/debug")).toBeNull();
+    expect(sanitizeExternalUrl("https://issues.chromium.org/issues/123456")).toBe(
+      "https://issues.chromium.org/issues/123456",
+    );
 
     const payload = buildFeatureDetailPayload(
       101,
@@ -522,6 +530,97 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     expect(badIdRes.status).toBe(400);
     expect(badIdRes.headers.get("x-content-type-options")).toBe("nosniff");
     expect(badIdRes.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors 'none'");
+
+    // Unknown feature IDs outside core.json are rejected locally with 404 before calling upstream fetch
+    const fetchSpy = vi.fn().mockResolvedValue(new Response("Service Unavailable", { status: 503 }));
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const unknownRes = await GET({
+        request: new Request("https://rowan.fyi/made/chromium-timeline/feature.json?id=123456"),
+        url: new URL("https://rowan.fyi/made/chromium-timeline/feature.json?id=123456"),
+      } as Parameters<typeof GET>[0]);
+      expect(unknownRes.status).toBe(404);
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // Transient upstream 503 for a known ID returns 502 (no-store) and is never negative-cached as 404
+      const knownUrl = "https://rowan.fyi/made/chromium-timeline/feature.json?id=5668291307634688";
+      const err1 = await GET({
+        request: new Request(knownUrl),
+        url: new URL(knownUrl),
+      } as Parameters<typeof GET>[0]);
+      expect(err1.status).toBe(502);
+      expect(err1.headers.get("cache-control")).toBe("no-store");
+
+      const err2 = await GET({
+        request: new Request(knownUrl),
+        url: new URL(knownUrl),
+      } as Parameters<typeof GET>[0]);
+      expect(err2.status).toBe(502);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const methodRes = await ALL({
+      request: new Request("https://rowan.fyi/made/chromium-timeline/feature.json", { method: "POST" }),
+      url: new URL("https://rowan.fyi/made/chromium-timeline/feature.json"),
+    } as Parameters<typeof ALL>[0]);
+    expect(methodRes.status).toBe(405);
+    expect(methodRes.headers.get("allow")).toBe("GET, HEAD");
+  });
+
+  it("verifies live 2026 dataset integrity, milestone parity, and multi-seed F1 commentary grammar", () => {
+    const core = JSON.parse(fs.readFileSync("public/data/chromium-timeline/core.json", "utf8")) as CompactCorePayload;
+    const events = JSON.parse(
+      fs.readFileSync("public/data/chromium-timeline/events.json", "utf8"),
+    ) as CompactEventsPayload;
+    const data = hydrateCompactData(core, events);
+    const slice = sliceDataset(data, parseMs(data.defaultRange.start), parseMs(data.defaultRange.end), "all");
+    const layout = buildTransitWorldLayout(slice);
+
+    expect(layout.stations).toHaveLength(16);
+    const totalShipped = layout.stations.reduce((acc, st) => acc + st.shippedFeatures.length, 0);
+    expect(totalShipped).toBe(284);
+
+    // Zero unshipped features may claim a shippedMilestone (prevents "Chrome M162 · null" in drawer!)
+    for (const f of data.features) {
+      if (f.shippedDate === null) expect(f.shippedMilestone).toBeNull();
+      if (f.shippedMilestone !== null) expect(f.shippedDate).not.toBeNull();
+    }
+    const webMcp = data.featureById.get(5117755740913664);
+    expect(webMcp?.shippedMilestone).toBeNull();
+    expect(webMcp?.targetMilestone).toBe(162);
+
+    // Cumulative station tower counts match live getStageAtTime("shipped") with zero drift at every milestone
+    let cumulative = 0;
+    for (const st of layout.stations) {
+      cumulative += st.shippedFeatures.length;
+      const hudShipped = slice.features.filter((f) => getStageAtTime(f, st.milestone.stableMs) === "shipped").length;
+      expect(hudShipped).toBe(cumulative);
+    }
+
+    // All curated headliners & broadcast beats survive the default 2026 slice
+    const slicedIds = new Set(slice.features.map((f) => f.id));
+    for (const id of HEADLINER_IDS) expect(slicedIds.has(id)).toBe(true);
+    for (const beat of BROADCAST_BEATS) {
+      if (beat.featureId !== null) expect(slicedIds.has(beat.featureId)).toBe(true);
+    }
+
+    // 30-seed F1 commentary stress test against all real 2026 stations: clean punctuation and no leaked removal verbs
+    for (let seed = 1; seed <= 30; seed++) {
+      let s = (seed * 2654435761) >>> 0;
+      const rng = () => {
+        s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+      const cues = buildRunCommentaryScript(layout.stations, slice.startDay, slice.endDay, rng);
+      for (const cue of cues) {
+        expect(cue.text).not.toContain("—");
+        expect(cue.text).not.toContain("..");
+        expect(cue.text).not.toContain("….");
+        expect(cue.text).not.toMatch(/retire (?:deprecate|remove|chrome )/i);
+        expect(cue.text).not.toMatch(/to a two-week cadence, (?!and\b|with\b|as\b)/i);
+      }
+    }
   });
 
   it("keeps 2D camera North-up on mobile portrait and builds clean share URLs with full share text", async () => {

@@ -173,7 +173,7 @@ export const HEADLINER_IDS: ReadonlySet<number> = new Set([
   5109852273377280, 4841046007742464, 5134603979063296, 5110744177836032, 5157805733183488, 5637601087193088,
   4926233538330624, 5189864286978048, 5175745573945344, 6552486106234880, 5076349064708096, 5309598397497344,
   5108373464547328, 5114042131808256, 5099333963874304, 5324559251275776, 6366274495053824, 5172548013916160,
-  5183481574850560, 5152834368700416, 5112398709129216, 5149560434589696, 5117755740913664,
+  5183481574850560, 5152834368700416, 5112398709129216, 5117755740913664,
 ]);
 
 export interface StoryLens {
@@ -183,40 +183,47 @@ export interface StoryLens {
   match: (f: Feature) => boolean;
 }
 
-const AI_CAP_RE =
-  /\b(ai|prompt|translator|summarizer|writer|rewriter|proofreader|language\s?detector|webnn|webmcp|geolocation|usermedia|install|digital credentials)\b/i;
+const AI_TERMS_RE = /\b(?:ai|prompt|translator|summarizer|writer|rewriter|proofreader|webnn|webmcp)\b/i;
+const CAP_TERMS_RE =
+  /\b(?:writing assistance|language ?detector|geolocation|usermedia|web install|digital credential)/i;
+const CAP_ELEM_RE = /<(?:install|camera|microphone)>/i;
+
+function isAiOrCapabilityFeature(name: string): boolean {
+  return AI_TERMS_RE.test(name) || CAP_TERMS_RE.test(name) || CAP_ELEM_RE.test(name);
+}
 
 export const STORY_LENSES: readonly StoryLens[] = [
   { id: "all", label: "All 2026", blurb: "Every tracked Chrome & Blink feature across the year.", match: () => true },
   {
     id: "lens:headliners",
     label: "⭐ Headliners",
-    blurb: "29 landmark web platform ships, removals, and 2027 cliffhangers.",
+    blurb: "28 landmark web platform ships, removals, and 2027 cliffhangers.",
     match: (f) => HEADLINER_IDS.has(f.id),
   },
   {
     id: "lens:css",
     label: "🎨 CSS & UI",
-    blurb: "The biggest shipping category — Gap Decorations, contrast-color(), random(), View Transitions & Masonry.",
+    blurb:
+      "The biggest shipping category: Gap Decorations, contrast-color(), random(), View Transitions, and Scroll Triggered Animations.",
     match: (f) => f.category === "CSS" || f.category === "DOM" || f.category === "Layout",
   },
   {
     id: "lens:ai",
     label: "🤖 AI & Capabilities",
-    blurb: "Built-in AI (Prompt API, Language Detector, WebMCP) plus <geolocation>, <usermedia> & <install>.",
-    match: (f) => AI_CAP_RE.test(f.name),
+    blurb: "Built-in AI (Prompt API, Language Detector, WebMCP) plus <geolocation>, <usermedia>, and <install>.",
+    match: (f) => isAiOrCapabilityFeature(f.name),
   },
   {
     id: "lens:removals",
     label: "💀 Removals",
     blurb:
-      "Deprecations & removals — including M153's Privacy Sandbox sunset (Protected Audience, Shared Storage, FencedFrame).",
+      "Deprecations and removals, including the Privacy Sandbox sunset across M153 and M156 (Protected Audience, Shared Storage, Attribution Reporting, and FencedFrame).",
     match: (f) => f.featureType === "deprecation",
   },
   {
     id: "lens:marathons",
     label: "🐢 Marathons",
-    blurb: "Long-haul web platform journeys spanning 1.2 to 7+ years from first incubation to launch.",
+    blurb: "Long-haul web platform journeys running over a year from first incubation.",
     match: (f) => {
       const endMs = f.shippedMs ?? f.lastActiveMs;
       return (endMs - f.firstMs) / DAY_MS >= 450;
@@ -300,19 +307,66 @@ function pickOne<T>(items: readonly T[], rng: () => number): T {
   return items[Math.min(items.length - 1, Math.floor(rng() * items.length))];
 }
 
-const DEPRECATE_PREFIX_RE =
-  /^(?:deprecate\s+and\s+remove|deprecation\s+and\s+removal\s+of|deprecate|remove)\s*[:\-–—]?\s*/i;
+const REMOVAL_PREFIXES: readonly RegExp[] = [
+  /^intent to /i,
+  /^deprecation and removal of /i,
+  /^deprecate and remove\b/i,
+  /^chrome \d+ removes support for /i,
+  /^chrome removes support for /i,
+  /^chrome \d+ removes /i,
+  /^chrome removes /i,
+  /^remove\b/i,
+];
+const TRAILING_PUNCT_CHARS = new Set([".", "!", ":", ",", ";", " "]);
+
+function stripTrailingPunct(s: string): string {
+  let end = s.length;
+  while (end > 0 && TRAILING_PUNCT_CHARS.has(s[end - 1])) end--;
+  return s.slice(0, end);
+}
+
+function stripLeadingSeparators(s: string): string {
+  let start = 0;
+  while (start < s.length && ": -–—".includes(s[start])) start++;
+  return s.slice(start);
+}
+
+function stripRemovalLead(raw: string): string {
+  let cur = raw;
+  for (const re of REMOVAL_PREFIXES) {
+    if (re.test(cur)) {
+      cur = stripLeadingSeparators(cur.replace(re, ""));
+    }
+  }
+  if (/^deprecate\b/i.test(cur) && !/^deprecate and stop\b/i.test(cur)) {
+    cur = stripLeadingSeparators(cur.replace(/^deprecate\b/i, ""));
+  }
+  return cur.length >= 4 ? cur : raw;
+}
+
+function plural(n: number, singular: string, pluralWord: string): string {
+  return `${n} ${n === 1 ? singular : pluralWord}`;
+}
+
+function capitalizeFirst(s: string): string {
+  return s ? s[0].toUpperCase() + s.slice(1) : s;
+}
+
+const DANGLING_TAIL_WORDS = new Set(["and", "or", "for", "of", "to", "in", "on", "with", "the", "a", "an"]);
 
 function shortFeatureName(name: string, maxLen = 44, stripRemovalPrefix = false): string {
   let clean = name.replace(/\s+/g, " ").trim();
-  if (stripRemovalPrefix) {
-    const stripped = clean.replace(DEPRECATE_PREFIX_RE, "").trim();
-    if (stripped.length >= 4) clean = stripped;
-  }
+  if (stripRemovalPrefix) clean = stripRemovalLead(clean);
+  clean = stripTrailingPunct(clean);
   if (clean.length <= maxLen) return clean;
   const cut = clean.slice(0, maxLen - 1);
   const lastSpace = cut.lastIndexOf(" ");
-  return `${(lastSpace > 20 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+  let truncated = stripTrailingPunct(lastSpace > 20 ? cut.slice(0, lastSpace) : cut);
+  const tailSpace = truncated.lastIndexOf(" ");
+  if (tailSpace > 12 && DANGLING_TAIL_WORDS.has(truncated.slice(tailSpace + 1).toLowerCase())) {
+    truncated = stripTrailingPunct(truncated.slice(0, tailSpace));
+  }
+  return `${truncated}…`;
 }
 
 function featureJourneyDays(f: Feature): number | null {
@@ -352,9 +406,9 @@ const LIGHTS_OUT_OPENERS: readonly string[] = [
 ];
 
 const LIGHTS_OUT_FOLLOWUPS: readonly ((n: number, firstM: number) => string)[] = [
-  (n, firstM) => `${n} Chrome releases ahead, starting with M${firstM}.`,
+  (n, firstM) => `${plural(n, "Chrome release", "Chrome releases")} ahead, starting with M${firstM}.`,
   (_n, firstM) => `Clean getaway across all six lanes on the run down to Chrome M${firstM}.`,
-  (n) => `All ${n} shipping milestones waiting down the circuit.`,
+  (n) => `All ${plural(n, "shipping milestone", "shipping milestones")} waiting down the circuit.`,
   (_n, firstM) => `Everyone fighting for track position before the M${firstM} braking zone.`,
 ];
 
@@ -369,7 +423,7 @@ const EXPRESS_DUO_TAILS: readonly ((a: string, b: string) => string)[] = [
   (a, b) => `and ${a} leads ${b} straight through the fast chicane!`,
   (a, b) => `with ${a} and ${b} diving into stable together.`,
   (a, b) => `as ${a} and ${b} both nail the pit entry.`,
-  (a, b) => `${a} hits the apex with ${b} right on its gearbox.`,
+  (a, b) => `as ${a} hits the apex with ${b} right on its gearbox.`,
 ];
 
 const EXPRESS_SOLO_TAILS: readonly ((a: string) => string)[] = [
@@ -399,7 +453,7 @@ const DUO_ACTIONS: readonly ((a: string, b: string) => string)[] = [
   (a, b) => `${a} leads the charge with ${b} right in its slipstream.`,
   (a, b) => `${a} nails the apex, followed closely by ${b}.`,
   (a, b) => `${a} pulls cleanly past ${b} to lock in stable.`,
-  (a, b) => `side by side as ${a} and ${b} both box for stable.`,
+  (a, b) => `${a} and ${b} go side by side into the box for stable.`,
   (a, b) => `${a} gets the tow off ${b} and sweeps into the tower.`,
 ];
 
@@ -434,10 +488,14 @@ const MID_SECTOR_LINES: readonly ((m: number, a: string, b: string | null) => st
 ];
 
 const FINISH_LINES: readonly ((shipped: number, releases: number) => string)[] = [
-  (s, r) => `Chequered flag! ${s} features cross the line across ${r} Chrome releases in 2026.`,
-  (s, r) => `And across the line they come! ${s} features delivered over ${r} Chrome milestones.`,
-  (s, r) => `That's the flag on 2026! ${s} features safely parked across ${r} release towers.`,
-  (s, r) => `What a season! ${s} Chromium features make it home across ${r} Chrome releases.`,
+  (s, r) =>
+    `Chequered flag! ${plural(s, "feature crosses", "features cross")} the line across ${plural(r, "Chrome release", "Chrome releases")}.`,
+  (s, r) =>
+    `And across the line they come! ${plural(s, "feature", "features")} delivered over ${plural(r, "Chrome milestone", "Chrome milestones")}.`,
+  (s, r) =>
+    `That's the flag! ${plural(s, "feature", "features")} safely parked across ${plural(r, "release tower", "release towers")}.`,
+  (s, r) =>
+    `What a run! ${plural(s, "Chromium feature makes", "Chromium features make")} it home across ${plural(r, "Chrome release", "Chrome releases")}.`,
 ];
 
 function buildMilestoneCloser(f1: Feature, mstone: number, count: number, rng: () => number): string {
@@ -446,7 +504,10 @@ function buildMilestoneCloser(f1: Feature, mstone: number, count: number, rng: (
   if (count >= 22) {
     options.push(`A huge ${count}-feature haul for M${mstone}.`, `${count} cars stacking up at that tower.`);
   } else {
-    options.push(`${count} features banked in M${mstone}.`, `Another ${count} features home safely.`);
+    options.push(
+      `${plural(count, "feature", "features")} banked in M${mstone}.`,
+      `Another ${plural(count, "feature", "features")} home safely.`,
+    );
   }
   if (days !== null && days >= 600) {
     options.push(`That wraps up a ${(days / 365).toFixed(1)}-year stint on track.`);
@@ -467,8 +528,8 @@ function buildSingleSpotlightLine(f1: Feature, mstone: number, count: number, rn
   if (isRemoval) {
     return pickOne(
       [
-        `Out comes the black hearse at Chrome M${mstone}: ${name} retires from the circuit (${count} total changes).`,
-        `Retirement lap at M${mstone} as ${name} leaves the track, part of ${count} updates in this release.`,
+        `Out comes the black hearse at Chrome M${mstone}: ${name} retires from the circuit (${plural(count, "change", "changes")} in total).`,
+        `Retirement lap at M${mstone} as ${name} leaves the track, part of ${plural(count, "update", "updates")} in this release.`,
       ],
       rng,
     );
@@ -490,7 +551,7 @@ function buildSingleSpotlightLine(f1: Feature, mstone: number, count: number, rn
   }
   return pickOne(
     [
-      `${name} hooks up the exit at Chrome M${mstone}, leading ${count} shipped features into the tower.`,
+      `${name} hooks up the exit at Chrome M${mstone}, leading ${plural(count, "shipped feature", "shipped features")} into the tower.`,
       `Smooth run through M${mstone} for ${name}, anchoring a ${count}-feature release.`,
     ],
     rng,
@@ -545,6 +606,7 @@ function composeStationCommentary(station: MilestoneStation, isExpress: boolean,
   } else {
     body = pickOne(DUO_ACTIONS, rng)(n1, n2);
   }
+  if (lead.endsWith(":")) body = capitalizeFirst(body);
   const closer = buildMilestoneCloser(f1, m, count, rng);
   return `${lead} ${body}${closer}`;
 }
@@ -567,12 +629,16 @@ export function buildRunCommentaryScript(
   rng: () => number = Math.random,
 ): CommentaryCue[] {
   const cues: CommentaryCue[] = [];
-  const firstM = stations[0]?.milestone.mstone ?? 144;
+  const firstM = stations[0]?.milestone.mstone ?? null;
+  const startFollowup =
+    firstM !== null
+      ? pickOne(LIGHTS_OUT_FOLLOWUPS, rng)(stations.length, firstM)
+      : "Tracking active Chrome and Blink features through this slice.";
   cues.push({
     id: "lights-out",
     triggerDay: startDay,
     badge: "LIVE",
-    text: `${pickOne(LIGHTS_OUT_OPENERS, rng)} ${pickOne(LIGHTS_OUT_FOLLOWUPS, rng)(stations.length, firstM)}`,
+    text: `${pickOne(LIGHTS_OUT_OPENERS, rng)} ${startFollowup}`,
     accent: "start",
   });
 
@@ -587,15 +653,17 @@ export function buildRunCommentaryScript(
     if (i > 0 && st.shippedFeatures.length > 0) {
       const prevDay = stations[i - 1].milestone.stableDay;
       if (st.milestone.stableDay - prevDay >= 24 && rng() < 0.7) {
-        const [nf1, nf2] = pickDistinctFeatures(st.shippedFeatures, rng);
+        const nonRemovals = st.shippedFeatures.filter((f) => f.featureType !== "deprecation");
+        const midPool = nonRemovals.length > 0 ? nonRemovals : st.shippedFeatures;
+        const [nf1, nf2] = pickDistinctFeatures(midPool, rng);
         cues.push({
           id: `sector-m${st.milestone.mstone}`,
           triggerDay: prevDay + (st.milestone.stableDay - prevDay) * 0.48,
           badge: `→ M${st.milestone.mstone}`,
           text: pickOne(MID_SECTOR_LINES, rng)(
             st.milestone.mstone,
-            shortFeatureName(nf1.name, 38),
-            nf2 && rng() < 0.65 ? shortFeatureName(nf2.name, 38) : null,
+            shortFeatureName(nf1.name, 38, nf1.featureType === "deprecation"),
+            nf2 && rng() < 0.65 ? shortFeatureName(nf2.name, 38, nf2.featureType === "deprecation") : null,
           ),
         });
       }
@@ -614,11 +682,17 @@ export function buildRunCommentaryScript(
     id: "finish",
     triggerDay: endDay + 0.5,
     badge: "FINISH",
-    text: pickOne(FINISH_LINES, rng)(totalShipped, stations.length),
+    text:
+      stations.length > 0
+        ? pickOne(FINISH_LINES, rng)(totalShipped, stations.length)
+        : "Chequered flag! No Chrome stable releases fell inside this date window.",
     accent: "finish",
   });
 
   cues.sort((a, b) => a.triggerDay - b.triggerDay);
+  for (const cue of cues) {
+    cue.text = cue.text.replaceAll("….", "…").replaceAll("..", ".");
+  }
   return cues;
 }
 

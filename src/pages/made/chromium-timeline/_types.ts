@@ -39,6 +39,7 @@ export interface Feature {
   name: string;
   category: string;
   featureType: FeatureType;
+  targetMilestone: number | null;
   shippedMilestone: number | null;
   shippedDate: string | null;
   shippedMs: number | null;

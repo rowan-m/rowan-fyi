@@ -9,7 +9,6 @@ export const OFFICIAL_DINO_SPRITE_URL = "/data/chromium-timeline/dino-trex.png";
 
 export function loadOfficialDinoTexture(onLoaded?: () => void): THREE.Texture {
   const loader = new THREE.TextureLoader();
-  loader.setCrossOrigin("");
   const tex = loader.load(OFFICIAL_DINO_SPRITE_URL, () => {
     tex.needsUpdate = true;
     onLoaded?.();
@@ -1038,9 +1037,13 @@ function playNoteSequence(
     osc.frequency.setValueAtTime(freq, now + offsetSec);
   }
   const endOffset = notes[notes.length - 1][0] + tailSec;
-  gain.gain.setValueAtTime(0.001, now);
-  gain.gain.linearRampToValueAtTime(peakGain, now + 0.012);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + endOffset);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(peakGain, now + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + endOffset);
+  osc.onended = () => {
+    osc.disconnect();
+    gain.disconnect();
+  };
   osc.start(now);
   osc.stop(now + endOffset + 0.02);
 }
@@ -1062,11 +1065,26 @@ export class RetroSfx {
   private engineRunning = false;
   private engineShiftDip = 0;
   private lastLaneMs = 0;
+  private unlocked = false;
   muted = false;
+
+  /** Unlocks/resumes WebAudio strictly from a real user gesture (pointerdown/keydown/click). */
+  unlock(): void {
+    if (typeof window === "undefined") return;
+    this.unlocked = true;
+    try {
+      this.ctx ??= new AudioContext();
+      if ((this.ctx.state as string) !== "running") {
+        void this.ctx.resume().catch(() => {});
+      }
+    } catch {
+      // Ignore WebAudio restrictions in headless/restricted environments
+    }
+  }
 
   suspend(): void {
     this.stopEngine();
-    if (this.ctx && this.ctx.state === "running") {
+    if (this.ctx && (this.ctx.state as string) === "running") {
       void this.ctx.suspend().catch(() => {});
     }
   }
@@ -1077,6 +1095,7 @@ export class RetroSfx {
       void this.ctx.close().catch(() => {});
       this.ctx = null;
     }
+    this.unlocked = false;
   }
 
   private ensureEngine(ctx: AudioContext): EngineVoiceNodes {
@@ -1119,6 +1138,7 @@ export class RetroSfx {
       this.engine.oscSub.stop();
       this.engine.oscMain.disconnect();
       this.engine.oscSub.disconnect();
+      this.engine.subGain.disconnect();
       this.engine.filter.disconnect();
       this.engine.gain.disconnect();
     } catch {
@@ -1137,17 +1157,13 @@ export class RetroSfx {
     packIntensity: number,
     isExpressEra: boolean,
   ): void {
-    if (!active || this.muted || typeof window === "undefined") {
+    if (!active || this.muted || !this.unlocked || !this.ctx || typeof window === "undefined") {
       this.stopEngine();
       return;
     }
     try {
-      this.ctx ??= new AudioContext();
       const ctx = this.ctx;
-      if (ctx.state === "suspended") {
-        void ctx.resume().catch(() => {});
-        return;
-      }
+      if ((ctx.state as string) !== "running") return;
       const eng = this.ensureEngine(ctx);
       this.engineRunning = true;
       this.engineShiftDip = Math.max(0, this.engineShiftDip - dt * 3.8);
@@ -1182,13 +1198,15 @@ export class RetroSfx {
     if (!this.engineRunning || !this.engine || !this.ctx) return;
     this.engineRunning = false;
     try {
-      this.engine.gain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
+      const now = this.ctx.currentTime;
+      this.engine.gain.gain.cancelScheduledValues(now);
+      this.engine.gain.gain.setTargetAtTime(0.0001, now, 0.04);
     } catch {
       // Ignore closed context
     }
   }
 
-  play(kind: RetroSfxKind): void {
+  play(kind: RetroSfxKind, fromUserGesture = false): void {
     if (this.muted || typeof window === "undefined") return;
     if (kind === "gear") this.engineShiftDip = 1.0;
     if (kind === "lane") {
@@ -1196,18 +1214,24 @@ export class RetroSfx {
       if (nowMs - this.lastLaneMs < 900) return;
       this.lastLaneMs = nowMs;
     }
+    if (fromUserGesture) this.unlock();
+    if (!this.ctx) return;
     try {
-      this.ctx ??= new AudioContext();
       const ctx = this.ctx;
-      const fire = () => this.triggerTone(ctx, kind);
-      if (ctx.state === "suspended") {
+      if ((ctx.state as string) !== "running") {
+        // Drop non-gesture ambient sounds silently so they never spam warnings or burst on first click
+        if (!fromUserGesture) return;
+        const queuedAt = performance.now();
         void ctx
           .resume()
-          .then(fire)
+          .then(() => {
+            if (this.muted || (ctx.state as string) !== "running" || performance.now() - queuedAt > 250) return;
+            this.triggerTone(ctx, kind);
+          })
           .catch(() => {});
         return;
       }
-      fire();
+      this.triggerTone(ctx, kind);
     } catch {
       // Ignore WebAudio restrictions in headless/muted environments
     }
@@ -1290,47 +1314,50 @@ export class RetroSfx {
     osc.type = kind === "bonk" ? "sawtooth" : "square";
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+    const ramp = (peak: number, dur: number) => {
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(peak, now + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    };
 
     if (kind === "jump") {
       osc.frequency.setValueAtTime(320, now);
       osc.frequency.exponentialRampToValueAtTime(640, now + 0.09);
-      gain.gain.setValueAtTime(0.06, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      ramp(0.06, 0.11);
       osc.start(now);
       osc.stop(now + 0.12);
     } else if (kind === "clear") {
       osc.frequency.setValueAtTime(587, now);
       osc.frequency.setValueAtTime(880, now + 0.06);
-      gain.gain.setValueAtTime(0.055, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      ramp(0.055, 0.16);
       osc.start(now);
       osc.stop(now + 0.17);
     } else if (kind === "start") {
       osc.frequency.setValueAtTime(440, now);
       osc.frequency.setValueAtTime(554, now + 0.06);
       osc.frequency.setValueAtTime(659, now + 0.12);
-      gain.gain.setValueAtTime(0.06, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      ramp(0.06, 0.22);
       osc.start(now);
       osc.stop(now + 0.23);
     } else if (kind === "light") {
       osc.frequency.setValueAtTime(392, now);
-      gain.gain.setValueAtTime(0.045, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      ramp(0.045, 0.14);
       osc.start(now);
       osc.stop(now + 0.15);
     } else if (kind === "go") {
       osc.frequency.setValueAtTime(784, now);
       osc.frequency.setValueAtTime(1046, now + 0.08);
-      gain.gain.setValueAtTime(0.058, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      ramp(0.058, 0.28);
       osc.start(now);
       osc.stop(now + 0.29);
     } else {
       osc.frequency.setValueAtTime(190, now);
       osc.frequency.exponentialRampToValueAtTime(70, now + 0.22);
-      gain.gain.setValueAtTime(0.08, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      ramp(0.08, 0.24);
       osc.start(now);
       osc.stop(now + 0.25);
     }

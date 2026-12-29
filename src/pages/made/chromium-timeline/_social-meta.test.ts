@@ -57,7 +57,7 @@ describe("Chromium 2026 social sharing card, favicons, and metadata", () => {
     const twitterImage = extractMetaContent(html, "name", "twitter:image");
     const twitterAlt = extractMetaContent(html, "name", "twitter:image:alt");
 
-    expect(extractMetaContent(html, "property", "og:title")).toBe("Chromium 2026");
+    expect(extractMetaContent(html, "property", "og:title")).toBe("Chromium 2026: Year in Review");
     expect(extractMetaContent(html, "property", "og:url")).toBe(PAGE_URL);
     expect(extractMetaContent(html, "property", "og:site_name")).toBe("rowan.fyi");
     expect(extractMetaContent(html, "property", "og:image:width")).toBe("1200");
@@ -68,7 +68,9 @@ describe("Chromium 2026 social sharing card, favicons, and metadata", () => {
     expect(ogAlt).toContain("Chromium 2026");
 
     expect(extractMetaContent(html, "name", "twitter:card")).toBe("summary_large_image");
-    expect(extractMetaContent(html, "name", "twitter:title")).toBe("Chromium 2026 — Year in Review");
+    expect(extractMetaContent(html, "name", "twitter:title")).toBe("Chromium 2026: Year in Review");
+    expect(extractMetaContent(html, "name", "twitter:title")).not.toContain("—");
+    expect(html).toContain("<noscript>");
     expect(twitterImage).toBe(ogImage);
     expect(twitterAlt).toBe(ogAlt);
     expect(extractMetaContent(html, "name", "color-scheme")).toBe("light");

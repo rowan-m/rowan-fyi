@@ -171,9 +171,54 @@
     cursor: pointer;
   }
   #voxel-mount canvas:focus-visible {
-    outline: 3px solid var(--accent-blue);
+    outline: 3px solid var(--bg-card);
     outline-offset: -3px;
-    box-shadow: none;
+    box-shadow: inset 0 0 0 6px var(--border);
+  }
+
+  .ct-ico {
+    width: 13px;
+    height: 13px;
+    display: inline-block;
+    flex-shrink: 0;
+    fill: currentColor;
+  }
+
+  .ct-noscript-wrap {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    background: var(--ocean-bg);
+  }
+  .ct-noscript-card {
+    width: min(440px, 100%);
+    padding: 18px 20px;
+    color: var(--ink-strong);
+  }
+  .ct-noscript-card h2 {
+    margin: 0 0 8px;
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    text-transform: uppercase;
+  }
+  .ct-noscript-card p {
+    margin: 0 0 10px;
+    font-size: 0.88rem;
+    line-height: 1.5;
+  }
+  .ct-noscript-links {
+    display: flex;
+    gap: 14px;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    margin-bottom: 0;
+  }
+  .ct-noscript-links a {
+    color: var(--accent-blue);
+    font-weight: 700;
   }
 
   /* Shared SNES Parchment Cartridge Surface */
@@ -527,6 +572,8 @@
   .ct-finish-dialog {
     padding: 0;
     width: min(440px, calc(100dvw - 24px));
+    max-height: min(88dvh, 520px);
+    overflow-y: auto;
     color: var(--ink-strong);
     margin: auto;
   }
@@ -641,6 +688,9 @@
     background: var(--bg);
     font-size: 0.78rem;
   }
+  .ct-bonus-touch {
+    display: none;
+  }
   .ct-about-actions {
     display: flex;
     align-items: center;
@@ -682,6 +732,10 @@
     font-size: 0.78rem;
     width: 100%;
   }
+  .ct-field::placeholder {
+    color: var(--ink-muted);
+    opacity: 1;
+  }
 
   .ct-search-wrap {
     position: relative;
@@ -715,6 +769,10 @@
     color: var(--ink-strong);
     cursor: pointer;
     font-family: inherit;
+  }
+  .ct-search-item:focus-visible {
+    outline-offset: -2px;
+    box-shadow: inset 0 0 0 4px var(--bg-card);
   }
   .ct-search-title {
     font-weight: 700;
@@ -760,8 +818,12 @@
     margin-top: 5px;
   }
 
+  .ct-date-row {
+    flex-wrap: wrap;
+  }
   .ct-date-pair {
     flex: 1;
+    min-width: 0;
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -781,54 +843,16 @@
     color: var(--ink-strong);
     font-family: var(--font-mono);
     font-size: 0.75rem;
-    width: 104px;
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto;
   }
   .ct-date-pair input:focus-visible {
     outline: none;
     box-shadow: none;
   }
 
-  /* Broadcast Chyron & Dino HUD */
-  .ct-broadcast {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    max-width: min(500px, 100%);
-    padding: 5px 10px;
-    cursor: pointer;
-    text-align: left;
-    color: var(--ink-strong);
-    font-family: var(--font-sans);
-    min-block-size: 32px;
-  }
-  .ct-broadcast:disabled {
-    cursor: default;
-  }
-  .ct-broadcast.hidden-by-dino {
-    display: none;
-  }
-  .ct-bc-badge {
-    padding: 2px 6px;
-    background: var(--ink-strong);
-    color: var(--bg-card);
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    flex-shrink: 0;
-  }
-  .ct-bc-badge.express {
-    background: var(--badge-red-bg);
-    color: var(--badge-red-ink);
-  }
-  .ct-bc-text {
-    font-size: 0.78rem;
-    font-weight: 700;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
+  /* Dino HUD */
   .ct-dino-hud {
     display: none;
     align-items: center;
@@ -841,6 +865,10 @@
   }
   .ct-dino-hud.visible {
     display: flex;
+  }
+  .ct-dino-score-inline {
+    display: none;
+    font-variant-numeric: tabular-nums;
   }
 
   /* Top-Right SHIPPED Dial */
@@ -1256,7 +1284,7 @@
   .ct-subtitles {
     position: fixed;
     left: 50%;
-    bottom: calc(var(--safe-bottom) + 76px);
+    bottom: calc(var(--safe-bottom) + 82px);
     transform: translateX(-50%);
     width: max-content;
     max-width: min(760px, calc(100dvw - var(--safe-left) - var(--safe-right)));
@@ -1265,7 +1293,7 @@
     align-items: baseline;
     gap: 8px;
     padding: 7px 13px;
-    background: rgba(14, 19, 32, 0.9);
+    background: rgba(14, 19, 32, 0.92);
     color: #f8fafc;
     border: 2px solid #090d16;
     box-shadow:
@@ -1294,7 +1322,7 @@
     text-transform: uppercase;
   }
   .ct-sub-badge.express {
-    background: #ef4444;
+    background: #b91c1c;
     color: #ffffff;
   }
   .ct-sub-badge.finish {
@@ -1378,6 +1406,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    padding-block: 3px;
     font-family: var(--font-mono);
     font-size: 0.68rem;
     color: var(--ink-muted);
@@ -1406,6 +1435,9 @@
   .ct-pwr-lbl {
     font-size: 0.66rem;
     color: var(--ink-muted);
+  }
+  .ct-lbl-compact {
+    display: none;
   }
   .ct-pwr-track {
     position: relative;
@@ -1547,6 +1579,18 @@
     font-size: 0.72rem;
     color: var(--ink-muted);
   }
+  .ct-loader-card.is-error .ct-loader-meta {
+    flex-direction: column;
+    gap: 6px;
+    font-family: var(--font-sans);
+    font-size: 0.85rem;
+    line-height: 1.45;
+    color: var(--ink);
+  }
+  .ct-loader-card.is-error .ct-loader-meta a {
+    color: var(--accent-blue);
+    font-weight: 700;
+  }
 }
 
 @layer responsive {
@@ -1562,8 +1606,15 @@
     }
   }
 
-  @media (max-width: 1180px) {
-    .ct-broadcast {
+  /* Keep desktop commentary subtitles clear of the open right detail drawer */
+  @media (min-width: 781px) {
+    body:has(.ct-drawer:not(.hidden)) .ct-subtitles {
+      left: calc((100dvw - 364px) / 2);
+      max-width: min(720px, calc(100dvw - 392px));
+    }
+  }
+  @media (min-width: 781px) and (max-width: 960px) {
+    body:has(.ct-drawer:not(.hidden)) .ct-subtitles {
       display: none;
     }
   }
@@ -1574,12 +1625,24 @@
     .ct-date-pair input {
       font-size: 1rem;
     }
+    .ct-date-pair {
+      flex: 1 1 296px;
+    }
+    .ct-brand,
+    .ct-mini-title,
     .ct-btn,
     .ct-btn-xs,
     .ct-pill,
     .ct-link-tag {
       min-block-size: 36px;
       min-inline-size: 34px;
+    }
+    .ct-about-list,
+    .ct-bonus-desktop {
+      display: none;
+    }
+    .ct-bonus-touch {
+      display: inline;
     }
     .ct-gearshift {
       width: 96px;
@@ -1631,9 +1694,9 @@
       padding: 4px 5px;
       font-size: 0.7rem;
       gap: 2px;
-      min-inline-size: 30px;
+      min-inline-size: 32px;
     }
-    .ct-tl-bar .ct-btn > span[aria-hidden="true"]:not(:only-child) {
+    .ct-tl-bar .ct-btn-icon {
       display: none;
     }
 
@@ -1655,6 +1718,14 @@
       white-space: normal;
       text-align: center;
     }
+    .ct-dino-score-inline {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      background: var(--ink-strong);
+      color: var(--bg-card);
+      font-weight: 700;
+    }
 
     .ct-dock {
       bottom: max(6px, env(safe-area-inset-bottom));
@@ -1663,7 +1734,7 @@
       gap: 6px;
     }
     .ct-subtitles {
-      bottom: calc(max(6px, env(safe-area-inset-bottom)) + 102px);
+      bottom: calc(max(6px, env(safe-area-inset-bottom)) + 104px);
       width: calc(100dvw - 12px);
       max-width: calc(100dvw - 12px);
       padding: 6px 9px;
@@ -1684,11 +1755,12 @@
       gap: 5px;
     }
     .ct-playhead-readout {
-      min-width: 68px;
+      min-width: 66px;
       font-size: 0.68rem;
     }
     .ct-legend-row {
       overflow: visible;
+      padding-block: 0;
     }
     .ct-legend-items {
       width: 100%;
@@ -1697,14 +1769,19 @@
       gap: 4px 8px;
       overflow: visible;
     }
+    .ct-lbl-full {
+      display: none;
+    }
+    .ct-lbl-compact {
+      display: inline;
+    }
     .ct-pwr-item {
       justify-content: space-between;
       gap: 3px;
     }
     .ct-pwr-lbl {
-      font-size: 0.62rem;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      font-size: 0.64rem;
+      white-space: nowrap;
     }
     .ct-pwr-track {
       width: 18px;
@@ -1735,12 +1812,25 @@
     }
   }
 
+  @media (max-width: 400px) {
+    .ct-gearshift {
+      width: 82px;
+    }
+    .ct-scrubber-wrap {
+      min-width: 54px;
+    }
+    .ct-playhead-readout {
+      min-width: 60px;
+      font-size: 0.64rem;
+    }
+  }
+
   /* Windows High Contrast / Forced Colors Mode */
   @media (forced-colors: active) {
     .ct-btn.active,
     .ct-btn-primary,
     .ct-pill.active,
-    .ct-bc-badge {
+    .ct-sub-badge {
       background-color: Highlight;
       color: HighlightText;
       border-color: Highlight;
