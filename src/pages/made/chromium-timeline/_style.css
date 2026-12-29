@@ -10,7 +10,7 @@
 
 @layer tokens {
   :root {
-    color-scheme: light dark;
+    color-scheme: light;
     --bg: light-dark(#e7dcc2, #0f1629);
     --bg-card: light-dark(#f6eedc, #151c30);
     --bg-subtle: light-dark(#ebe0c6, #1d2640);
@@ -211,11 +211,6 @@
   }
   :root[data-theme="night"] .ct-brand-dino {
     filter: invert(0.92) brightness(1.06);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .ct-brand-dino {
-      filter: invert(0.92) brightness(1.06);
-    }
   }
 
   /* Top Floating HUD Row */
@@ -634,6 +629,17 @@
   .ct-about-foot-note {
     font-size: 0.75rem;
     color: var(--ink-muted);
+  }
+  .ct-about-bonus {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1.5px dashed var(--border);
+    background: var(--bg);
+    font-size: 0.78rem;
   }
   .ct-about-actions {
     display: flex;

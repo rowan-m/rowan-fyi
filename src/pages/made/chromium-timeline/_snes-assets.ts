@@ -1018,10 +1018,36 @@ export function createPixelCloudRingTexture(isNight: boolean): THREE.CanvasTextu
 
 /* ==================== LIFECYCLE-MANAGED WEBAUDIO RETRO SFX ==================== */
 
-export type RetroSfxKind = "jump" | "clear" | "bonk" | "start" | "light" | "go";
+export type RetroSfxKind =
+  "jump" | "clear" | "bonk" | "start" | "light" | "go" | "milestone" | "express" | "lane" | "gear" | "finish";
+
+function playNoteSequence(
+  ctx: AudioContext,
+  wave: OscillatorType,
+  notes: readonly [number, number][],
+  peakGain: number,
+  tailSec: number,
+): void {
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = wave;
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  for (const [offsetSec, freq] of notes) {
+    osc.frequency.setValueAtTime(freq, now + offsetSec);
+  }
+  const endOffset = notes[notes.length - 1][0] + tailSec;
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.linearRampToValueAtTime(peakGain, now + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + endOffset);
+  osc.start(now);
+  osc.stop(now + endOffset + 0.02);
+}
 
 export class RetroSfx {
   private ctx: AudioContext | null = null;
+  private lastLaneMs = 0;
   muted = false;
 
   suspend(): void {
@@ -1039,6 +1065,11 @@ export class RetroSfx {
 
   play(kind: RetroSfxKind): void {
     if (this.muted || typeof window === "undefined") return;
+    if (kind === "lane") {
+      const nowMs = performance.now();
+      if (nowMs - this.lastLaneMs < 900) return;
+      this.lastLaneMs = nowMs;
+    }
     try {
       this.ctx ??= new AudioContext();
       const ctx = this.ctx;
@@ -1057,6 +1088,76 @@ export class RetroSfx {
   }
 
   private triggerTone(ctx: AudioContext, kind: RetroSfxKind): void {
+    if (kind === "milestone") {
+      playNoteSequence(
+        ctx,
+        "triangle",
+        [
+          [0, 523.25],
+          [0.065, 659.25],
+        ],
+        0.036,
+        0.13,
+      );
+      return;
+    }
+    if (kind === "express") {
+      playNoteSequence(
+        ctx,
+        "triangle",
+        [
+          [0, 523.25],
+          [0.06, 659.25],
+          [0.12, 783.99],
+          [0.18, 1046.5],
+        ],
+        0.044,
+        0.18,
+      );
+      return;
+    }
+    if (kind === "finish") {
+      playNoteSequence(
+        ctx,
+        "triangle",
+        [
+          [0, 523.25],
+          [0.08, 659.25],
+          [0.16, 783.99],
+          [0.25, 1046.5],
+        ],
+        0.046,
+        0.28,
+      );
+      return;
+    }
+    if (kind === "lane") {
+      playNoteSequence(
+        ctx,
+        "sine",
+        [
+          [0, 349.23],
+          [0.03, 440],
+        ],
+        0.015,
+        0.055,
+      );
+      return;
+    }
+    if (kind === "gear") {
+      playNoteSequence(
+        ctx,
+        "triangle",
+        [
+          [0, 240],
+          [0.025, 330],
+        ],
+        0.024,
+        0.045,
+      );
+      return;
+    }
+
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -1088,14 +1189,14 @@ export class RetroSfx {
       osc.stop(now + 0.23);
     } else if (kind === "light") {
       osc.frequency.setValueAtTime(392, now);
-      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.setValueAtTime(0.045, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
       osc.start(now);
       osc.stop(now + 0.15);
     } else if (kind === "go") {
       osc.frequency.setValueAtTime(784, now);
       osc.frequency.setValueAtTime(1046, now + 0.08);
-      gain.gain.setValueAtTime(0.065, now);
+      gain.gain.setValueAtTime(0.058, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
       osc.start(now);
       osc.stop(now + 0.29);

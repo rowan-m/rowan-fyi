@@ -288,6 +288,7 @@ function kbd(label: string): HTMLElement {
 
 function createAboutDialog(
   onFirstDismiss: () => void,
+  onStartDinoGame: () => void,
   onModalOpenChange: (open: boolean) => void,
   getShareUrl: () => string,
   announce: (msg: string) => void,
@@ -305,6 +306,15 @@ function createAboutDialog(
     "▶ Start watching",
   ]);
   const shareBtn = el("button", { type: "button", className: CLS_BTN }, ["↗ Share"]);
+  const bonusDinoBtn = el(
+    "button",
+    {
+      type: "button",
+      className: "ct-btn ct-btn-dino ct-btn-xs",
+      "aria-label": "Play Chrome Dino bonus game",
+    },
+    [glyph("🦖"), " Play Dino"],
+  );
 
   const dialog = el(
     "dialog",
@@ -342,13 +352,21 @@ function createAboutDialog(
               el("span", {}, ["Action Cam (drag the map or hover while paused to take over)"]),
             ]),
             el("li", {}, [
-              el("span", { className: CLS_KBD_GROUP }, [kbd("↑")]),
-              el("span", {}, ["Play the Chrome Dino mini-game (", kbd("R"), " to retry)"]),
+              el("span", { className: CLS_KBD_GROUP }, [kbd("M")]),
+              el("span", {}, ["Mute or unmute SFX"]),
             ]),
             el("li", {}, [
               el("span", { className: CLS_KBD_GROUP }, [kbd("Esc")]),
               el("span", {}, ["Close open panels"]),
             ]),
+          ]),
+          el("div", { className: "ct-about-bonus" }, [
+            el("span", {}, [
+              "Bonus game: click the Dino or press ",
+              kbd("↑"),
+              " on the map to jump the 2026 release towers.",
+            ]),
+            bonusDinoBtn,
           ]),
           el("p", { className: "ct-about-foot-note" }, [
             "Source on ",
@@ -367,6 +385,11 @@ function createAboutDialog(
   };
   wireDialogBackdropFallback(dialog, dismiss);
 
+  bonusDinoBtn.addEventListener("click", () => {
+    firstLaunchPending = false;
+    dismiss();
+    onStartDinoGame();
+  });
   shareBtn.addEventListener("click", () => {
     void triggerShareLink(shareBtn, announce, { url: getShareUrl() });
   });
@@ -982,7 +1005,6 @@ export interface TransitShellCallbacks {
   onThemeToggle: (isNight: boolean) => void;
   onViewModeToggle: (flat: boolean) => void;
   onActionCamToggle: (active: boolean) => void;
-  onCameraReset: () => void;
   onDrawerMinimiseChange: (minimised: boolean) => void;
   onAboutFirstDismiss: () => void;
   onRestartTimeline: () => void;
@@ -990,7 +1012,7 @@ export interface TransitShellCallbacks {
   onStartDinoGame: () => void;
   onDinoRetry: () => void;
   onDinoExit: () => void;
-  onDinoMuteToggle: (muted: boolean) => void;
+  onMuteToggle: (muted: boolean) => void;
 }
 
 export type StartLightsPhase = "off" | "red1" | "red2" | "red3" | "go";
@@ -1006,6 +1028,7 @@ export interface TransitShellHandle {
   setActionCamActive: (active: boolean) => void;
   setViewModeUi: (flat: boolean) => void;
   setNightUi: (isNight: boolean) => void;
+  setMutedUi: (muted: boolean) => void;
   setStartLights: (phase: StartLightsPhase) => void;
   openAbout: (isFirstLaunch?: boolean) => void;
   openFinishModal: (shipped: number, releaseCount: number, startIso: string, endIso: string) => void;
@@ -1032,9 +1055,11 @@ export function createTransitShell(
   data: TimelineDataset,
   initialState: UrlState,
   initialNight: boolean,
+  initialMuted: boolean,
   cb: TransitShellCallbacks,
 ): TransitShellHandle {
   let isNight = initialNight;
+  let isMuted = initialMuted;
   let currentStart = initialState.start;
   let currentEnd = initialState.end;
   let currentBroadcastFeature: Feature | null = null;
@@ -1082,16 +1107,6 @@ export function createTransitShell(
     { className: "ct-brand", href: "/made/chromium-timeline/", "aria-label": "Chromium 2026 home" },
     [createDinoIcon("sm"), el("span", { className: "ct-brand-text" }, ["CHROMIUM 2026"])],
   );
-  const playDinoBtn = el(
-    "button",
-    {
-      type: "button",
-      className: "ct-btn ct-btn-dino",
-      "aria-label": "Play Chrome Dino jump game",
-      title: "Jump 2026 Chrome releases (↑)",
-    },
-    [glyph("🦖"), " Jump"],
-  );
   const actionCamBtn = el(
     "button",
     {
@@ -1136,10 +1151,16 @@ export function createTransitShell(
     },
     [glyph(isNight ? "☀" : "☾")],
   );
-  const resetCamBtn = el(
+  const muteBtn = el(
     "button",
-    { type: "button", className: CLS_BTN, "aria-label": "Reset camera view", title: "Reset camera view" },
-    [glyph("⌖")],
+    {
+      type: "button",
+      className: CLS_BTN,
+      "aria-pressed": isMuted ? "true" : "false",
+      "aria-label": isMuted ? "Unmute sound effects" : "Mute sound effects",
+      title: "Toggle sound effects (M)",
+    },
+    [glyph(isMuted ? "🔇" : "🔊")],
   );
   const aboutBtn = el(
     "button",
@@ -1161,7 +1182,13 @@ export function createTransitShell(
     if (isOpen) explore.searchInput.focus();
   });
 
-  const about = createAboutDialog(cb.onAboutFirstDismiss, cb.onModalOpenChange, () => getCleanShareUrl(), announce);
+  const about = createAboutDialog(
+    cb.onAboutFirstDismiss,
+    cb.onStartDinoGame,
+    cb.onModalOpenChange,
+    () => getCleanShareUrl(),
+    announce,
+  );
   const finishDialog = createFinishDialog(
     cb.onRestartTimeline,
     cb.onModalOpenChange,
@@ -1173,13 +1200,12 @@ export function createTransitShell(
   const floatTL = el("nav", { className: "ct-float-tl", "aria-label": "Timeline controls" }, [
     el("div", { className: "ct-cartridge ct-tl-bar" }, [
       brandBtn,
-      playDinoBtn,
       actionCamBtn,
       exploreBtn,
       el("span", { className: "ct-sep ct-hide-sm", "aria-hidden": "true" }),
       viewBtn,
       themeBtn,
-      resetCamBtn,
+      muteBtn,
       aboutBtn,
     ]),
   ]);
@@ -1203,8 +1229,13 @@ export function createTransitShell(
   const dinoStatusText = el("span", {}, [defaultDinoPrompt()]);
   const dinoMuteBtn = el(
     "button",
-    { type: "button", className: CLS_BTN_XS, "aria-pressed": "false", "aria-label": "Mute sound effects" },
-    [glyph("♪"), " SFX"],
+    {
+      type: "button",
+      className: CLS_BTN_XS,
+      "aria-pressed": isMuted ? "true" : "false",
+      "aria-label": isMuted ? "Unmute sound effects" : "Mute sound effects",
+    },
+    [glyph(isMuted ? "✕" : "♪"), isMuted ? " Muted" : " SFX"],
   );
   const dinoExitBtn = el("button", { type: "button", className: CLS_BTN_XS }, ["Exit"]);
   const dinoHud = el("div", { className: "ct-cartridge ct-dino-hud" }, [dinoStatusText, dinoMuteBtn, dinoExitBtn]);
@@ -1369,7 +1400,6 @@ export function createTransitShell(
   /* ---- WIRING ---- */
   let flatMode = initialState.view === "flat";
   let actionCamActive = false;
-  let dinoMuted = false;
 
   const setActionCamActive = (active: boolean) => {
     actionCamActive = active;
@@ -1416,6 +1446,22 @@ export function createTransitShell(
     themeBtn.setAttribute("aria-label", night ? "Switch to day mode" : "Switch to night mode");
   };
 
+  const setMutedUi = (muted: boolean) => {
+    isMuted = muted;
+    muteBtn.replaceChildren(glyph(muted ? "🔇" : "🔊"));
+    setPressed(muteBtn, muted);
+    muteBtn.setAttribute("aria-label", muted ? "Unmute sound effects" : "Mute sound effects");
+    dinoMuteBtn.replaceChildren(glyph(muted ? "✕" : "♪"), muted ? " Muted" : " SFX");
+    setPressed(dinoMuteBtn, muted);
+    dinoMuteBtn.setAttribute("aria-label", muted ? "Unmute sound effects" : "Mute sound effects");
+  };
+
+  const handleMuteClick = () => {
+    setMutedUi(!isMuted);
+    cb.onMuteToggle(isMuted);
+    announce(isMuted ? "Sound effects muted" : "Sound effects enabled");
+  };
+
   actionCamBtn.addEventListener("click", () => {
     setActionCamActive(!actionCamActive);
     cb.onActionCamToggle(actionCamActive);
@@ -1429,23 +1475,13 @@ export function createTransitShell(
     setNightUi(!isNight);
     cb.onThemeToggle(isNight);
   });
-  resetCamBtn.addEventListener("click", () => cb.onCameraReset());
+  muteBtn.addEventListener("click", handleMuteClick);
   aboutBtn.addEventListener("click", () => {
     explore.hide();
     about.toggle();
   });
-  playDinoBtn.addEventListener("click", () => {
-    explore.hide();
-    cb.onStartDinoGame();
-  });
   dinoExitBtn.addEventListener("click", () => cb.onDinoExit());
-  dinoMuteBtn.addEventListener("click", () => {
-    dinoMuted = !dinoMuted;
-    dinoMuteBtn.replaceChildren(glyph(dinoMuted ? "✕" : "♪"), dinoMuted ? " Muted" : " SFX");
-    setPressed(dinoMuteBtn, dinoMuted);
-    dinoMuteBtn.setAttribute("aria-label", dinoMuted ? "Unmute sound effects" : "Mute sound effects");
-    cb.onDinoMuteToggle(dinoMuted);
-  });
+  dinoMuteBtn.addEventListener("click", handleMuteClick);
 
   retryBtn.addEventListener("click", () => cb.onDinoRetry());
   exitModalBtn.addEventListener("click", () => cb.onDinoExit());
@@ -1871,6 +1907,7 @@ export function createTransitShell(
     setActionCamActive,
     setViewModeUi,
     setNightUi,
+    setMutedUi,
     setStartLights,
     openAbout(isFirstLaunch = false) {
       about.open(isFirstLaunch);

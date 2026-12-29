@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { ScreenWakeLockController } from "./_app";
 import {
   STAGE_LINES,
   STAGE_ORDER,
@@ -586,6 +587,54 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
       expect(copied).toContain("open");
       expect(copied).toContain("https://rowan.fyi/made/chromium-timeline/");
       expect(copied).not.toContain("view=flat");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("acquires, releases, and re-acquires Screen Wake Lock cleanly across play/pause and visibility changes", async () => {
+    const releaseSpy = vi.fn().mockResolvedValue(undefined);
+    const requestSpy = vi.fn().mockResolvedValue({
+      released: false,
+      release: releaseSpy,
+      addEventListener: vi.fn(),
+    });
+    let visState = "visible";
+    vi.stubGlobal("navigator", { wakeLock: { request: requestSpy } });
+    vi.stubGlobal("document", {
+      get visibilityState() {
+        return visState;
+      },
+    });
+    try {
+      const wl = new ScreenWakeLockController();
+      wl.sync(true);
+      await Promise.resolve();
+      expect(requestSpy).toHaveBeenCalledTimes(1);
+      expect(requestSpy).toHaveBeenCalledWith("screen");
+      expect(wl.isActive).toBe(true);
+
+      // Tab hidden releases lock; returning visible re-acquires while race is running
+      visState = "hidden";
+      wl.handleVisibilityChange();
+      expect(releaseSpy).toHaveBeenCalledTimes(1);
+      expect(wl.isActive).toBe(false);
+
+      visState = "visible";
+      wl.handleVisibilityChange();
+      await Promise.resolve();
+      expect(requestSpy).toHaveBeenCalledTimes(2);
+      expect(wl.isActive).toBe(true);
+
+      // Pausing releases cleanly and does not re-acquire on visibility change
+      wl.sync(false);
+      expect(releaseSpy).toHaveBeenCalledTimes(2);
+      expect(wl.isActive).toBe(false);
+      wl.handleVisibilityChange();
+      await Promise.resolve();
+      expect(requestSpy).toHaveBeenCalledTimes(2);
+
+      wl.dispose();
     } finally {
       vi.unstubAllGlobals();
     }
