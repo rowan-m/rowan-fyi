@@ -152,6 +152,7 @@ export function computeIdealCamera(
 }
 
 interface ActionShotSweep {
+  tier: "close" | "medium" | "wide";
   az0: number;
   az1: number;
   dist0: number;
@@ -162,21 +163,27 @@ interface ActionShotSweep {
   lookSide: number;
 }
 
-/** Six calm, sweeping cylindrical-orbit broadcast shots obeying the 180-degree rule (az in [32°, 192°]). */
+/** Six calm, sweeping cylindrical-orbit broadcast shots with varied zoom tiers (az in [32°, 192°]). */
 const ACTION_SHOTS: readonly ActionShotSweep[] = [
-  // 0: Gentle front-to-broadside jib glide
-  { az0: 54, az1: 88, dist0: 94, dist1: 86, h0: 48, h1: 44, lookAlong: 0, lookSide: 0 },
-  // 1: Calm helicopter glide into elevated rear-south chase
-  { az0: 126, az1: 154, dist0: 108, dist1: 92, h0: 70, h1: 50, lookAlong: 2, lookSide: 0 },
-  // 2: Smooth trackside drift rising subtly over the bend
-  { az0: 104, az1: 76, dist0: 80, dist1: 96, h0: 38, h1: 54, lookAlong: 2, lookSide: 0 },
-  // 3: Elevated rear-quarter arc from slight left-shoulder to south chase
-  { az0: 186, az1: 152, dist0: 94, dist1: 90, h0: 58, h1: 50, lookAlong: 2, lookSide: 1 },
-  // 4: Slow oncoming hero three-quarter tracking the pack
-  { az0: 38, az1: 66, dist0: 98, dist1: 88, h0: 52, h1: 44, lookAlong: -2, lookSide: 0 },
-  // 5: High panoramic sweeper showing seasonal terrain + upcoming towers
-  { az0: 124, az1: 92, dist0: 108, dist1: 100, h0: 68, h1: 62, lookAlong: 2, lookSide: 0 },
+  // 0: Medium-to-close hero jib glide (pushes in closer on individual cars)
+  { tier: "close", az0: 50, az1: 82, dist0: 84, dist1: 56, h0: 44, h1: 27, lookAlong: 0, lookSide: 0 },
+  // 1: Tight rear-quarter chase opening gently down the straight
+  { tier: "close", az0: 132, az1: 158, dist0: 58, dist1: 72, h0: 28, h1: 36, lookAlong: 2, lookSide: 0 },
+  // 2: Trackside zoom-out reveal showing approaching milestone towers
+  { tier: "medium", az0: 106, az1: 78, dist0: 58, dist1: 96, h0: 28, h1: 52, lookAlong: 2, lookSide: 0 },
+  // 3: High panoramic seasonal sweeper easing back toward the pack
+  { tier: "wide", az0: 128, az1: 96, dist0: 112, dist1: 92, h0: 64, h1: 50, lookAlong: 2, lookSide: 0 },
+  // 4: Oncoming three-quarter pulling back from tight to medium
+  { tier: "medium", az0: 42, az1: 70, dist0: 60, dist1: 84, h0: 29, h1: 44, lookAlong: -2, lookSide: 0 },
+  // 5: Elevated rear-shoulder push-in from wide into the shipping lanes
+  { tier: "wide", az0: 176, az1: 144, dist0: 104, dist1: 60, h0: 56, h1: 30, lookAlong: 2, lookSide: 1 },
 ];
+
+export function computeActionCamPortraitScale(aspect: number): { dist: number; height: number } {
+  // Portrait uses a wider 44° vertical FOV vs desktop 30°; keep distance compact so cars stay large & readable!
+  if (aspect < 0.85) return { dist: 0.92, height: 0.86 };
+  return { dist: 1.0, height: 1.0 };
+}
 
 interface ActionCamDirector {
   shotIdx: number;
@@ -225,7 +232,7 @@ function sampleActionShot(
 }
 
 function createActionDirector(opening = true): ActionCamDirector {
-  const openingPool = [0, 1, 2, 5];
+  const openingPool = [0, 2, 4, 5];
   const shotIdx = opening
     ? openingPool[Math.floor(Math.random() * openingPool.length)]
     : Math.floor(Math.random() * ACTION_SHOTS.length);
@@ -233,10 +240,10 @@ function createActionDirector(opening = true): ActionCamDirector {
   return {
     shotIdx,
     shotElapsed: 0,
-    shotDuration: 8.2 + Math.random() * 3.3,
+    shotDuration: 7.4 + Math.random() * 3.0,
     reverse: !opening && Math.random() < 0.45,
-    distScale: 0.96 + Math.random() * 0.1,
-    heightScale: 0.95 + Math.random() * 0.12,
+    distScale: 0.92 + Math.random() * 0.16,
+    heightScale: 0.91 + Math.random() * 0.16,
     azJitter: (Math.random() - 0.5) * 8,
     bobPhase: Math.random() * Math.PI * 2,
     curAz: shot.az0,
@@ -251,23 +258,30 @@ function createActionDirector(opening = true): ActionCamDirector {
 }
 
 function pickNextActionShot(director: ActionCamDirector): void {
+  const curTier = ACTION_SHOTS[director.shotIdx].tier;
+  const variedNearby: number[] = [];
   const nearby: number[] = [];
   const fallback: number[] = [];
   for (let i = 0; i < ACTION_SHOTS.length; i++) {
     if (i === director.shotIdx) continue;
-    if ((director.shotIdx === 1 && i === 3) || (director.shotIdx === 3 && i === 1)) continue;
+    if ((director.shotIdx === 1 && i === 5) || (director.shotIdx === 5 && i === 1)) continue;
     if ((director.shotIdx === 0 && i === 4) || (director.shotIdx === 4 && i === 0)) continue;
     fallback.push(i);
     const midAz = (ACTION_SHOTS[i].az0 + ACTION_SHOTS[i].az1) * 0.5;
-    if (Math.abs(midAz - director.curAz) <= 95) nearby.push(i);
+    if (Math.abs(midAz - director.curAz) <= 95) {
+      nearby.push(i);
+      if (ACTION_SHOTS[i].tier !== curTier) variedNearby.push(i);
+    }
   }
-  const pool = nearby.length > 0 ? nearby : fallback;
+  let pool = fallback;
+  if (variedNearby.length > 0) pool = variedNearby;
+  else if (nearby.length > 0) pool = nearby;
   director.shotIdx = pool[Math.floor(Math.random() * pool.length)];
   director.shotElapsed = 0;
-  director.shotDuration = 8.0 + Math.random() * 3.5;
+  director.shotDuration = 7.2 + Math.random() * 3.2;
   director.reverse = Math.random() < 0.45;
-  director.distScale = 0.95 + Math.random() * 0.12;
-  director.heightScale = 0.94 + Math.random() * 0.14;
+  director.distScale = 0.91 + Math.random() * 0.18;
+  director.heightScale = 0.9 + Math.random() * 0.18;
   director.azJitter = (Math.random() - 0.5) * 10;
   director.bobPhase = Math.random() * Math.PI * 2;
 }
@@ -1541,11 +1555,11 @@ export class VoxelTransitScene {
       d.smoothAnchorZ += (anchor.z - d.smoothAnchorZ) * anchorAlpha;
     }
 
-    const portraitScale = this.camera.aspect < 0.85 ? 1.44 : 1.0;
+    const scale = computeActionCamPortraitScale(this.camera.aspect);
     const rad = THREE.MathUtils.degToRad(d.curAz);
-    const alongOff = Math.cos(rad) * d.curDist * portraitScale;
-    const sideOff = Math.sin(rad) * d.curDist * portraitScale;
-    const height = d.curHeight * portraitScale;
+    const alongOff = Math.cos(rad) * d.curDist * scale.dist;
+    const sideOff = Math.sin(rad) * d.curDist * scale.dist;
+    const height = d.curHeight * scale.height;
 
     this.targetCamPos.set(
       d.smoothAnchorX + fr.tx * alongOff + fr.nx * sideOff,

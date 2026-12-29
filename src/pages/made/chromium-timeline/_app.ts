@@ -19,7 +19,7 @@ import {
   writeUrlState,
 } from "./_data";
 import { DinoBarGame } from "./_dino-game";
-import { createTransitShell, hasSeenAboutModal, mountQuantifiedLoader, type TransitShellHandle } from "./_panels";
+import { createTransitShell, mountQuantifiedLoader, type TransitShellHandle } from "./_panels";
 import { RetroSfx } from "./_snes-assets";
 import {
   STORY_LENSES,
@@ -367,7 +367,7 @@ function cancelRaceTransitions(s: CoordinatorState): void {
   syncWakeLock(s);
 }
 
-function beginRaceStartSequence(s: CoordinatorState): void {
+function beginRaceStartSequence(s: CoordinatorState, fromUserGesture = true): void {
   if (s.game.active) exitDinoMiniGame(s);
   cancelRaceTransitions(s);
   s.awaitingFirstStart = false;
@@ -397,11 +397,19 @@ function beginRaceStartSequence(s: CoordinatorState): void {
   s.startLightsTimer = 0;
   s.startLightsStage = 1;
   s.shell.setStartLights("red1");
-  s.sfx.play("light");
-  s.sfx.play("rev");
+  s.sfx.play("light", fromUserGesture);
+  s.sfx.play("rev", fromUserGesture);
   updateHudIfDayChanged(s, true);
   syncWakeLock(s);
   s.wakeLoop();
+}
+
+function focusGameCanvas(s: CoordinatorState): void {
+  try {
+    s.scene.domElement.focus({ preventScroll: true });
+  } catch {
+    // Ignore focus errors in restricted contexts
+  }
 }
 
 function startDinoMiniGame(s: CoordinatorState, fromUserGesture = true): void {
@@ -422,6 +430,8 @@ function startDinoMiniGame(s: CoordinatorState, fromUserGesture = true): void {
   s.scene.setDinoGameMode(true);
   if (fromUserGesture) s.sfx.play("start", true);
   s.shell.updateDinoGameHud(s.game.snapshot(null), false);
+  // Move focus onto the canvas after closing any modal so Space jumps immediately instead of activating a HUD button
+  focusGameCanvas(s);
   s.scene.updatePlayhead(s.playheadDay, s.elapsedSec, true, {
     y: 0,
     ducking: false,
@@ -468,6 +478,9 @@ function bindPointerInteractions(s: CoordinatorState, signal: AbortSignal): void
       downX = ev.clientX;
       downY = ev.clientY;
       moved = false;
+      if (!s.shell.isAnyModalOpen() && !s.shell.isExploreOpen()) {
+        focusGameCanvas(s);
+      }
       if (s.game.active && !s.game.gameOver) {
         s.game.requestJump();
       }
@@ -579,13 +592,29 @@ function isInteractiveFocusTarget(target: Element | null): boolean {
   );
 }
 
+function isDinoKeyBlockedTarget(target: Element | null): boolean {
+  if (!target) return false;
+  if (target.closest("input, select, textarea, .ct-drawer, .ct-explore-popover, dialog")) return true;
+  const ctrl = target.closest('button, a[href], summary, [role="button"]');
+  if (!ctrl) return false;
+  try {
+    return ctrl.matches(":focus-visible");
+  } catch {
+    return false;
+  }
+}
+
+function isJumpKey(ev: KeyboardEvent): boolean {
+  return ev.code === "Space" || ev.key === " " || ev.code === "ArrowUp" || ev.code === "KeyW";
+}
+
 function handleGameKeyDown(s: CoordinatorState, ev: KeyboardEvent): boolean {
   if (!s.game.active) return false;
   const activeEl = document.activeElement;
   if (s.game.gameOver) {
     // Allow Space/Enter on focused modal buttons (WCAG 2.1.1), while blocking stray jump keys on the dialog heading
     const onControl = Boolean(activeEl?.closest("button, a[href], input, select, textarea"));
-    if (!onControl && (ev.code === "Space" || ev.code === "ArrowUp" || ev.code === "KeyW")) {
+    if (!onControl && isJumpKey(ev)) {
       ev.preventDefault();
       return true;
     }
@@ -597,10 +626,10 @@ function handleGameKeyDown(s: CoordinatorState, ev: KeyboardEvent): boolean {
     }
     return false;
   }
-  if (s.shell.isAnyModalOpen() || s.shell.isExploreOpen() || isInteractiveFocusTarget(activeEl)) {
+  if (s.shell.isAnyModalOpen() || s.shell.isExploreOpen() || isDinoKeyBlockedTarget(activeEl)) {
     return false;
   }
-  if (ev.code === "Space" || ev.code === "ArrowUp" || ev.code === "KeyW") {
+  if (isJumpKey(ev)) {
     ev.preventDefault();
     if (!ev.repeat) {
       s.sfx.unlock();
@@ -747,7 +776,7 @@ function bindPlaybackAndKeyboard(s: CoordinatorState, signal: AbortSignal): void
     (ev) => {
       if (ev.code === "ArrowDown" || ev.code === "KeyS") {
         s.game.setDucking(false);
-      } else if (s.game.active && (ev.code === "Space" || ev.code === "ArrowUp" || ev.code === "KeyW")) {
+      } else if (s.game.active && isJumpKey(ev)) {
         s.game.releaseJump();
       }
     },
@@ -993,7 +1022,8 @@ export function initChromiumTransit(): void {
       }
 
       const preFeature = initial.featureId ? (layout.packedByFid.get(initial.featureId)?.feature ?? null) : null;
-      const shouldShowAbout = !hasSeenAboutModal() && !initial.at && !preFeature && !initial.dinoGame;
+      // Always show the intro modal on normal load/reload so the user gesture unlocks WebAudio cleanly!
+      const shouldShowAbout = !initial.at && !preFeature && !initial.dinoGame;
       const shouldRunRaceIntro =
         !prefersReducedMotion && initial.view !== "flat" && !initial.at && !preFeature && !initial.dinoGame;
       const defaultActionCam =
@@ -1259,9 +1289,10 @@ export function initChromiumTransit(): void {
       });
 
       shell.setActiveGear(state.gearIdx);
+      scene.updatePlayhead(state.playheadDay, 0, state.playing);
       if (state.actionCam) {
         shell.setActionCamActive(true);
-        // Snap Action Cam immediately before Frame 1 to eliminate wide-to-closeup swoop flash!
+        // Snap Action Cam immediately after syncing playhead so Frame 1 centers on the active peloton!
         scene.setActionCam(
           true,
           () => {
@@ -1271,8 +1302,6 @@ export function initChromiumTransit(): void {
           true,
         );
       }
-
-      scene.updatePlayhead(state.playheadDay, 0, state.playing);
       shell.setFeaturesForSearch(slice.features);
       shell.setStationsForExplore(layout.stations);
       shell.setSeismograph(layout.activityBins, computeExpressFrac(layout, expressStartDay), state.isNight);
@@ -1398,6 +1427,7 @@ export function initChromiumTransit(): void {
             stopLoop();
             state.sfx.suspend();
           } else {
+            state.sfx.resumeIfUnlocked();
             startLoop();
           }
         },

@@ -211,7 +211,7 @@ function parseClampedDateParam(raw: string | null, fallback: string): { iso: str
   return { iso: fallback, ms: parseMs(fallback) };
 }
 
-export function readUrlState(defaultStart = "2026-01-01", defaultEnd = "2026-12-28"): UrlState {
+export function readUrlState(defaultStart = "2026-01-01", defaultEnd = "2026-12-29"): UrlState {
   const params = new URLSearchParams(window.location.search);
   let s = parseClampedDateParam(params.get("start"), defaultStart);
   let e = parseClampedDateParam(params.get("end"), defaultEnd);

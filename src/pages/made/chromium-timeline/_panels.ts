@@ -30,7 +30,6 @@ const CLS_BTN_XS = "ct-btn ct-btn-xs";
 const CLS_MONO_MUTED = "ct-mono-muted";
 const CLS_KBD_GROUP = "ct-kbd-group";
 const SVG_NS = "http://www.w3.org/2000/svg";
-const ABOUT_SEEN_KEY = "chromium-timeline-about-seen";
 const SOURCE_CODE_URL = "https://github.com/rowan-m/rowan-fyi/tree/main/src/pages/made/chromium-timeline";
 const DIAL_ARC_LEN = Math.PI * 24;
 const GEAR_KNOB_X: readonly number[] = [16, 42, 68];
@@ -309,22 +308,6 @@ function createGearShiftWidget(onGearChange: (gearIdx: number) => void): {
 
 /* ==================== NATIVE <dialog> ABOUT MODAL ==================== */
 
-function markAboutSeen(): void {
-  try {
-    window.localStorage.setItem(ABOUT_SEEN_KEY, "1");
-  } catch {
-    // Ignore storage unavailability
-  }
-}
-
-export function hasSeenAboutModal(): boolean {
-  try {
-    return window.localStorage.getItem(ABOUT_SEEN_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
 function kbd(label: string): HTMLElement {
   return el("kbd", {}, [label]);
 }
@@ -430,7 +413,6 @@ function createAboutDialog(
   );
 
   const dismiss = () => {
-    markAboutSeen();
     if (dialog.open) dialog.close();
   };
   wireDialogBackdropFallback(dialog, dismiss);
@@ -444,7 +426,6 @@ function createAboutDialog(
     void triggerShareLink(shareBtn, announce, { url: getShareUrl() });
   });
   dialog.addEventListener("close", () => {
-    markAboutSeen();
     onModalOpenChange(false);
     if (firstLaunchPending) {
       firstLaunchPending = false;

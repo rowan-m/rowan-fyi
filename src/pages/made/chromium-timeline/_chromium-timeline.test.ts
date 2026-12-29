@@ -43,7 +43,7 @@ import {
   getSeasonAtMs,
 } from "./_transit-layout";
 import type { CompactCorePayload, CompactEventsPayload } from "./_types";
-import { computeIdealCamera } from "./_voxel-scene";
+import { computeActionCamPortraitScale, computeIdealCamera } from "./_voxel-scene";
 import { ALL, GET, buildFeatureDetailPayload, sanitizeExternalUrl, validateFeatureId } from "./feature.json";
 
 function makeCompactFixture(): { core: CompactCorePayload; events: CompactEventsPayload } {
@@ -466,7 +466,7 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
       });
       const fallback = readUrlState();
       expect(fallback.start).toBe("2026-01-01");
-      expect(fallback.end).toBe("2026-12-28");
+      expect(fallback.end).toBe("2026-12-29");
       expect(fallback.featureId).toBeNull();
     } finally {
       vi.unstubAllGlobals();
@@ -577,6 +577,7 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     const slice = sliceDataset(data, parseMs(data.defaultRange.start), parseMs(data.defaultRange.end), "all");
     const layout = buildTransitWorldLayout(slice);
 
+    expect(data.defaultRange.end).toBe("2026-12-29");
     expect(layout.stations).toHaveLength(16);
     const totalShipped = layout.stations.reduce((acc, st) => acc + st.shippedFeatures.length, 0);
     expect(totalShipped).toBe(284);
@@ -634,6 +635,12 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
       expect(flatCam.pos[2]).toBeGreaterThan(flatCam.target[2]);
       expect(flatCam.pos[0]).toBe(flatCam.target[0]);
     }
+
+    // Mobile portrait Action Cam uses tighter distance/height scaling so cars stay large under 44° portrait FOV
+    const mobileScale = computeActionCamPortraitScale(0.46);
+    const desktopScale = computeActionCamPortraitScale(1.6);
+    expect(mobileScale.dist).toBeLessThan(desktopScale.dist);
+    expect(mobileScale.height).toBeLessThan(desktopScale.height);
 
     // Clean share URLs omit view/theme/cat clutter and only keep dates when non-default
     expect(

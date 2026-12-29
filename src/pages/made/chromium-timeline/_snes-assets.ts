@@ -1302,6 +1302,13 @@ export class RetroSfx {
     }
   }
 
+  resumeIfUnlocked(): void {
+    if (!this.unlocked || this.muted || !this.ctx) return;
+    if ((this.ctx.state as string) !== "running") {
+      void this.ctx.resume().catch(() => {});
+    }
+  }
+
   close(): void {
     this.disposeEngine();
     if (this.ctx) {

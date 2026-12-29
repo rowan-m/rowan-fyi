@@ -346,6 +346,21 @@ function northRidgeZAt(wx: number): number {
   return -53.5 + Math.sin(wx * 0.045) * 4.2 + Math.cos(wx * 0.095 + 1.1) * 2.0;
 }
 
+function mesaTopZAt(wx: number): number {
+  if (wx <= 6 || wx >= 58) return 999;
+  const endTaper = Math.min(1, Math.min(wx - 6, 58 - wx) / 7);
+  return 59.5 - endTaper * 2.2 + Math.sin(wx * 0.11) * 1.4;
+}
+
+function isOnCliffFace(wx: number, wz: number, canyonX: number): boolean {
+  const dzN = wz - northRidgeZAt(wx);
+  if (dzN >= -2.4 && dzN <= 7.2) return true;
+  const dzS = wz - mesaTopZAt(wx);
+  if (dzS >= -2.4 && dzS <= 7.2) return true;
+  if (Math.abs(wz - 14) >= 19 && wx - canyonX >= -2.6 && wx - canyonX <= 4.0) return true;
+  return false;
+}
+
 function riverCenterXAt(wz: number): number {
   const dz = wz - RIVER_CROSS_FRAME.z;
   let offsetX: number;
@@ -437,12 +452,7 @@ function buildRowColLuts(texW: number, texH: number, layout: TransitWorldLayout)
     const wx = MODE7_ORIGIN_X - MODE7_PLANE_W * 0.5 + ((px + 0.5) / texW) * MODE7_PLANE_W;
     wxByPx[px] = wx;
     northRidgeByPx[px] = northRidgeZAt(wx);
-    if (wx > 6 && wx < 58) {
-      const endTaper = Math.min(1, Math.min(wx - 6, 58 - wx) / 7);
-      mesaTopByPx[px] = 59.5 - endTaper * 2.2 + Math.sin(wx * 0.11) * 1.4;
-    } else {
-      mesaTopByPx[px] = 999;
-    }
+    mesaTopByPx[px] = mesaTopZAt(wx);
   }
 
   for (let py = 0; py < texH; py++) {
@@ -1042,15 +1052,15 @@ export function buildOverworldProps(layout: TransitWorldLayout): OverworldPropSp
     [-28, 52],
     [-22, 55],
     [-13, 56],
-    [16, -35],
-    [24, -41],
-    [35, -45],
-    [12, 61],
-    [21, 64],
-    [34, 62],
-    [46, 59],
-    [20, 53],
-    [42, 53],
+    [11, -34],
+    [20, -37],
+    [29, -35],
+    [12, 46],
+    [16, 51],
+    [22, 49],
+    [28, 51],
+    [39, 49],
+    [50, 48],
     [54, -44],
     [60, -48],
     [68, -45],
@@ -1080,6 +1090,7 @@ export function buildOverworldProps(layout: TransitWorldLayout): OverworldPropSp
 
     const snowX = -78 - wz * 0.16 + Math.sin(wz * 0.085) * 5.2 + Math.cos(wz * 0.17) * 2.0;
     const canyonX = 50 + wz * 0.26 + Math.sin(wz * 0.075 + 0.8) * 6.0 + Math.cos(wz * 0.15) * 2.2;
+    if (isOnCliffFace(wx, wz, canyonX)) continue;
     const citadelX = 96 - wz * 0.18 + Math.sin(wz * 0.09 - 0.5) * 4.5;
     let zoneIdx = 4;
     if (wx < snowX) zoneIdx = 0;
