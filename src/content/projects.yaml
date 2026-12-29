@@ -48,12 +48,16 @@
   image: ../pages/made/bouncy-dvd-logo/preview.png
 
 - slug: chromium-timeline
-  title: Chromium Transit (Timeline Prototype)
+  title: Chromium 2026
   description: >-
-    Interactive subway-map visualisation of Chromium feature development across
-    2026 in Chrome offline Dino aesthetics.
-  pubDate: 2026-12-28
-  listed: false
+    Watch a year of Chromium's open development process race across a 16-bit
+    circuit, from early prototype to shipping milestone.
+  pubDate: 2026-12-29
+  image: ../pages/made/chromium-timeline/preview.jpg
+  imageAlt: >-
+    16-bit Mode 7 circuit map of Chromium 2026 showing pixel vehicles racing
+    along multi-stage lanes past stacked Chrome release towers, seasonal
+    terrain, and the Chrome Dino
 
 - slug: color-date-picker
   title: Color date picker

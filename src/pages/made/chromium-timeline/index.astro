@@ -2,24 +2,34 @@
 export const prerender = true;
 
 import MetaOnlyLayout from "@/layouts/MetaOnlyLayout.astro";
+import previewImg from "./preview.jpg";
 import "./_style.css";
+
+const socialImageAlt =
+  "16-bit Mode 7 circuit map of Chromium 2026 showing pixel vehicles racing along multi-stage lanes past stacked Chrome release towers, seasonal terrain, and the Chrome Dino";
 ---
 
 <MetaOnlyLayout
-  title="Chromium 2026 — The Year the Web Sped Up"
-  description="Watch Chrome and Blink web platform features ship across 16 releases in 2026 — through 4 seasons, the M153 2-week release shift, and a playable Chrome Dino arcade jumper."
-  pubDate="2026-12-28"
+  title="Chromium 2026"
+  socialTitle="Chromium 2026 — A Year of Open Development"
+  description="Watch a year of Chromium's open development process race across a 16-bit circuit, from early prototype to shipping milestone."
+  pubDate="2026-12-29"
+  image={previewImg}
+  imageAlt={socialImageAlt}
   viewportFit="cover"
 >
   <meta slot="head" name="color-scheme" content="light" />
+  <meta slot="head" name="theme-color" content="#2a66ad" />
   <link slot="head" rel="icon" type="image/svg+xml" href="/data/chromium-timeline/favicon.svg" />
+  <link slot="head" rel="icon" type="image/png" sizes="32x32" href="/data/chromium-timeline/favicon-32.png" />
+  <link slot="head" rel="apple-touch-icon" sizes="180x180" href="/data/chromium-timeline/apple-touch-icon.png" />
   <link slot="head" rel="preload" href="/sharetech.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
   <link slot="head" rel="preload" href="/data/chromium-timeline/core.json" as="fetch" crossorigin="anonymous" />
   <link slot="head" rel="preload" href="/data/chromium-timeline/events.json" as="fetch" crossorigin="anonymous" />
   <link slot="head" rel="preload" href="/data/chromium-timeline/dino-trex.png" as="image" />
 
   <main class="ct-stage">
-    <h1 class="ct-sr-only">Chromium 2026 — The Year the Web Sped Up</h1>
+    <h1 class="ct-sr-only">Chromium 2026</h1>
     <div id="voxel-mount"></div>
   </main>
 
