@@ -521,15 +521,15 @@ function stepStartLights(state: CoordinatorState, dt: number): void {
   if (state.startLightsTimer === null) return;
   state.startLightsTimer += dt;
   const t = state.startLightsTimer;
-  if (t >= 0.45 && state.startLightsStage < 2) {
+  if (t >= 0.9 && state.startLightsStage < 2) {
     state.startLightsStage = 2;
     state.shell.setStartLights("red2");
     state.sfx.play("light");
-  } else if (t >= 0.9 && state.startLightsStage < 3) {
+  } else if (t >= 1.8 && state.startLightsStage < 3) {
     state.startLightsStage = 3;
     state.shell.setStartLights("red3");
     state.sfx.play("light");
-  } else if (t >= 1.35 && state.startLightsStage < 4) {
+  } else if (t >= 2.7 && state.startLightsStage < 4) {
     state.startLightsStage = 4;
     state.shell.setStartLights("go");
     state.sfx.play("go");
@@ -547,7 +547,7 @@ function stepStartLights(state: CoordinatorState, dt: number): void {
       false,
     );
     updateHudIfDayChanged(state, true);
-  } else if (t >= 1.95) {
+  } else if (t >= 3.6) {
     state.startLightsTimer = null;
     state.startLightsStage = 0;
     state.shell.setStartLights("off");

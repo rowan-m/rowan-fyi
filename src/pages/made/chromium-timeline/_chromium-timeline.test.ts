@@ -13,6 +13,7 @@ import {
   writeUrlState,
 } from "./_data";
 import { DinoBarGame, computeLapSpeedMult } from "./_dino-game";
+import { buildCleanShareUrl, triggerShareLink } from "./_panels";
 import { STORY_LENSES, matchCategoryOrLens, resolveActiveBroadcast } from "./_stories";
 import {
   BRICK_LAYER_STEP,
@@ -31,6 +32,7 @@ import {
   getSeasonAtMs,
 } from "./_transit-layout";
 import type { CompactCorePayload, CompactEventsPayload } from "./_types";
+import { computeIdealCamera } from "./_voxel-scene";
 import { GET, buildFeatureDetailPayload, sanitizeExternalUrl, validateFeatureId } from "./feature.json";
 
 function makeCompactFixture(): { core: CompactCorePayload; events: CompactEventsPayload } {
@@ -512,5 +514,80 @@ describe("chromium-timeline 2026 SNES overworld & editorial model", () => {
     expect(badIdRes.status).toBe(400);
     expect(badIdRes.headers.get("x-content-type-options")).toBe("nosniff");
     expect(badIdRes.headers.get("content-security-policy")).toBe("default-src 'none'; frame-ancestors 'none'");
+  });
+
+  it("keeps 2D camera North-up on mobile portrait and builds clean share URLs with full share text", async () => {
+    // Both portrait (mobile) and landscape 2D views must keep pos.z > target.z so the track is never upside down!
+    for (const aspect of [0.46, 0.72, 1.6]) {
+      const flatCam = computeIdealCamera(true, aspect, false);
+      expect(flatCam.pos[2]).toBeGreaterThan(flatCam.target[2]);
+      expect(flatCam.pos[0]).toBe(flatCam.target[0]);
+    }
+
+    // Clean share URLs omit view/theme/cat clutter and only keep dates when non-default
+    expect(
+      buildCleanShareUrl(
+        "https://rowan.fyi",
+        "/made/chromium-timeline/",
+        "2026-01-01",
+        "2026-12-28",
+        "2026-01-01",
+        "2026-12-28",
+      ),
+    ).toBe("https://rowan.fyi/made/chromium-timeline/");
+    expect(
+      buildCleanShareUrl(
+        "https://rowan.fyi",
+        "/made/chromium-timeline/",
+        "2026-03-01",
+        "2026-09-01",
+        "2026-01-01",
+        "2026-12-28",
+      ),
+    ).toBe("https://rowan.fyi/made/chromium-timeline/?start=2026-03-01&end=2026-09-01");
+    expect(
+      buildCleanShareUrl(
+        "https://rowan.fyi",
+        "/made/chromium-timeline/",
+        "2026-01-01",
+        "2026-12-28",
+        "2026-01-01",
+        "2026-12-28",
+        101,
+      ),
+    ).toBe("https://rowan.fyi/made/chromium-timeline/?feature=101");
+
+    // Share passes full text + clean URL to navigator.share, and falls back to copying both text + URL
+    const shareSpy = vi.fn().mockResolvedValue(undefined);
+    const writeTextSpy = vi.fn().mockResolvedValue(undefined);
+    const fakeBtn = { textContent: "Share" } as unknown as HTMLButtonElement;
+    vi.stubGlobal("window", {
+      location: {
+        origin: "https://rowan.fyi",
+        pathname: "/made/chromium-timeline/",
+        href: "https://rowan.fyi/made/chromium-timeline/?view=flat&theme=night",
+      },
+    });
+    try {
+      vi.stubGlobal("navigator", { share: shareSpy, canShare: () => true, clipboard: { writeText: writeTextSpy } });
+      await triggerShareLink(fakeBtn);
+      expect(shareSpy).toHaveBeenCalledTimes(1);
+      const sharedArg = shareSpy.mock.calls[0][0] as { title: string; text: string; url?: string };
+      expect(sharedArg.url).toBeUndefined();
+      expect(sharedArg.text).toContain("open");
+      expect(sharedArg.text).toContain("https://rowan.fyi/made/chromium-timeline/");
+      expect(sharedArg.text).not.toContain("view=flat");
+
+      // Without navigator.share, clipboard fallback copies BOTH share text and clean URL
+      vi.stubGlobal("navigator", { clipboard: { writeText: writeTextSpy } });
+      await triggerShareLink(fakeBtn);
+      expect(writeTextSpy).toHaveBeenCalledTimes(1);
+      const copied = writeTextSpy.mock.calls[0][0] as string;
+      expect(copied).toContain("open");
+      expect(copied).toContain("https://rowan.fyi/made/chromium-timeline/");
+      expect(copied).not.toContain("view=flat");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

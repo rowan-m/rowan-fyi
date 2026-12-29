@@ -134,7 +134,7 @@ function computeCameraFov(aspect: number): number {
   return aspect < 0.85 ? 44 : 30;
 }
 
-function computeIdealCamera(
+export function computeIdealCamera(
   flat: boolean,
   aspect: number,
   drawerOpen = false,
@@ -146,8 +146,81 @@ function computeIdealCamera(
   const dist = Math.max((isPortrait ? 130 : 132) / tanHalfX, (flat ? 66 : 58) / tanHalfY, isPortrait ? 320 : 264);
   const targetX = drawerOpen && !isPortrait ? 22 : -3;
   const target: [number, number, number] = [targetX, 0, isPortrait ? 6 : 2];
-  if (flat) return { pos: [targetX, dist * 1.02, 2.5], target };
+  // Always keep pos.z south of target.z (+6.0) so top-down 2D stays North-up on both portrait & landscape!
+  if (flat) return { pos: [targetX, dist * 1.02, target[2] + 6.0], target };
   return { pos: [targetX, dist * (isPortrait ? 0.68 : 0.56), target[2] + dist * (isPortrait ? 0.72 : 0.8)], target };
+}
+
+interface ActionShotArchetype {
+  along: number;
+  side: number;
+  height: number;
+  lookAlong: number;
+  lookSide: number;
+  driftSide: number;
+  driftAlong: number;
+}
+
+/** Six race-readable broadcast shots obeying the 180-degree rule so cars stay centered and left-to-right. */
+const ACTION_SHOTS: readonly ActionShotArchetype[] = [
+  // 0: Elevated rear chase (outer-south quarter) — keeps trailing peloton well inside frame
+  { along: -88, side: 26, height: 54, lookAlong: 2, lookSide: 0, driftSide: 8, driftAlong: 4 },
+  // 1: Side broadcast crane — broad view of all 6 lanes + lane changes
+  { along: -18, side: 90, height: 52, lookAlong: 0, lookSide: 0, driftSide: 6, driftAlong: 10 },
+  // 2: Front three-quarter oncoming — pack racing into frame toward the camera
+  { along: 74, side: 56, height: 48, lookAlong: -3, lookSide: 0, driftSide: 7, driftAlong: 5 },
+  // 3: High helicopter sweeper — elevated macro view of terrain + peloton
+  { along: -46, side: 72, height: 70, lookAlong: 2, lookSide: 0, driftSide: 9, driftAlong: 6 },
+  // 4: Elevated over-the-left-shoulder chase — subtle north angle looking down the lanes
+  { along: -84, side: -16, height: 58, lookAlong: 2, lookSide: 2, driftSide: 6, driftAlong: 4 },
+  // 5: Low tracking sweep — closer broadcast drama while framing all lanes
+  { along: -36, side: 80, height: 42, lookAlong: 3, lookSide: 0, driftSide: 7, driftAlong: 8 },
+];
+
+interface ActionCamDirector {
+  shotIdx: number;
+  shotElapsed: number;
+  shotDuration: number;
+  distScale: number;
+  heightScale: number;
+  driftPhase: number;
+  driftSign: number;
+  driftSpeed: number;
+}
+
+function createActionDirector(opening = true): ActionCamDirector {
+  const openingPool = [0, 1, 3];
+  const shotIdx = opening
+    ? openingPool[Math.floor(Math.random() * openingPool.length)]
+    : Math.floor(Math.random() * ACTION_SHOTS.length);
+  return {
+    shotIdx,
+    shotElapsed: 0,
+    shotDuration: 5.8 + Math.random() * 3.2,
+    distScale: 0.94 + Math.random() * 0.16,
+    heightScale: 0.93 + Math.random() * 0.15,
+    driftPhase: Math.random() * Math.PI * 2,
+    driftSign: Math.random() < 0.5 ? -1 : 1,
+    driftSpeed: 0.34 + Math.random() * 0.22,
+  };
+}
+
+function pickNextActionShot(director: ActionCamDirector): void {
+  const candidates: number[] = [];
+  for (let i = 0; i < ACTION_SHOTS.length; i++) {
+    if (i === director.shotIdx) continue;
+    // Avoid jarring back-to-back jump between north-shoulder (4) and oncoming front-quarter (2)
+    if ((director.shotIdx === 4 && i === 2) || (director.shotIdx === 2 && i === 4)) continue;
+    candidates.push(i);
+  }
+  director.shotIdx = candidates[Math.floor(Math.random() * candidates.length)];
+  director.shotElapsed = 0;
+  director.shotDuration = 5.5 + Math.random() * 3.5;
+  director.distScale = 0.93 + Math.random() * 0.18;
+  director.heightScale = 0.92 + Math.random() * 0.16;
+  director.driftPhase = Math.random() * Math.PI * 2;
+  director.driftSign = Math.random() < 0.5 ? -1 : 1;
+  director.driftSpeed = 0.32 + Math.random() * 0.24;
 }
 
 function drawPlateRect(
@@ -414,6 +487,7 @@ export class VoxelTransitScene {
   private reducedMotion = false;
   private flatMode = false;
   private actionCamActive = false;
+  private actionDirector: ActionCamDirector = createActionDirector(true);
   private onActionCamAutoExit: (() => void) | null = null;
   private onContextLostChange: ((lost: boolean) => void) | null = null;
   private dinoGameActive = false;
@@ -1248,6 +1322,7 @@ export class VoxelTransitScene {
     if (active) {
       this.flatMode = false;
       this.horizonGroup.visible = true;
+      this.actionDirector = createActionDirector(true);
       if (snapInstant && this.layout) {
         this.updateActionCamTarget(0, this.playheadDay);
         this.camera.position.copy(this.targetCamPos);
@@ -1311,6 +1386,10 @@ export class VoxelTransitScene {
     if (this.spotlightRibbon) this.spotlightRibbon.uniforms.uTime.value = elapsedSec;
     this.updateSpotlightCursor(elapsedSec);
     if (this.actionCamActive && !this.dinoGameActive) {
+      this.actionDirector.shotElapsed += dt;
+      if (this.actionDirector.shotElapsed >= this.actionDirector.shotDuration) {
+        pickNextActionShot(this.actionDirector);
+      }
       this.updateActionCamTarget(elapsedSec, this.playheadDay);
     }
     if (this.cloudRingMesh) {
@@ -1323,58 +1402,85 @@ export class VoxelTransitScene {
     this.dirty = true;
   }
 
-  private updateActionCamTarget(elapsedSec: number, playheadDay: number): void {
-    if (!this.layout) return;
-    const clampedDay = Math.max(this.layout.startDay, Math.min(this.layout.endDay, playheadDay));
-    const fr = courseFrame(dayToU(clampedDay, this.layout.startDay, this.layout.endDay));
+  private resolveActionAnchor(playheadDay: number): {
+    x: number;
+    y: number;
+    z: number;
+    frame: ReturnType<typeof courseFrame>;
+  } {
+    const layout = this.layout!;
+    // Active peloton trails playheadDay by 0..24d; center the baseline ~9d behind the leading edge.
+    const packCenterDay = Math.max(layout.startDay, Math.min(layout.endDay, playheadDay - 9.0));
+    const fr = courseFrame(dayToU(packCenterDay, layout.startDay, layout.endDay));
 
-    let anchorX = fr.x;
-    let anchorY = 1.6;
-    let anchorZ = fr.z;
     if (this.spotlightFeatureId !== null && this.featurePool) {
-      const packed = this.layout.packedByFid.get(this.spotlightFeatureId);
+      const packed = layout.packedByFid.get(this.spotlightFeatureId);
       if (packed) {
         const o = packed.index * FEATURE_DYN_STRIDE;
         if (this.featurePool.data[o + 3] > 0.001) {
-          anchorX = this.featurePool.data[o];
-          anchorY = Math.max(1.2, this.featurePool.data[o + 1]);
-          anchorZ = this.featurePool.data[o + 2];
+          return {
+            x: this.featurePool.data[o],
+            y: Math.max(1.2, this.featurePool.data[o + 1]),
+            z: this.featurePool.data[o + 2],
+            frame: fr,
+          };
         }
       }
     }
 
-    const portraitScale = this.camera.aspect < 0.85 ? 1.42 : 1.0;
-    const shotIdx = Math.floor(elapsedSec / 8.5) % 4;
-    const sway = Math.sin(elapsedSec * 0.45) * 6.0;
-    if (shotIdx === 0) {
-      this.targetCamPos.set(
-        anchorX - fr.tx * 76 * portraitScale + fr.nx * (18 + sway * 0.5) * portraitScale,
-        44 * portraitScale,
-        anchorZ - fr.tz * 76 * portraitScale + fr.nz * (18 + sway * 0.5) * portraitScale,
-      );
-      this.targetLookAt.set(anchorX + fr.tx * 22, anchorY + 1.4, anchorZ + fr.tz * 22);
-    } else if (shotIdx === 1) {
-      this.targetCamPos.set(
-        anchorX - fr.tx * 18 * portraitScale + fr.nx * 92 * portraitScale + sway,
-        52 * portraitScale,
-        anchorZ - fr.tz * 18 * portraitScale + fr.nz * 92 * portraitScale,
-      );
-      this.targetLookAt.set(anchorX + fr.tx * 8, anchorY + 1.8, anchorZ + fr.tz * 8);
-    } else if (shotIdx === 2) {
-      this.targetCamPos.set(
-        anchorX + fr.tx * 78 * portraitScale + fr.nx * (42 + sway * 0.5) * portraitScale,
-        46 * portraitScale,
-        anchorZ + fr.tz * 78 * portraitScale + fr.nz * (42 + sway * 0.5) * portraitScale,
-      );
-      this.targetLookAt.set(anchorX - fr.tx * 8, anchorY + 1.6, anchorZ - fr.tz * 8);
-    } else {
-      this.targetCamPos.set(
-        anchorX - fr.tx * 46 * portraitScale + fr.nx * 76 * portraitScale,
-        64 * portraitScale,
-        anchorZ - fr.tz * 46 * portraitScale + fr.nz * 76 * portraitScale,
-      );
-      this.targetLookAt.set(anchorX + fr.tx * 12, anchorY + 1.0, anchorZ + fr.tz * 12);
+    // Blend live moving-car centroid (65%) with track pack center (35%) so cars stay dead-center without milestone jerks!
+    if (this.featurePool) {
+      const buf = this.featurePool.data;
+      const count = layout.packed.length;
+      let sumX = 0;
+      let sumZ = 0;
+      let moving = 0;
+      for (let i = 0; i < count; i++) {
+        const o = i * FEATURE_DYN_STRIDE;
+        if (buf[o + 3] > 0.001 && buf[o + 9] < 0.5) {
+          sumX += buf[o];
+          sumZ += buf[o + 2];
+          moving++;
+        }
+      }
+      if (moving > 0) {
+        const inv = 1 / moving;
+        return {
+          x: sumX * inv * 0.65 + fr.x * 0.35,
+          y: 1.5,
+          z: sumZ * inv * 0.65 + fr.z * 0.35,
+          frame: fr,
+        };
+      }
     }
+
+    return { x: fr.x, y: 1.5, z: fr.z, frame: fr };
+  }
+
+  private updateActionCamTarget(elapsedSec: number, playheadDay: number): void {
+    if (!this.layout) return;
+    const anchor = this.resolveActionAnchor(playheadDay);
+    const fr = anchor.frame;
+    const d = this.actionDirector;
+    const shot = ACTION_SHOTS[d.shotIdx];
+    const portraitScale = this.camera.aspect < 0.85 ? 1.48 : 1.0;
+
+    const waveA = Math.sin(elapsedSec * d.driftSpeed + d.driftPhase) * d.driftSign;
+    const waveB = Math.cos(elapsedSec * (d.driftSpeed * 0.63) + d.driftPhase * 1.4) * d.driftSign;
+    const alongOff = (shot.along * d.distScale + waveB * shot.driftAlong) * portraitScale;
+    const sideOff = (shot.side * d.distScale + waveA * shot.driftSide) * portraitScale;
+    const height = (shot.height * d.heightScale + waveB * 3.0) * portraitScale;
+
+    this.targetCamPos.set(
+      anchor.x + fr.tx * alongOff + fr.nx * sideOff,
+      height,
+      anchor.z + fr.tz * alongOff + fr.nz * sideOff,
+    );
+    this.targetLookAt.set(
+      anchor.x + fr.tx * shot.lookAlong + fr.nx * shot.lookSide,
+      anchor.y + 1.1,
+      anchor.z + fr.tz * shot.lookAlong + fr.nz * shot.lookSide,
+    );
     this.camLerpActive = true;
   }
 
@@ -1543,7 +1649,7 @@ export class VoxelTransitScene {
     if (this.camLerpActive) {
       let k = 8.5;
       if (this.dinoGameActive) k = 10.5;
-      else if (this.actionCamActive) k = 3.2;
+      else if (this.actionCamActive) k = 2.4;
       const alpha = this.reducedMotion ? 1 : 1 - Math.exp(-k * Math.min(0.08, Math.max(0.001, dt)));
       this.camera.position.lerp(this.targetCamPos, alpha);
       this.controls.target.lerp(this.targetLookAt, alpha);

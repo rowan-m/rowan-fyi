@@ -134,16 +134,40 @@ function copyTextWithFlash(
 }
 
 const DEFAULT_SHARE_TEXT =
-  "A year of Chrome and Blink features racing from prototype to launch, plus a playable Chrome Dino mini-game.";
+  "Chromium is built in the open. Watch a year of Chrome's public development process race from prototype to launch.";
 
-async function triggerShareLink(
+/** Builds a clean share URL (`/made/chromium-timeline/`), preserving date params only when customised. */
+export function buildCleanShareUrl(
+  origin: string,
+  pathname: string,
+  currentStart: string,
+  currentEnd: string,
+  defaultStart: string,
+  defaultEnd: string,
+  featureId?: number | null,
+): string {
+  const params = new URLSearchParams();
+  if (currentStart !== defaultStart || currentEnd !== defaultEnd) {
+    params.set("start", currentStart);
+    params.set("end", currentEnd);
+  }
+  if (featureId !== undefined && featureId !== null) {
+    params.set("feature", String(featureId));
+  }
+  const qs = params.toString();
+  return qs ? `${origin}${pathname}?${qs}` : `${origin}${pathname}`;
+}
+
+export async function triggerShareLink(
   btn: HTMLButtonElement,
   announce?: (msg: string) => void,
-  custom?: { text?: string; url?: string },
+  custom?: { title?: string; text?: string; url?: string; doneLabel?: string },
 ): Promise<void> {
-  const url = custom?.url ?? window.location.href;
+  const url = custom?.url ?? `${window.location.origin}${window.location.pathname}`;
   const text = custom?.text ?? DEFAULT_SHARE_TEXT;
-  const payload = { title: "Chromium 2026", text, url };
+  const combined = `${text}\n${url}`;
+  // Pass text + URL together inside `text` so native share sheets (including Android/macOS Copy) keep the text!
+  const payload = { title: custom?.title ?? "Chromium 2026", text: combined };
   if (
     typeof navigator.share === "function" &&
     (typeof navigator.canShare !== "function" || navigator.canShare(payload))
@@ -155,7 +179,7 @@ async function triggerShareLink(
       if (err instanceof DOMException && err.name === "AbortError") return;
     }
   }
-  copyTextWithFlash(`${text}\n${url}`, btn, "✓ Copied!", announce);
+  copyTextWithFlash(combined, btn, custom?.doneLabel ?? "✓ Copied!", announce);
 }
 
 /* ==================== HORIZONTAL 3-SPEED GEAR SHIFT ==================== */
@@ -265,6 +289,7 @@ function kbd(label: string): HTMLElement {
 function createAboutDialog(
   onFirstDismiss: () => void,
   onModalOpenChange: (open: boolean) => void,
+  getShareUrl: () => string,
   announce: (msg: string) => void,
 ): {
   dialog: HTMLDialogElement;
@@ -295,7 +320,7 @@ function createAboutDialog(
         ]),
         el("div", { className: "ct-about-body" }, [
           el("p", {}, [
-            "Chromium development all happens in the open. You can follow the work as it moves through ",
+            "Chromium development all happens in the open, with features working their way through ",
             safeLink("ChromeStatus", "https://chromestatus.com/"),
             ", ",
             safeLink("blink-dev", "https://groups.google.com/a/chromium.org/g/blink-dev"),
@@ -303,7 +328,9 @@ function createAboutDialog(
             safeLink("GitHub", "https://github.com/w3c"),
             ".",
           ]),
-          el("p", {}, ["This pulls that public data together to look back on progress through the entire year."]),
+          el("p", {}, [
+            "This turns a year of that public data into a circuit race. Watch features pull onto the grid, shift lanes through trials and approvals, and sprint for their shipping milestone.",
+          ]),
           el("ul", { className: "ct-about-list" }, [
             el("li", {}, [
               el("span", { className: CLS_KBD_GROUP }, [kbd("1"), kbd("2"), kbd("3")]),
@@ -312,7 +339,7 @@ function createAboutDialog(
             el("li", {}, [el("span", { className: CLS_KBD_GROUP }, [kbd("Space")]), el("span", {}, ["Play or pause"])]),
             el("li", {}, [
               el("span", { className: CLS_KBD_GROUP }, [kbd("C")]),
-              el("span", {}, ["Action Cam (hover or drag the map to take over)"]),
+              el("span", {}, ["Action Cam (drag the map or hover while paused to take over)"]),
             ]),
             el("li", {}, [
               el("span", { className: CLS_KBD_GROUP }, [kbd("↑")]),
@@ -341,7 +368,7 @@ function createAboutDialog(
   wireDialogBackdropFallback(dialog, dismiss);
 
   shareBtn.addEventListener("click", () => {
-    void triggerShareLink(shareBtn, announce);
+    void triggerShareLink(shareBtn, announce, { url: getShareUrl() });
   });
   dialog.addEventListener("close", () => {
     markAboutSeen();
@@ -375,6 +402,8 @@ function createAboutDialog(
 function createFinishDialog(
   onRestart: () => void,
   onModalOpenChange: (open: boolean) => void,
+  getShareUrl: () => string,
+  defaultRange: { start: string; end: string },
   announce: (msg: string) => void,
 ): {
   dialog: HTMLDialogElement;
@@ -421,14 +450,20 @@ function createFinishDialog(
 
   let lastShippedCount = 0;
   let lastReleaseCount = 0;
+  let lastStartIso = defaultRange.start;
+  let lastEndIso = defaultRange.end;
 
   restartBtn.addEventListener("click", () => {
     dismiss();
     onRestart();
   });
   shareBtn.addEventListener("click", () => {
-    const shareText = `${lastShippedCount} features across ${lastReleaseCount} Chrome releases in 2026, racing from prototype to launch.`;
-    void triggerShareLink(shareBtn, announce, { text: shareText });
+    const isDefault = lastStartIso === defaultRange.start && lastEndIso === defaultRange.end;
+    const rangeClause = isDefault
+      ? "in 2026"
+      : `(${formatNiceDate(parseMs(lastStartIso))} to ${formatNiceDate(parseMs(lastEndIso))})`;
+    const shareText = `${lastShippedCount} features across ${lastReleaseCount} Chrome releases ${rangeClause}. Watch Chromium's open development process race from prototype to launch.`;
+    void triggerShareLink(shareBtn, announce, { text: shareText, url: getShareUrl() });
   });
   dialog.addEventListener("close", () => {
     onModalOpenChange(false);
@@ -439,6 +474,8 @@ function createFinishDialog(
     open(shipped, releaseCount, startIso, endIso) {
       lastShippedCount = shipped;
       lastReleaseCount = releaseCount;
+      lastStartIso = startIso;
+      lastEndIso = endIso;
       shippedVal.textContent = String(shipped);
       releasesVal.textContent = String(releaseCount);
       summaryEl.textContent = `That wraps up Chromium from ${formatNiceDate(parseMs(startIso))} to ${formatNiceDate(parseMs(endIso))}.`;
@@ -998,11 +1035,33 @@ export function createTransitShell(
   cb: TransitShellCallbacks,
 ): TransitShellHandle {
   let isNight = initialNight;
+  let currentStart = initialState.start;
+  let currentEnd = initialState.end;
   let currentBroadcastFeature: Feature | null = null;
   let lastHitFeature: Feature | null = null;
   let lastSnap: DinoGameSnapshot | null = null;
   let lastTriggerEl: HTMLElement | null = null;
   let drawerMinimised = false;
+
+  const getCleanShareUrl = (featureId?: number | null) =>
+    buildCleanShareUrl(
+      window.location.origin,
+      window.location.pathname,
+      currentStart,
+      currentEnd,
+      data.defaultRange.start,
+      data.defaultRange.end,
+      featureId,
+    );
+
+  const shellCb: TransitShellCallbacks = {
+    ...cb,
+    onRangeChange: (start, end) => {
+      currentStart = start;
+      currentEnd = end;
+      cb.onRangeChange(start, end);
+    },
+  };
 
   const liveRegion = el("div", {
     className: "ct-sr-only",
@@ -1094,7 +1153,7 @@ export function createTransitShell(
     [glyph("?")],
   );
 
-  const explore = buildExplorePopover(data, initialState, cb, announce);
+  const explore = buildExplorePopover(data, initialState, shellCb, announce);
   explore.popover.addEventListener("toggle", (ev) => {
     const isOpen = (ev as ToggleEvent).newState === "open";
     exploreBtn.classList.toggle("active", isOpen);
@@ -1102,8 +1161,14 @@ export function createTransitShell(
     if (isOpen) explore.searchInput.focus();
   });
 
-  const about = createAboutDialog(cb.onAboutFirstDismiss, cb.onModalOpenChange, announce);
-  const finishDialog = createFinishDialog(cb.onRestartTimeline, cb.onModalOpenChange, announce);
+  const about = createAboutDialog(cb.onAboutFirstDismiss, cb.onModalOpenChange, () => getCleanShareUrl(), announce);
+  const finishDialog = createFinishDialog(
+    cb.onRestartTimeline,
+    cb.onModalOpenChange,
+    () => getCleanShareUrl(),
+    data.defaultRange,
+    announce,
+  );
 
   const floatTL = el("nav", { className: "ct-float-tl", "aria-label": "Timeline controls" }, [
     el("div", { className: "ct-cartridge ct-tl-bar" }, [
@@ -1156,7 +1221,7 @@ export function createTransitShell(
   const gameOverDetail = el("p", { id: "ct-gameover-detail", className: "ct-gameover-detail" }, [""]);
   const retryBtn = el("button", { type: "button", className: "ct-btn ct-btn-primary" }, ["↺ Retry", kbd("R")]);
   const inspectBonkBtn = el("button", { type: "button", className: CLS_BTN }, ["🔍 Inspect Feature"]);
-  const shareScoreBtn = el("button", { type: "button", className: CLS_BTN }, ["📋 Copy Score"]);
+  const shareScoreBtn = el("button", { type: "button", className: CLS_BTN }, ["↗ Share Score"]);
   const exitModalBtn = el("button", { type: "button", className: CLS_BTN }, ["Resume"]);
   const gameOverDialog = el(
     "dialog",
@@ -1394,13 +1459,18 @@ export function createTransitShell(
     if (!lastSnap) return;
     const lapsLabel = `${lastSnap.lap} ${lastSnap.lap === 1 ? "lap" : "laps"}`;
     const st = lastSnap.hitStation;
-    let crashedText = "Finished the circuit";
+    let crashedText = "finishing the circuit";
     if (st) {
       const feat = st.headlineFeature ? `: ${st.headlineFeature.name}` : "";
-      crashedText = `Crashed into ${st.component} (Chrome M${st.mstone}${feat})`;
+      crashedText = `crashing into ${st.component} (Chrome M${st.mstone}${feat})`;
     }
-    const txt = `🦖 Chromium 2026 Dino · Score: ${lastSnap.score} (Best ${lastSnap.highScore}) · ${lapsLabel} · ${crashedText}\n${window.location.origin}${window.location.pathname}?dino=play`;
-    copyTextWithFlash(txt, shareScoreBtn, "✓ Score Copied!", announce);
+    const text = `🦖 Scored ${lastSnap.score} over ${lapsLabel} in the Chromium 2026 Dino game before ${crashedText}. Built from Chromium's open development data.`;
+    void triggerShareLink(shareScoreBtn, announce, {
+      title: "Chromium 2026 Dino Score",
+      text,
+      url: getCleanShareUrl(),
+      doneLabel: "✓ Score Copied!",
+    });
   });
 
   /* ---- DRAWER & MINIMISED BAR WITH FOCUS MANAGEMENT ---- */
@@ -1558,10 +1628,9 @@ export function createTransitShell(
     replayBtn.addEventListener("click", () => cb.onReplayFeature(feature));
     const copyLinkBtn = el("button", { type: "button", className: CLS_BTN_XS }, ["↗ Share"]);
     copyLinkBtn.addEventListener("click", () => {
-      const featureUrl = `${window.location.origin}${window.location.pathname}?feature=${feature.id}`;
       void triggerShareLink(copyLinkBtn, announce, {
-        text: `Watch ${feature.name} move through Chrome's release process in 2026.`,
-        url: featureUrl,
+        text: `Follow ${feature.name} through Chromium's open development process in 2026.`,
+        url: getCleanShareUrl(feature.id),
       });
     });
 
